@@ -379,9 +379,8 @@ class ReportService {
     const allVehicleIds = data.map(d => d.vehicle_id);
     const fuelVehicleIds = data.filter(hasFuelCap).map(d => d.vehicle_id);
 
-    // HYBRID FAST PATH (2026-11-30): For multi-day fleet reports (> 1 vehicle & spans past days),
-    // read closed past days from pre-aggregated vehicle_daily_summary (~20ms for 1,487 vehicles)
-    // and only scan gps_points live for today's partial day (if included in range).
+    // CONSOLIDATED REPORTS POLICY (2026-11-30): Consolidated reports (Vehicle & Fuel)
+    // only include closed days up to YESTERDAY (23:59:59.999 IST) — never today.
     const now = new Date();
     const todayIstStr = now.toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
     const startIstStr = new Date(startDate).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
@@ -389,33 +388,31 @@ class ReportService {
     const yesterdayIstDate = new Date(Date.parse(`${todayIstStr}T00:00:00+05:30`) - 86400000);
     const yesterdayIstStr = yesterdayIstDate.toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
 
-    const isMultiDayFleet = allVehicleIds.length > 1 && startIstStr < todayIstStr && startIstStr !== endIstStr;
+    if (startIstStr >= todayIstStr) {
+      return [];
+    }
+
+    const effectiveEndIstStr = endIstStr >= todayIstStr ? yesterdayIstStr : endIstStr;
+    const yesterdayEndIso = new Date(Date.parse(`${yesterdayIstStr}T23:59:59.999+05:30`)).toISOString();
+    const effectiveEndDate = endIstStr >= todayIstStr ? yesterdayEndIso : endDate;
 
     let pastSummariesMap = null;
-    let liveStartDate = startDate;
     let skipLiveScan = false;
 
-    if (isMultiDayFleet) {
-      const summaryEndStr = endIstStr < todayIstStr ? endIstStr : yesterdayIstStr;
-      const summaries = await reportRepository.getDailySummariesForVehicles(allVehicleIds, startIstStr, summaryEndStr);
+    if (allVehicleIds.length > 1) {
+      const summaries = await reportRepository.getDailySummariesForVehicles(allVehicleIds, startIstStr, effectiveEndIstStr);
       if (Object.keys(summaries).length > 0) {
         pastSummariesMap = summaries;
-        if (endIstStr < todayIstStr) {
-          // Entire range is closed past days already in vehicle_daily_summary
-          skipLiveScan = true;
-        } else {
-          // Only scan live gps_points from today 00:00 IST to endDate
-          liveStartDate = new Date(Date.parse(`${todayIstStr}T00:00:00+05:30`)).toISOString();
-        }
+        skipLiveScan = true;
       }
     }
 
     const [intervalsMap, pointsMap] = skipLiveScan
       ? [{}, {}]
       : await Promise.all([
-          reportRepository.getVehicleIntervals(allVehicleIds, liveStartDate, endDate),
+          reportRepository.getVehicleIntervals(allVehicleIds, startDate, effectiveEndDate),
           fuelVehicleIds.length > 0
-            ? reportRepository.getGpsPointsForVehicles(fuelVehicleIds, liveStartDate, endDate)
+            ? reportRepository.getGpsPointsForVehicles(fuelVehicleIds, startDate, effectiveEndDate)
             : Promise.resolve({})
         ]);
 
