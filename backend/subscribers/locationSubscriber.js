@@ -415,7 +415,8 @@ async function start(io) {
       }
 
       let parkedSince = null;
-      if (finalIgnition === false && (speed || 0) <= 2) {
+      // parkedSince: set whenever ignition is OFF (key is out). Speed is irrelevant.
+      if (finalIgnition === false) {
         if (prevState && prevState.parkedSince) {
           parkedSince = prevState.parkedSince;
         } else {
@@ -423,20 +424,23 @@ async function start(io) {
         }
       }
 
-      // ── STATUS SINCE TRACKING ───────────────────────────────────────────
-      // Compute the current vehicle status using the same rules as the Flutter app:
-      //   'moving'  → speed > 5 km/h  (raised from 2 to filter GPS satellite drift)
-      //   'idle'    → speed <= 5 km/h AND ignition ON
-      //   'parked'  → speed <= 5 km/h AND ignition OFF
-      // GPS receivers on parked vehicles can report 2–5 km/h due to satellite jitter.
-      // Using > 5 km/h as the threshold eliminates false Moving/Idle flips.
+      // ── STATUS DETERMINATION ────────────────────────────────────────────
+      // Ignition is the MASTER GATE. Speed only matters when ignition is ON.
+      //
+      //   PARKED  → ignition == false  (GPS drift speed is irrelevant — key is out)
+      //   IDLE    → ignition == true  AND speed <= 5 km/h  (engine on, not moving)
+      //   MOVING  → ignition == true  AND speed >  5 km/h  (engine on, driving)
+      //
+      // This prevents GPS satellite jitter (which can read 2–8 km/h on a parked vehicle)
+      // from ever flipping a truly parked vehicle into Moving or Idle status.
       const evalSpeedForStatus = (speed || 0);
       let currentStatusKey;
-      if (evalSpeedForStatus > 5) {
+      if (finalIgnition === true && evalSpeedForStatus > 5) {
         currentStatusKey = 'moving';
       } else if (finalIgnition === true) {
         currentStatusKey = 'idle';
       } else {
+        // ignition == false → always PARKED, speed doesn't matter
         currentStatusKey = 'parked';
       }
 

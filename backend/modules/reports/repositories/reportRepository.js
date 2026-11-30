@@ -123,7 +123,8 @@ class ReportRepository {
               LAG(lat)         OVER (ORDER BY device_time) AS prev_lat,
               LAG(lng)         OVER (ORDER BY device_time) AS prev_lng,
               LAG(device_time) OVER (ORDER BY device_time) AS prev_time,
-              (COALESCE(speed, 0) > 2.5)                   AS is_moving
+              -- MOVING: ignition ON AND speed > 5 km/h (matches live dashboard logic)
+              (g.ignition = true AND COALESCE(g.speed, 0) > 5)  AS is_moving
           FROM gps_points
           WHERE vehicle_id = $1
             AND device_time BETWEEN $2 AND $3
@@ -459,10 +460,10 @@ class ReportRepository {
           FROM raw
       )
       SELECT
-          SUM(CASE WHEN speed > 0 THEN duration_seconds ELSE 0 END)                              AS running_seconds,
-          SUM(CASE WHEN speed = 0 AND ignition = true THEN duration_seconds ELSE 0 END)          AS idle_seconds,
-          SUM(CASE WHEN speed = 0 AND (ignition = false OR ignition IS NULL) THEN duration_seconds ELSE 0 END) AS stopped_seconds,
-          ROUND(SUM(CASE WHEN speed > 0 THEN segment_km ELSE 0 END)::numeric, 2)                 AS distance_travelled
+          SUM(CASE WHEN ignition = true AND speed > 5 THEN duration_seconds ELSE 0 END)                              AS running_seconds,
+          SUM(CASE WHEN ignition = true AND COALESCE(speed, 0) <= 5 THEN duration_seconds ELSE 0 END)               AS idle_seconds,
+          SUM(CASE WHEN ignition = false OR ignition IS NULL THEN duration_seconds ELSE 0 END)                      AS stopped_seconds,
+          ROUND(SUM(CASE WHEN ignition = true AND speed > 5 THEN segment_km ELSE 0 END)::numeric, 2)                AS distance_travelled
       FROM with_dist;
     `;
     const res = await db.query(query, [vehicleId, startDate, endDate]);
@@ -584,8 +585,8 @@ class ReportRepository {
       WITH flagged AS (
           SELECT lat, lng, speed, device_time, ignition,
                  CASE
-                   WHEN COALESCE(speed, 0) > 3 THEN 'Moving'
-                   WHEN COALESCE(speed, 0) <= 3 AND ignition = true THEN 'Idle'
+                   WHEN ignition = true AND COALESCE(speed, 0) > 5 THEN 'Moving'
+                   WHEN ignition = true AND COALESCE(speed, 0) <= 5 THEN 'Idle'
                    ELSE 'Parked'
                  END AS status
           FROM gps_points
@@ -672,8 +673,8 @@ class ReportRepository {
               LAG(lng)         OVER (ORDER BY device_time) AS prev_lng,
               LAG(device_time) OVER (ORDER BY device_time) AS prev_time,
               CASE
-                  WHEN COALESCE(speed, 0) > 3.0 THEN 'Moving'
-                  WHEN COALESCE(speed, 0) <= 3.0 AND ignition = true THEN 'Idle'
+                  WHEN ignition = true AND COALESCE(speed, 0) > 5 THEN 'Moving'
+                  WHEN ignition = true AND COALESCE(speed, 0) <= 5 THEN 'Idle'
                   ELSE 'Parked'
               END AS status
           FROM gps_points
@@ -893,8 +894,11 @@ class ReportRepository {
               LAG(g.lng)         OVER (ORDER BY g.device_time) AS prev_lng,
               LAG(g.device_time) OVER (ORDER BY g.device_time) AS prev_time,
               CASE
-                WHEN COALESCE(g.speed, 0) > 2 THEN 'Moving'
-                WHEN COALESCE(g.speed, 0) <= 2 AND g.ignition = true THEN 'Idle'
+                -- MOVING:  ignition ON  AND speed > 5 km/h
+                WHEN g.ignition = true AND COALESCE(g.speed, 0) > 5 THEN 'Moving'
+                -- IDLE:    ignition ON  AND speed <= 5 km/h (key turned, engine on, not driving)
+                WHEN g.ignition = true AND COALESCE(g.speed, 0) <= 5 THEN 'Idle'
+                -- PARKED:  ignition OFF (speed is irrelevant — GPS drift ignored)
                 ELSE 'Parked'
               END AS status
           FROM gps_points g
