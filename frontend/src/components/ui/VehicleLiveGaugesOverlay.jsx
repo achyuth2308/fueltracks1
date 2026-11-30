@@ -91,7 +91,7 @@ const VehicleLiveGaugesOverlay = ({ vehicle, style = {}, onClose }) => {
   const rawFuel = vehicle.current_fuel !== undefined && vehicle.current_fuel !== null
     ? Number(vehicle.current_fuel)
     : (vehicle.fuel !== undefined && vehicle.fuel !== null ? Number(vehicle.fuel) : 0);
-  const currentFuel = hasTwoTanks ? tanksInfo.totalFuel : Math.max(0, Math.round(rawFuel * 10) / 10);
+  const currentFuel = hasTwoTanks ? tanksInfo.totalFuel : Math.max(0, Math.round(rawFuel * 100) / 100);
 
   // Effective tank capacity ensures gauge handles overfill or calibration nuances
   const effectiveTankSize = useMemo(() => {
@@ -597,7 +597,7 @@ const VehicleLiveGaugesOverlay = ({ vehicle, style = {}, onClose }) => {
                   fontWeight="700"
                   fill="#0F172A"
                 >
-                  {isManualFuel ? 'Non-Sensor Fuel' : 'Fuel'} - {Math.round(currentFuel)} Ltr
+                  {isManualFuel ? 'Non-Sensor Fuel' : 'Fuel'} - {Number(currentFuel).toFixed(2)} Ltr
                 </text>
               </svg>
             </div>

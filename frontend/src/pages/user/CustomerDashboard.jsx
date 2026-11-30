@@ -536,7 +536,7 @@ const CustomerDashboard = ({ setAppVehicles }) => {
                     onMouseLeave={e => e.currentTarget.style.color = '#0284C7'}
                   >
                     <Fuel size={8} />
-                    {Math.round(Number(v.current_fuel))}L
+                    {Number(v.current_fuel || 0).toFixed(2)}L
                   </span>
                 );
               }

@@ -546,19 +546,19 @@ const VehicleMarker = ({ vehicle, isSelected, onMarkerClick, zIndexOffset = 0, l
                         <tr>
                           <td style={{ color: '#4b5563', fontWeight: 600, padding: '2px 0' }}>Fuel (Total)</td>
                           <td style={{ color: '#0284c7', fontWeight: 700, padding: '2px 0' }}>
-                            - {Math.round(tanksInfo.totalFuel)} L {tanksInfo.totalCapacity ? `(${tanksInfo.totalPercentage}%)` : ''}
+                            - {Number(tanksInfo.totalFuel || 0).toFixed(2)} L {tanksInfo.totalCapacity ? `(${tanksInfo.totalPercentage}%)` : ''}
                           </td>
                         </tr>
                         <tr>
                           <td style={{ color: '#4b5563', fontWeight: 600, padding: '2px 0' }}>Tank 1 Fuel</td>
                           <td style={{ color: '#0284c7', fontWeight: 700, padding: '2px 0' }}>
-                            - {Math.round(tanksInfo.tank1.litres)} L {tanksInfo.tank1.capacity ? `(${tanksInfo.tank1.percentage}%)` : ''}
+                            - {Number(tanksInfo.tank1.litres || 0).toFixed(2)} L {tanksInfo.tank1.capacity ? `(${tanksInfo.tank1.percentage}%)` : ''}
                           </td>
                         </tr>
                         <tr>
                           <td style={{ color: '#4b5563', fontWeight: 600, padding: '2px 0' }}>Tank 2 Fuel</td>
                           <td style={{ color: '#0284c7', fontWeight: 700, padding: '2px 0' }}>
-                            - {Math.round(tanksInfo.tank2.litres)} L {tanksInfo.tank2.capacity ? `(${tanksInfo.tank2.percentage}%)` : ''}
+                            - {Number(tanksInfo.tank2.litres || 0).toFixed(2)} L {tanksInfo.tank2.capacity ? `(${tanksInfo.tank2.percentage}%)` : ''}
                           </td>
                         </tr>
                       </>
@@ -570,7 +570,7 @@ const VehicleMarker = ({ vehicle, isSelected, onMarkerClick, zIndexOffset = 0, l
                     <tr>
                       <td style={{ color: '#4b5563', fontWeight: 600, padding: '2px 0' }}>Fuel</td>
                       <td style={{ color: '#0284c7', fontWeight: 700, padding: '2px 0' }}>
-                        - {Math.round(Number(vehicle.current_fuel))} L {vehicle.tank_capacity ? `(${Math.min(100, Math.round((Number(vehicle.current_fuel) / Number(vehicle.tank_capacity)) * 100))}%)` : ''}
+                        - {Number(vehicle.current_fuel || 0).toFixed(2)} L {vehicle.tank_capacity ? `(${Math.min(100, Math.round((Number(vehicle.current_fuel) / Number(vehicle.tank_capacity)) * 100))}%)` : ''}
                       </td>
                     </tr>
                   );
@@ -590,7 +590,7 @@ const VehicleMarker = ({ vehicle, isSelected, onMarkerClick, zIndexOffset = 0, l
                     <tr>
                       <td style={{ color: '#4b5563', fontWeight: 600, padding: '2px 0' }}>Non-Sensor Fuel</td>
                       <td style={{ color: '#0284c7', fontWeight: 700, padding: '2px 0' }}>
-                        - {Math.round(Number(vehicle.current_fuel))} L {vehicle.tank_capacity ? `(${Math.min(100, Math.round((Number(vehicle.current_fuel) / Number(vehicle.tank_capacity)) * 100))}%)` : ''}
+                        - {Number(vehicle.current_fuel || 0).toFixed(2)} L {vehicle.tank_capacity ? `(${Math.min(100, Math.round((Number(vehicle.current_fuel) / Number(vehicle.tank_capacity)) * 100))}%)` : ''}
                       </td>
                     </tr>
                     <tr>

@@ -721,15 +721,19 @@ async function start(io) {
          const currentSpeed = speed != null ? parseFloat(speed) : 0;
          if (currentSpeed > 6.0) {
            // Vehicle driving on highway: anti-slosh exponential smoothing to reject liquid wave ripples
-           liveFilteredFuel = Math.round(((0.25 * finalFuelLiters) + (0.75 * prevFilt)) * 10) / 10;
+           liveFilteredFuel = Math.round(((0.25 * finalFuelLiters) + (0.75 * prevFilt)) * 100) / 100;
          } else {
            // Stationary at bunk or parked:
            // If a genuine refuel or drain occurs (diff >= 3L), track immediately with zero delay
-           if (Math.abs(finalFuelLiters - prevFilt) >= 3.0) {
-             liveFilteredFuel = Math.round(finalFuelLiters * 10) / 10;
+           const fuelDiff = Math.abs(finalFuelLiters - prevFilt);
+           if (fuelDiff >= 3.0) {
+             liveFilteredFuel = Math.round(finalFuelLiters * 100) / 100;
+           } else if (fuelDiff < 1.2) {
+             // Deadband noise gate: minor liquid settling & electrical ADC ripple (< 1.2L) hold previous steady baseline
+             liveFilteredFuel = prevFilt;
            } else {
-             // Gentle settling convergence for parked liquid vibrations
-             liveFilteredFuel = Math.round(((0.5 * finalFuelLiters) + (0.5 * prevFilt)) * 10) / 10;
+             // Damped settling convergence: 85% previous steady baseline + 15% new incoming reading
+             liveFilteredFuel = Math.round(((0.15 * finalFuelLiters) + (0.85 * prevFilt)) * 100) / 100;
            }
          }
          if (vehicleTankCapacity > 0) {

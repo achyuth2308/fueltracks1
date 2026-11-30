@@ -248,17 +248,17 @@ const LiveFuelModal = ({
   // Active Litres
   const activeLitres = useMemo(() => {
     if (isCombinedView) {
-      return liveData.fuel !== null && liveData.fuel >= 0 ? Math.round(liveData.fuel * 10) / 10 : 0;
+      return liveData.fuel !== null && liveData.fuel >= 0 ? Math.round(liveData.fuel * 100) / 100 : 0;
     }
     if (currentTankTelemetry?.litres != null && !isNaN(currentTankTelemetry.litres)) {
-      return Math.round(Number(currentTankTelemetry.litres) * 10) / 10;
+      return Math.round(Number(currentTankTelemetry.litres) * 100) / 100;
     }
     if (totalTanksCount === 1) {
-      return liveData.fuel !== null && liveData.fuel >= 0 ? Math.round(liveData.fuel * 10) / 10 : 0;
+      return liveData.fuel !== null && liveData.fuel >= 0 ? Math.round(liveData.fuel * 100) / 100 : 0;
     }
     // Fallback if multiple tanks but individual telemetry not arrived yet
     const capRatio = activeCapacity > 0 ? activeCapacity / (parseFloat(tankCapacity) || activeCapacity) : 1;
-    return liveData.fuel !== null && liveData.fuel >= 0 ? Math.round((liveData.fuel * capRatio) * 10) / 10 : 0;
+    return liveData.fuel !== null && liveData.fuel >= 0 ? Math.round((liveData.fuel * capRatio) * 100) / 100 : 0;
   }, [isCombinedView, liveData.fuel, currentTankTelemetry, totalTanksCount, activeCapacity, tankCapacity]);
 
   // Active Percentage
@@ -615,7 +615,7 @@ const LiveFuelModal = ({
                   fontVariantNumeric: 'tabular-nums',
                   lineHeight: 1
                 }}>
-                  {activeLitres.toFixed(1)}
+                  {activeLitres.toFixed(2)}
                 </span>
                 <span style={{ fontSize: '18px', fontWeight: 700, color: '#64748b' }}>
                   Litres
@@ -831,7 +831,7 @@ const LiveFuelModal = ({
                   </div>
                   <div style={{ display: 'flex', alignItems: 'baseline', gap: '6px', marginTop: '2px' }}>
                     <span style={{ fontSize: '22px', fontWeight: 900, color: '#0f172a', fontVariantNumeric: 'tabular-nums' }}>
-                      {sensor1Litres != null ? Number(sensor1Litres).toFixed(1) : (rawSensor1 != null ? activeLitres.toFixed(1) : '—')}
+                      {sensor1Litres != null ? Number(sensor1Litres).toFixed(2) : (rawSensor1 != null ? activeLitres.toFixed(2) : '—')}
                     </span>
                     <span style={{ fontSize: '12px', fontWeight: 700, color: '#64748b' }}>Litres</span>
                   </div>
@@ -868,7 +868,7 @@ const LiveFuelModal = ({
                   </div>
                   <div style={{ display: 'flex', alignItems: 'baseline', gap: '6px', marginTop: '2px' }}>
                     <span style={{ fontSize: '22px', fontWeight: 900, color: '#0f172a', fontVariantNumeric: 'tabular-nums' }}>
-                      {sensor2Litres != null ? Number(sensor2Litres).toFixed(1) : (rawSensor2 != null ? activeLitres.toFixed(1) : '—')}
+                      {sensor2Litres != null ? Number(sensor2Litres).toFixed(2) : (rawSensor2 != null ? activeLitres.toFixed(2) : '—')}
                     </span>
                     <span style={{ fontSize: '12px', fontWeight: 700, color: '#64748b' }}>Litres</span>
                   </div>
@@ -895,10 +895,10 @@ const LiveFuelModal = ({
                 <span>
                   <b>Calculation:</b> {sensorFormula}
                   {sensor1Litres != null && sensor2Litres != null && sensorFormula === 'Average' && (
-                    <span> ➔ ({Number(sensor1Litres).toFixed(1)}L + {Number(sensor2Litres).toFixed(1)}L) ÷ 2 = <b>{activeLitres.toFixed(1)} Litres</b></span>
+                    <span> ➔ ({Number(sensor1Litres).toFixed(2)}L + {Number(sensor2Litres).toFixed(2)}L) ÷ 2 = <b>{activeLitres.toFixed(2)} Litres</b></span>
                   )}
                   {sensorFormula !== 'Average' && (
-                    <span> ➔ Combined Tank Level: <b>{activeLitres.toFixed(1)} Litres</b></span>
+                    <span> ➔ Combined Tank Level: <b>{activeLitres.toFixed(2)} Litres</b></span>
                   )}
                 </span>
               </div>
