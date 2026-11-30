@@ -722,14 +722,34 @@ async function start(io) {
          if (currentSpeed > 6.0) {
            // Vehicle driving on highway: anti-slosh exponential smoothing to reject liquid wave ripples
            liveFilteredFuel = Math.round(((0.25 * finalFuelLiters) + (0.75 * prevFilt)) * 100) / 100;
+         } else if (finalIgnition === false) {
+           // ── PARKED (Ignition OFF): STRICT NO-RISE CEILING ──
+           // Physical reality: a parked vehicle's fuel CANNOT increase unless a genuine refuel occurs (>= 3L).
+           // Any upward rise < 3.0L is 100% thermal expansion or electrical ADC ripple (+13mV).
+           const fuelDiff = finalFuelLiters - prevFilt;
+           if (fuelDiff >= 3.0) {
+             // Real refill at bunk while parked: track immediately with zero delay
+             liveFilteredFuel = Math.round(finalFuelLiters * 100) / 100;
+           } else if (fuelDiff > 0) {
+             // False upward creep (< 3L) from heat / slosh / ADC noise: strictly hold previous baseline!
+             liveFilteredFuel = prevFilt;
+           } else if (Math.abs(fuelDiff) < 1.2) {
+             // Minor drop (< 1.2L) within deadband: hold previous baseline
+             liveFilteredFuel = prevFilt;
+           } else if (Math.abs(fuelDiff) >= 3.0) {
+             // Real drop / theft: track immediately
+             liveFilteredFuel = Math.round(finalFuelLiters * 100) / 100;
+           } else {
+             // Gradual drop: damped settling convergence
+             liveFilteredFuel = Math.round(((0.15 * finalFuelLiters) + (0.85 * prevFilt)) * 100) / 100;
+           }
          } else {
-           // Stationary at bunk or parked:
-           // If a genuine refuel or drain occurs (diff >= 3L), track immediately with zero delay
+           // Stationary at bunk or idling (Ignition ON):
            const fuelDiff = Math.abs(finalFuelLiters - prevFilt);
            if (fuelDiff >= 3.0) {
              liveFilteredFuel = Math.round(finalFuelLiters * 100) / 100;
            } else if (fuelDiff < 1.2) {
-             // Deadband noise gate: minor liquid settling & electrical ADC ripple (< 1.2L) hold previous steady baseline
+             // Deadband noise gate: minor ripples (< 1.2L) hold previous steady baseline
              liveFilteredFuel = prevFilt;
            } else {
              // Damped settling convergence: 85% previous steady baseline + 15% new incoming reading
@@ -843,7 +863,11 @@ async function start(io) {
           ignition: finalIgnition,
           odometer: finalOdometer,
           parkedSince,
-          fuel: finalFuelLiters,
+          // Redis cache MUST use filteredFuel so dashboard REST endpoints (/api/vehicles) reading
+          // vehicle:state:{imei} always show the filtered value (no-rise guard applied), never raw.
+          // raw_fuel preserves the original sensor reading for debugging.
+          fuel: (liveFilteredFuel !== undefined && liveFilteredFuel !== null) ? liveFilteredFuel : finalFuelLiters,
+          raw_fuel: finalFuelLiters,
           filteredFuel: liveFilteredFuel,
           tankCapacity: vehicleTankCapacity,
           tanks: data.tanksTelemetry || null,
