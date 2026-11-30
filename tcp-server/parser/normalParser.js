@@ -57,7 +57,13 @@ function parseNormalPacket(raw) {
 
   let parsedBattery = parseFloat(battery) || 0;
   let parsedAin = parseFloat(ain) || 0;
+  let parsedFuel = parseFloat(fuel) || 0;
   let parsedVoltage = parseFloat(voltage) || parsedAin || 0;
+
+  // BSTPL Protocol support for Analog Fuel:
+  // If digital serial fuel (field 20) is 0 and analog input (field 19 AIN) has a positive sensor voltage,
+  // route AIN as the fallback raw fuel so analog calibration can evaluate it.
+  const effectiveFuel = parsedFuel > 0 ? parsedFuel : (parsedAin > 0 ? parsedAin : 0);
 
   return {
     packetType: '$10',
@@ -75,8 +81,8 @@ function parseNormalPacket(raw) {
     din2: din2 === '1',
     din3: din3 === '1',
     engineHours: parseFloat(engineHours) || 0,
-    ain: parseFloat(ain) || 0,
-    fuel: parseFloat(fuel) || 0,
+    ain: parsedAin,
+    fuel: effectiveFuel,
     voltage: parsedVoltage,
     isLive: lOrH === 'L',            // L = live, H = buffered history
     deviceTime,

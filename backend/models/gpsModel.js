@@ -1209,11 +1209,13 @@ const GpsModel = {
 
       const speed = row.speed != null ? parseFloat(row.speed) : 0;
       let engine_status = null;
-      if (speed > 2.0) {
+      if (ignition === false) {
+        engine_status = 'OFF';
+      } else if (ignition === true && speed > 5.0) {
         engine_status = 'ON (Moving)';
       } else if (ignition === true) {
         engine_status = 'ON (Idle)';
-      } else if (ignition === false) {
+      } else {
         engine_status = 'OFF';
       }
 

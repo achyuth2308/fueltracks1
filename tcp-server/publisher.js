@@ -110,6 +110,7 @@ async function publishLocation(parsed) {
     fuel4: fuel4 !== undefined ? fuel4 : null,
     lls2: lls2 !== undefined ? lls2 : null,
     ble_fuel_2: ble_fuel_2 !== undefined ? ble_fuel_2 : null,
+    ain: parsed.ain !== undefined ? parsed.ain : (parsed.ain1 !== undefined ? parsed.ain1 : (parsed.analog1 !== undefined ? parsed.analog1 : null)),
     ignition,
     voltage,
     direction,

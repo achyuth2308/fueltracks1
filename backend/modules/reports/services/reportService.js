@@ -399,7 +399,7 @@ class ReportService {
     let pastSummariesMap = null;
     let skipLiveScan = false;
 
-    if (allVehicleIds.length > 1) {
+    if (allVehicleIds.length >= 1) {
       const summaries = await reportRepository.getDailySummariesForVehicles(allVehicleIds, startIstStr, effectiveEndIstStr);
       if (Object.keys(summaries).length > 0) {
         pastSummariesMap = summaries;

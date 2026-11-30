@@ -81,9 +81,10 @@ export const getVehicleStatus = (vehicle = {}, overrideThresholdHours) => {
   // Only after the threshold duration has fully elapsed without any
   // packets arriving from the device, transition to 'offline' (No Data).
   if (diffMs < thresholdMs) {
-    if (speed > 2.0) return 'running';
-    if (ignition) return 'idle';
-    return 'parked';
+    // Ignition is the MASTER GATE. Speed only matters when ignition is ON.
+    if (!ignition) return 'parked';
+    if (speed > 5.0) return 'running';
+    return 'idle';
   }
 
   // Threshold exceeded with no data -> display No Data

@@ -109,12 +109,12 @@ function extractFields(m) {
   // engineStatus: compute from speed and ignition
   let engineStatus = m.engine_status || null;
   if (!engineStatus) {
-    if (speed > 2.0) {
+    if (ignition === false) {
+      engineStatus = 'OFF';
+    } else if (ignition === true && speed > 5.0) {
       engineStatus = 'ON (Moving)';
     } else if (ignition === true) {
       engineStatus = 'ON (Idle)';
-    } else if (ignition === false) {
-      engineStatus = 'OFF';
     } else {
       engineStatus = '—';
     }

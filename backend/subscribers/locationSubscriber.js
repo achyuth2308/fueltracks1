@@ -208,12 +208,16 @@ async function start(io) {
             const rawVoltage = (data.parsedJson && data.parsedJson.voltage != null) ? data.parsedJson.voltage : (data.voltage != null ? data.voltage : null);
             const rawIgnition = (data.parsedJson && data.parsedJson.ignition != null) ? data.parsedJson.ignition : (data.ignition != null ? data.ignition : null);
             const rawSpeed = (data.parsedJson && data.parsedJson.speed != null) ? parseFloat(data.parsedJson.speed) : (data.speed != null ? parseFloat(data.speed) : 0);
+
+            // Engine status evaluation: Ignition is the master gate. Speed only matters when ignition is ON.
             let engineStatus = null;
-            if (rawSpeed > 2.0) {
+            if (rawIgnition === false) {
+              engineStatus = 'OFF';
+            } else if (rawIgnition === true && rawSpeed > 5.0) {
               engineStatus = 'ON (Moving)';
             } else if (rawIgnition === true) {
               engineStatus = 'ON (Idle)';
-            } else if (rawIgnition === false) {
+            } else {
               engineStatus = 'OFF';
             }
 
@@ -569,7 +573,11 @@ async function start(io) {
 
           if (sensorKeys.length > 1) {
             // Multi-sensor for this tank (e.g. 2 sensors in 1 large tank)
-            const s1Raw = tankIndex === 1 ? fuel : (data[`fuel${tankIndex}`] ?? data[`fuel_${tankIndex}`] ?? fuel);
+            let s1Raw = tankIndex === 1 ? fuel : (data[`fuel${tankIndex}`] ?? data[`fuel_${tankIndex}`] ?? fuel);
+            const isS1Analog = (configuredSensors[1]?.fuelType === 'Analog' || configuredSensors[1]?.sensorType === 'Analog' || tankCfg?.fuelType === 'Analog' || vehicle.metadata?.fuelType === 'Analog');
+            if ((s1Raw == null || parseFloat(s1Raw) === 0) && isS1Analog && data.ain != null && parseFloat(data.ain) > 0) {
+              s1Raw = parseFloat(data.ain);
+            }
             const s2Raw = data.fuel2 ?? data.fuel_2 ?? data.ble_fuel_2 ?? data.lls2 ?? fuel;
             const s1Litres = evaluateSensorLiters(configuredSensors[1] || tankCfg, s1Raw, capacity, shape, position);
             const s2Litres = evaluateSensorLiters(configuredSensors[2], s2Raw, capacity, shape, position);
@@ -594,7 +602,13 @@ async function start(io) {
             };
           } else {
             // Single sensor for this tank
-            const raw = tankIndex === 1 ? fuel : (data[`fuel${tankIndex}`] ?? data[`fuel_${tankIndex}`] ?? data.fuel2 ?? data.fuel_2 ?? data.lls2 ?? fuel);
+            let raw = tankIndex === 1 ? fuel : (data[`fuel${tankIndex}`] ?? data[`fuel_${tankIndex}`] ?? data.fuel2 ?? data.fuel_2 ?? data.lls2 ?? fuel);
+            const activeSensorCfg = configuredSensors[1] || tankCfg;
+            const isAnalogSensor = (activeSensorCfg?.fuelType === 'Analog' || activeSensorCfg?.sensorType === 'Analog' || tankCfg?.fuelType === 'Analog' || vehicle.metadata?.fuelType === 'Analog');
+            if ((raw == null || parseFloat(raw) === 0) && isAnalogSensor && data.ain != null && parseFloat(data.ain) > 0) {
+              raw = parseFloat(data.ain);
+            }
+
             // If the vehicle has no configured capacity and no incoming raw fuel, don't invent 0 litres
             if ((raw == null || isNaN(parseFloat(raw))) && (!capacity || capacity <= 0)) {
               return {
@@ -605,7 +619,6 @@ async function start(io) {
                 s2Raw: null
               };
             }
-            const activeSensorCfg = configuredSensors[1] || tankCfg;
             const sLitres = evaluateSensorLiters(activeSensorCfg, raw, capacity, shape, position);
             return {
               litres: sLitres,
@@ -1132,6 +1145,10 @@ async function start(io) {
         const stoppageAlertFiredKey = `vehicle:stoppage_fired:${vehicleId}`;
         const parkedStartKey = `vehicle:parked_start:${vehicleId}`;
         const parkAlertFiredKey = `vehicle:parking_alert_fired:${vehicleId}`;
+        // FIX 2026-11-30: 15-second debounce for Moving alert (same pattern as Engine ON debounce).
+        // A 1-2 packet ACC bounce (ignition glitch at low battery ~10.7V) must NEVER fire a Moving alert.
+        // Ignition ON must be sustained for >=15 seconds before the parking state is cleared and alert fires.
+        const movingPendingKey = `vehicle:moving_pending:${vehicleId}`;
 
         const isParkedState = (finalIgnition === false && evalSpeed <= 2);
         // FIX 2026-11-29: Ignition MUST be ON to trigger a Moving alert.
@@ -1139,6 +1156,9 @@ async function start(io) {
         const isConfirmedMoving = (finalIgnition === true && evalSpeed > 2);
 
         if (isParkedState) {
+          // Vehicle is parked (ignition OFF + stationary) — clear any in-flight moving debounce
+          await redis.del(movingPendingKey);
+
           // Track when vehicle entered parking (engine OFF & stationary)
           let parkedStart = await redis.get(parkedStartKey);
           if (!parkedStart) {
@@ -1170,44 +1190,65 @@ async function start(io) {
             }
           }
         } else if (isConfirmedMoving) {
-          // Vehicle has started moving again!
-          const parkedStartStr = await redis.get(parkedStartKey);
-          if (parkedStartStr) {
-            const parkedStartMs = parseInt(parkedStartStr, 10);
-            const durationMin = Math.round((currentDeviceTimeMs - parkedStartMs) / 60000);
+          // Vehicle APPEARS to be moving (ignition ON + speed > 2 km/h).
+          // Apply 15-second debounce: ignition must stay ON for >=15s before we treat it as a real departure.
+          // This eliminates false alerts from momentary ACC bounce (1-2 packets at ~10.7V battery voltage).
+          const existingPending = await redis.get(movingPendingKey);
+          if (!existingPending) {
+            // First packet with ignition ON — start the 15-second stability timer, do NOT clear parking yet
+            await redis.set(movingPendingKey, String(currentDeviceTimeMs), 'EX', 60);
+          } else {
+            const pendingMs = parseInt(existingPending, 10);
+            if (currentDeviceTimeMs - pendingMs >= 15000) {
+              // Ignition has been ON for >=15 seconds — this is a genuine departure, fire the Moving alert
+              await redis.del(movingPendingKey);
 
-            // Minimum 5 minutes of parking to avoid false moving alerts on momentary ignition toggles
-            if (durationMin >= 5) {
-              const formatOpts = { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hour12: true };
-              const startFmt = new Date(parkedStartMs).toLocaleTimeString('en-US', formatOpts);
-              const endFmt = new Date(currentDeviceTimeMs).toLocaleTimeString('en-US', formatOpts);
+              const parkedStartStr = await redis.get(parkedStartKey);
+              if (parkedStartStr) {
+                const parkedStartMs = parseInt(parkedStartStr, 10);
+                const durationMin = Math.round((currentDeviceTimeMs - parkedStartMs) / 60000);
 
-              const durationText = durationMin >= 60
-                ? `${Math.floor(durationMin / 60)} hr${durationMin >= 120 ? 's' : ''}${durationMin % 60 > 0 ? ` ${durationMin % 60} mins` : ''}`
-                : `${durationMin} mins`;
+                // Minimum 5 minutes of parking to avoid false moving alerts
+                if (durationMin >= 5) {
+                  const formatOpts = { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hour12: true };
+                  const startFmt = new Date(parkedStartMs).toLocaleTimeString('en-US', formatOpts);
+                  const endFmt = new Date(currentDeviceTimeMs).toLocaleTimeString('en-US', formatOpts);
 
-              alertsToTrigger.push({
-                type: 'moving',
-                text: `Moving Alert: After ${durationText} of parking (from ${startFmt} to ${endFmt}), your vehicle ${vehicle.name} (${vehicle.plate}) has started moving.`,
-                deviceTime: new Date(currentDeviceTimeMs).toISOString()
-              });
+                  const durationText = durationMin >= 60
+                    ? `${Math.floor(durationMin / 60)} hr${durationMin >= 120 ? 's' : ''}${durationMin % 60 > 0 ? ` ${durationMin % 60} mins` : ''}`
+                    : `${durationMin} mins`;
+
+                  alertsToTrigger.push({
+                    type: 'moving',
+                    text: `Moving Alert: After ${durationText} of parking (from ${startFmt} to ${endFmt}), your vehicle ${vehicle.name} (${vehicle.plate}) has started moving.`,
+                    deviceTime: new Date(currentDeviceTimeMs).toISOString()
+                  });
+                }
+                // Clear parking state so the next parking session starts fresh
+                await redis.del(parkedStartKey);
+                await redis.del(parkAlertFiredKey);
+              }
+
+              // Clear generic stoppage tracking
+              const stoppageStartStr = await redis.get(stoppageStartKey);
+              if (stoppageStartStr) {
+                await redis.del(stoppageStartKey);
+                await redis.del(stoppageAlertFiredKey);
+              }
             }
-            // Clear parking state so the next parking session starts fresh
-            await redis.del(parkedStartKey);
-            await redis.del(parkAlertFiredKey);
+            // else: pending < 15s — ignition ON but not long enough yet; do nothing, wait for next packet
           }
+        } else {
+          // Not parked (stationary) and not confirmed moving — clear any stale moving debounce
+          // This handles the case where ignition goes OFF before the 15s debounce completes (glitch resolved itself)
+          await redis.del(movingPendingKey);
 
-          // Clear generic stoppage tracking
-          const stoppageStartStr = await redis.get(stoppageStartKey);
-          if (stoppageStartStr) {
-            await redis.del(stoppageStartKey);
-            await redis.del(stoppageAlertFiredKey);
-          }
-        } else if (evalSpeed <= 2) {
-          // Idling or stopped with ignition ON
-          const existingStart = await redis.get(stoppageStartKey);
-          if (!existingStart) {
-            await redis.set(stoppageStartKey, currentDeviceTimeMs, 'EX', 86400);
+          if (evalSpeed <= 2) {
+            // Idling or stopped with ignition ON
+            const existingStart = await redis.get(stoppageStartKey);
+            if (!existingStart) {
+              await redis.set(stoppageStartKey, currentDeviceTimeMs, 'EX', 86400);
+            }
           }
         }
 
@@ -1438,6 +1479,14 @@ async function start(io) {
           fuel_percentage: fuelPercentage,
           tanks: data.tanksTelemetry || null,
           ignition: finalIgnition, voltage,
+          status: currentStatusKey,
+          statusKey: currentStatusKey,
+          isMoving: currentStatusKey === 'moving',
+          is_moving: currentStatusKey === 'moving',
+          motion_status: currentStatusKey === 'moving' ? 'Moving' : (currentStatusKey === 'idle' ? 'Idle' : 'Parked'),
+          motionStatus: currentStatusKey === 'moving' ? 'Moving' : (currentStatusKey === 'idle' ? 'Idle' : 'Parked'),
+          engine_status: finalIgnition ? (evalSpeedForStatus > 5 ? 'ON (Moving)' : 'ON (Idle)') : 'OFF',
+          engineStatus: finalIgnition ? (evalSpeedForStatus > 5 ? 'ON (Moving)' : 'ON (Idle)') : 'OFF',
           odometer: displayedOdometer,
           satellites, gsmSignal, battery, deviceTime, isOnline: true,
           // today_distance included so the mobile app can display live covered distance

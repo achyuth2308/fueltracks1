@@ -11,6 +11,68 @@ function enrichVehicleFuel(v) {
   const meta = v.metadata || {};
   const fuelCal = meta.fuelCalibration || meta.fuel || {};
 
+  // ── Authoritative Engine State & Motion Status ──
+  const rawIgn = v.current_ignition !== undefined ? v.current_ignition : v.ignition;
+  const isIgnition = rawIgn === true || rawIgn === 'true' || rawIgn === 1;
+  const speed = parseFloat(v.current_speed !== undefined ? v.current_speed : (v.speed || 0)) || 0;
+  const volt = parseFloat(v.current_voltage !== undefined ? v.current_voltage : (v.voltage || 0)) || null;
+
+  const engineOnPref = (meta.engineOnStatus || meta.engineOn || 'Ignition').toString().trim();
+  const batteryThresh = parseFloat(meta.vehicleVoltage || meta.batteryVoltage) || 12.5;
+
+  let isEngineOn = false;
+  if (engineOnPref.toLowerCase() === 'voltage+ignition') {
+    if (volt != null && !isNaN(volt)) {
+      isEngineOn = isIgnition && (volt >= batteryThresh);
+    } else {
+      isEngineOn = isIgnition;
+    }
+  } else if (engineOnPref.toLowerCase() === 'voltage') {
+    if (volt != null && !isNaN(volt)) {
+      isEngineOn = volt >= batteryThresh;
+    } else {
+      isEngineOn = isIgnition;
+    }
+  } else {
+    // Default: ignition wire is the master gate
+    isEngineOn = isIgnition;
+  }
+
+  // Ignition is the MASTER GATE. Speed only matters when Engine is ON.
+  let vehicleStatus = 'stopped';
+  let motionStatus = 'Parked';
+  let engineStatus = 'OFF';
+
+  if (!isEngineOn) {
+    // Engine is OFF: ALWAYS Stopped / Parked (GPS drift speed is ignored)
+    vehicleStatus = 'stopped';
+    motionStatus = 'Parked';
+    engineStatus = 'OFF';
+  } else if (speed > 5.0) {
+    // Engine is ON AND speed > 5 km/h: MOVING
+    vehicleStatus = 'moving';
+    motionStatus = 'Moving';
+    engineStatus = 'ON (Moving)';
+  } else {
+    // Engine is ON AND speed <= 5 km/h: IDLE
+    vehicleStatus = 'idle';
+    motionStatus = 'Idle';
+    engineStatus = 'ON (Idle)';
+  }
+
+  const baseStatus = {
+    status: vehicleStatus,
+    vehicle_status: vehicleStatus,
+    motion_status: motionStatus,
+    motionStatus: motionStatus,
+    is_moving: vehicleStatus === 'moving',
+    isMoving: vehicleStatus === 'moving',
+    engine_status: engineStatus,
+    engineStatus: engineStatus,
+    is_engine_on: isEngineOn,
+    isEngineOn: isEngineOn
+  };
+
   // Check if vehicle has fuel monitoring capability (hardware sensor OR manual fuel)
   const isFuelTesting = Boolean(v.org_name && String(v.org_name).toLowerCase().includes('fueltesting'));
   const hasFuelInName = Boolean((v.name && String(v.name).toLowerCase().includes('fuel')) || (v.plate && String(v.plate).toLowerCase().includes('fuel')));
@@ -25,6 +87,7 @@ function enrichVehicleFuel(v) {
   if (!hasFuelCapability) {
     return {
       ...v,
+      ...baseStatus,
       current_fuel: null,
       fuel: null,
       tank_capacity: null,
@@ -68,6 +131,7 @@ function enrichVehicleFuel(v) {
 
   return {
     ...v,
+    ...baseStatus,
     current_fuel: curFuel,
     tank_capacity: tankCap,
     fuel_percentage: fuelPercent,
