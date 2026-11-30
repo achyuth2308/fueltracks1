@@ -432,7 +432,7 @@ class ReportService {
           }
         } else if (inv.status === 'Idle') {
           idleSec += inv.duration_seconds;
-        } else {
+        } else if (inv.status === 'Parked') {
           stoppedSec += inv.duration_seconds;
         }
 

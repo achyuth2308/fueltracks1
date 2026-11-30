@@ -881,67 +881,13 @@ class ReportRepository {
 
   /**
    * Activity Timeline Intervals (Parked, Idle, Moving) for Consolidated Report
+   * Uses EXACT SAME getTimelineIntervals method as Individual Report to guarantee 100% identical data.
    */
   async getVehicleIntervals(vehicleIds, startDate, endDate) {
     if (!vehicleIds || vehicleIds.length === 0) return {};
 
-    const query = `
-      WITH raw AS (
-          SELECT
-              g.vehicle_id, g.lat, g.lng, g.speed, g.ignition, g.device_time,
-              CASE WHEN g.fuel > 0 THEN g.fuel ELSE NULL END AS fuel,
-              LAG(g.lat)         OVER (ORDER BY g.device_time) AS prev_lat,
-              LAG(g.lng)         OVER (ORDER BY g.device_time) AS prev_lng,
-              LAG(g.device_time) OVER (ORDER BY g.device_time) AS prev_time,
-              CASE
-                -- MOVING:  ignition ON  AND speed > 5 km/h
-                WHEN g.ignition = true AND COALESCE(g.speed, 0) > 5 THEN 'Moving'
-                -- IDLE:    ignition ON  AND speed <= 5 km/h (key turned, engine on, not driving)
-                WHEN g.ignition = true AND COALESCE(g.speed, 0) <= 5 THEN 'Idle'
-                -- PARKED:  ignition OFF (speed is irrelevant — GPS drift ignored)
-                ELSE 'Parked'
-              END AS status
-          FROM gps_points g
-          WHERE g.vehicle_id = $1
-            AND g.device_time BETWEEN $2 AND $3
-      ),
-      with_dist AS (
-          SELECT *,
-              ${HAVERSINE_SEGMENT_KM} AS segment_km
-          FROM raw
-      ),
-      state_changes AS (
-          SELECT *,
-              CASE WHEN status != LAG(status) OVER (ORDER BY device_time)
-                        OR LAG(status) OVER (ORDER BY device_time) IS NULL
-                        OR EXTRACT(EPOCH FROM (device_time - LAG(device_time) OVER (ORDER BY device_time))) > 1800
-              THEN 1 ELSE 0 END AS is_change
-          FROM with_dist
-      ),
-      islands AS (
-          SELECT *, SUM(is_change) OVER (ORDER BY device_time) AS interval_id
-          FROM state_changes
-      )
-      SELECT
-          vehicle_id,
-          status,
-          MIN(device_time)                                           AS start_time,
-          MAX(device_time)                                           AS end_time,
-          (ARRAY_AGG(lat ORDER BY device_time ASC) FILTER (WHERE lat IS NOT NULL))[1] AS lat,
-          (ARRAY_AGG(lng ORDER BY device_time ASC) FILTER (WHERE lng IS NOT NULL))[1] AS lng,
-          ROUND(SUM(segment_km)::numeric, 2)                         AS distance,
-          COALESCE(MAX(speed), 0)                                    AS max_speed,
-          COALESCE(ROUND(AVG(NULLIF(speed, 0))::numeric, 1), 0)     AS avg_speed,
-          ROUND(EXTRACT(EPOCH FROM (MAX(device_time) - MIN(device_time)))) AS duration_seconds,
-          (ARRAY_AGG(fuel ORDER BY device_time ASC) FILTER (WHERE fuel IS NOT NULL))[1] AS start_fuel,
-          (ARRAY_AGG(fuel ORDER BY device_time DESC) FILTER (WHERE fuel IS NOT NULL))[1] AS end_fuel
-      FROM islands
-      GROUP BY vehicle_id, interval_id, status
-      ORDER BY start_time;
-    `;
-
     try {
-      const rawMap = {};
+      const map = {};
 
       const pMap = async (items, fn, concurrency = 4) => {
         const results = [];
@@ -953,132 +899,14 @@ class ReportRepository {
       };
 
       const results = await pMap(vehicleIds, async vId => {
-        const res = await db.query(query, [vId, startDate, endDate]);
-        return { vId, rows: res.rows };
+        const intervals = await this.getTimelineIntervals(vId, startDate, endDate);
+        return { vId, intervals };
       }, 4);
 
-      for (const { vId, rows } of results) {
-        if (!rawMap[vId]) rawMap[vId] = [];
-        for (const row of rows) {
-          rawMap[vId].push({
-            status: row.status,
-            start_time: row.start_time,
-            end_time: row.end_time,
-            duration_seconds: parseFloat(row.duration_seconds) || 0,
-            distance: parseFloat(row.distance) || 0,
-            max_speed: parseFloat(row.max_speed) || 0,
-            avg_speed: parseFloat(row.avg_speed) || 0,
-            lat: row.lat,
-            lng: row.lng,
-            start_fuel: row.start_fuel != null ? parseFloat(row.start_fuel) : null,
-            end_fuel: row.end_fuel != null ? parseFloat(row.end_fuel) : null
-          });
+      for (const { vId, intervals } of results) {
+        if (intervals && intervals.length > 0) {
+          map[vId] = intervals;
         }
-      }
-
-      const map = {};
-      const startBound = new Date(startDate);
-      const endBound = new Date(endDate);
-
-      for (const vId of vehicleIds) {
-        const rawList = rawMap[vId] || [];
-        if (rawList.length === 0) continue;
-
-        const stitched = [];
-        const firstStart = new Date(rawList[0].start_time);
-
-        // Prepend Parked interval if first GPS point starts after startDate
-        if (firstStart - startBound > 30000) {
-          stitched.push({
-            status: 'Parked',
-            start_time: startDate,
-            end_time: rawList[0].start_time,
-            duration_seconds: Math.round((firstStart - startBound) / 1000),
-            distance: 0,
-            max_speed: 0,
-            avg_speed: 0,
-            lat: rawList[0].lat,
-            lng: rawList[0].lng,
-            start_fuel: rawList[0].start_fuel,
-            end_fuel: rawList[0].start_fuel
-          });
-        }
-
-        for (let i = 0; i < rawList.length; i++) {
-          const cur = rawList[i];
-          const next = rawList[i + 1];
-          const curStart = new Date(cur.start_time);
-          const curEnd = new Date(cur.end_time);
-
-          // Calculate duration of the actual event itself
-          let eventDurationSec = Math.max(1, Math.round(parseFloat(cur.duration_seconds) || 0));
-          if (eventDurationSec <= 1 && curEnd > curStart) {
-            eventDurationSec = Math.max(1, Math.round((curEnd - curStart) / 1000));
-          }
-
-          // Check if there is a large data gap (> 30 mins) before the next event
-          let gapToNextSec = next ? Math.round((new Date(next.start_time) - curEnd) / 1000) : 0;
-          let effEnd = cur.end_time;
-
-          if (next && gapToNextSec <= 1800 && gapToNextSec > 0) {
-            // Normal transition within active tracking: extend to next event start
-            effEnd = next.start_time;
-            eventDurationSec = Math.max(1, Math.round((new Date(effEnd) - curStart) / 1000));
-          }
-
-          stitched.push({
-            status: cur.status,
-            start_time: cur.start_time,
-            end_time: effEnd,
-            duration_seconds: eventDurationSec,
-            distance: cur.distance || 0,
-            max_speed: cur.max_speed || 0,
-            avg_speed: cur.avg_speed || 0,
-            lat: cur.lat,
-            lng: cur.lng,
-            start_fuel: cur.start_fuel,
-            end_fuel: cur.end_fuel
-          });
-
-          // If gap to next event is > 1800s (30 mins), insert a Parked / No Data interval
-          // so that offline/gap duration is NOT absorbed into Moving!
-          if (next && gapToNextSec > 1800) {
-            stitched.push({
-              status: 'Parked',
-              start_time: effEnd,
-              end_time: next.start_time,
-              duration_seconds: gapToNextSec,
-              distance: 0,
-              max_speed: 0,
-              avg_speed: 0,
-              lat: cur.lat,
-              lng: cur.lng,
-              start_fuel: cur.end_fuel,
-              end_fuel: next.start_fuel || cur.end_fuel
-            });
-          }
-        }
-
-        // Append trailing Parked interval if last GPS point ends before endDate
-        const lastItem = stitched[stitched.length - 1];
-        const lastEnd = new Date(lastItem.end_time);
-        if (endBound - lastEnd > 30000) {
-          stitched.push({
-            status: 'Parked',
-            start_time: lastItem.end_time,
-            end_time: endDate,
-            duration_seconds: Math.round((endBound - lastEnd) / 1000),
-            distance: 0,
-            max_speed: 0,
-            avg_speed: 0,
-            lat: lastItem.lat,
-            lng: lastItem.lng,
-            start_fuel: lastItem.end_fuel,
-            end_fuel: lastItem.end_fuel
-          });
-        }
-
-        map[vId] = mergeTrafficIdles(stitched, 120);
       }
 
       return map;
