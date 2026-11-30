@@ -55,7 +55,10 @@ import { useProfile } from '../../modules/profile/hooks/useProfile';
 const VehicleMap = ({ vehicle, vehicleId, initialLat, initialLng, initialIgnition, initialSpeed }) => {
   const location = useLocation();
   const { socket, connected, joinVehicleRoom, leaveVehicleRoom } = useSocket();
-  const [coords, setCoords] = useState([]);
+  // trailCoords: only points where ignition=true AND speed>5 (no GPS drift lines)
+  const [trailCoords, setTrailCoords] = useState([]);
+  // markerPos: always the latest GPS position (for marker, independent of trail)
+  const [markerPos, setMarkerPos] = useState(null);
   const [ignition, setIgnition] = useState(initialIgnition);
   const [speed, setSpeed] = useState(initialSpeed || 0);
   const [direction, setDirection] = useState(vehicle?.current_direction || 0);
@@ -80,7 +83,7 @@ const VehicleMap = ({ vehicle, vehicleId, initialLat, initialLng, initialIgnitio
   const { profile } = useProfile();
   const apiKey = profile?.api_key || '';
 
-  // Track coordinates history (max 10 points for the path trail)
+  // Set initial marker position (do NOT add to trail — avoids GPS drift on load)
   useEffect(() => {
     if (initialLat && initialLng) {
       const lat = parseFloat(initialLat);
@@ -88,7 +91,11 @@ const VehicleMap = ({ vehicle, vehicleId, initialLat, initialLng, initialIgnitio
       // Ensure we don't plot glitchy (0,0) or out-of-India coordinates (e.g. Niger, Africa)
       const isValid = lat !== 0 && lng !== 0 && lat > 6.0 && lat < 38.0 && lng > 65.0 && lng < 100.0;
       if (isValid) {
-        setCoords([[lat, lng]]);
+        setMarkerPos([lat, lng]);
+        // Only seed the trail if vehicle is already moving on load
+        if (initialIgnition && parseFloat(initialSpeed || 0) > 5) {
+          setTrailCoords([[lat, lng]]);
+        }
       }
     }
   }, [initialLat, initialLng]);
@@ -103,17 +110,32 @@ const VehicleMap = ({ vehicle, vehicleId, initialLat, initialLng, initialIgnitio
     if (socket) {
       const handleLocationUpdate = (data) => {
         if (data.vehicleId === vehicleId && data.lat && data.lng) {
-          const nextPos = [parseFloat(data.lat), parseFloat(data.lng)];
-          setCoords((prev) => {
-            const nextList = [...prev, nextPos];
-            // Keep maximum 10 latest coordinates for the path trail
-            if (nextList.length > 10) nextList.shift();
-            return nextList;
-          });
-          setIgnition(!!data.ignition);
-          setSpeed(data.speed || 0);
+          const lat = parseFloat(data.lat);
+          const lng = parseFloat(data.lng);
+          const spd = parseFloat(data.speed || 0);
+          const ign = !!data.ignition;
+
+          // Always update marker position (so vehicle dot stays current)
+          setMarkerPos([lat, lng]);
+
+          // Only add to trail when truly moving: ignition ON + speed > 5 km/h
+          // This prevents GPS drift lines when parked / idle
+          if (ign && spd > 5) {
+            setTrailCoords((prev) => {
+              const nextList = [...prev, [lat, lng]];
+              // Keep maximum 10 latest coordinates for the trail
+              if (nextList.length > 10) nextList.shift();
+              return nextList;
+            });
+          } else {
+            // Vehicle stopped/parked — clear trail so old drift lines don't linger
+            setTrailCoords([]);
+          }
+
+          setIgnition(ign);
+          setSpeed(spd);
           if (data.direction !== undefined) {
-             setDirection(data.direction);
+            setDirection(data.direction);
           }
         }
       };
@@ -128,11 +150,15 @@ const VehicleMap = ({ vehicle, vehicleId, initialLat, initialLng, initialIgnitio
   }, [socket, connected, vehicleId]);
 
   const defaultCenter = [20.5937, 78.9629];
-  const center = coords.length > 0 ? coords[coords.length - 1] : defaultCenter;
+  // Center map on latest marker position, falling back to last trail point, then India center
+  const center = markerPos || (trailCoords.length > 0 ? trailCoords[trailCoords.length - 1] : defaultCenter);
   
   // Calculate status color matching dashboard logic
   const isMoving = ignition && speed > 3;
   const statusColor = isOnline ? (isMoving ? '#10b981' : (ignition ? '#f59e0b' : '#ef4444')) : '#64748b';
+
+  // Use markerPos for FitBounds (always keep latest position in view)
+  const fitCoords = markerPos ? [markerPos] : (trailCoords.length > 0 ? [trailCoords[trailCoords.length - 1]] : []);
 
   return (
     <div
@@ -181,12 +207,12 @@ const VehicleMap = ({ vehicle, vehicleId, initialLat, initialLng, initialIgnitio
           </BaseLayer>
         </LayersControl>
 
-        {coords.length > 0 && <FitBoundsToTrail coords={coords} />}
+        {fitCoords.length > 0 && <FitBoundsToTrail coords={fitCoords} />}
 
-        {/* Trail Polyline */}
-        {coords.length > 1 && (
+        {/* Trail Polyline — only shown when vehicle is/was moving (ignition ON + speed > 5) */}
+        {trailCoords.length > 1 && (
           <Polyline
-            positions={coords}
+            positions={trailCoords}
             color="#3b82f6"
             weight={4}
             opacity={0.8}
@@ -194,10 +220,10 @@ const VehicleMap = ({ vehicle, vehicleId, initialLat, initialLng, initialIgnitio
           />
         )}
 
-        {/* Live Truck Marker */}
-        {coords.length > 0 && (
+        {/* Live Truck Marker — always shown at latest GPS position */}
+        {markerPos && (
           <Marker
-            position={coords[coords.length - 1]}
+            position={markerPos}
             icon={createPinIcon(vehicle, false, 0, {
               status: isOnline ? (isMoving ? 'running' : (ignition ? 'idle' : 'offline')) : 'offline',
               speed: speed,
