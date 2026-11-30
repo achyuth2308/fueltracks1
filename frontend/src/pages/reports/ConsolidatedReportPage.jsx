@@ -303,7 +303,7 @@ const ConsolidatedReportPage = () => {
     let totalVehicles = filteredData.length;
 
     filteredData.forEach(v => {
-      const intervals = mergeTrafficIdles(v.intervals || [], 120);
+      const intervals = v.intervals || [];
       intervals.forEach(inv => {
         if (inv.status === 'Moving') {
           totalMovingSec += (inv.duration_seconds || 0);
@@ -312,7 +312,7 @@ const ConsolidatedReportPage = () => {
         } else if (inv.status === 'Idle') {
           totalIdleSec += (inv.duration_seconds || 0);
           idleCount += 1;
-        } else {
+        } else if (inv.status === 'Parked') {
           totalParkedSec += (inv.duration_seconds || 0);
           parkedCount += 1;
         }
@@ -337,7 +337,7 @@ const ConsolidatedReportPage = () => {
     const exportRows = [];
     filteredData.forEach(v => {
       const vName = v.vehicle_name || v.plate || 'Vehicle';
-      const intervals = mergeTrafficIdles(v.intervals || [], 120);
+      const intervals = v.intervals || [];
       const activeFilter = vehicleCategoryFilter[v.vehicle_id] || categoryFilter;
       const targetIntervals = activeFilter === 'ALL'
         ? intervals
@@ -350,12 +350,12 @@ const ConsolidatedReportPage = () => {
       intervals.forEach(inv => {
         if (inv.status === 'Moving') vehMovingSec += (inv.duration_seconds || 0);
         else if (inv.status === 'Idle') vehIdleSec += (inv.duration_seconds || 0);
-        else vehParkedSec += (inv.duration_seconds || 0);
+        else if (inv.status === 'Parked') vehParkedSec += (inv.duration_seconds || 0);
       });
 
-      const totalMovingHMS = formatHMS(vehMovingSec || v.running_seconds);
-      const totalIdleHMS = formatHMS(vehIdleSec || v.idle_seconds);
-      const totalStoppageHMS = formatHMS(vehParkedSec || v.stopped_seconds);
+      const totalMovingHMS = formatHMS(vehMovingSec);
+      const totalIdleHMS = formatHMS(vehIdleSec);
+      const totalStoppageHMS = formatHMS(vehParkedSec);
       const totalDist = Math.round(v.distance_travelled || 0);
 
       targetIntervals.forEach(it => {
@@ -793,7 +793,7 @@ const ConsolidatedReportPage = () => {
             {filteredData.map((vehicleItem) => {
               const vName = vehicleItem.vehicle_name || vehicleItem.plate || 'Vehicle';
               const distanceKm = Math.round(vehicleItem.distance_travelled || 0);
-              const intervals = mergeTrafficIdles(vehicleItem.intervals || [], 120);
+              const intervals = vehicleItem.intervals || [];
 
               let movingSec = 0;
               let idleSec = 0;
@@ -809,15 +809,15 @@ const ConsolidatedReportPage = () => {
                 } else if (inv.status === 'Idle') {
                   idleSec += (inv.duration_seconds || 0);
                   idleCount += 1;
-                } else {
+                } else if (inv.status === 'Parked') {
                   parkedSec += (inv.duration_seconds || 0);
                   parkedCount += 1;
                 }
               });
 
-              const movingHMS = formatHMS(movingSec || vehicleItem.running_seconds);
-              const parkedHMS = formatHMS(parkedSec || vehicleItem.stopped_seconds);
-              const idleHMS = formatHMS(idleSec || vehicleItem.idle_seconds);
+              const movingHMS = formatHMS(movingSec);
+              const parkedHMS = formatHMS(parkedSec);
+              const idleHMS = formatHMS(idleSec);
               const speedHikeKm = Math.round(vehicleItem.max_speed || 0);
               const avgSpeedKm = Math.round(vehicleItem.avg_speed || 0);
 
