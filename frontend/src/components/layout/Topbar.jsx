@@ -155,7 +155,7 @@ const Topbar = ({ onMenuClick, vehicles = [] }) => {
         applyBrowserBranding(profile);
         try { sessionStorage.setItem('activeBrandProfile', JSON.stringify(profile)); } catch(e) {}
       } else {
-        document.title = 'FuelTracks — Enterprise Fleet Intelligence';
+        document.title = 'FuelTracks Technologies — Admin';
       }
     };
 
@@ -485,7 +485,7 @@ const Topbar = ({ onMenuClick, vehicles = [] }) => {
           </div>
           <div>
             <div style={{ fontSize: '15px', fontWeight: 800, color: '#0F172A', letterSpacing: '-0.02em', lineHeight: 1.1 }}>
-              {user?.role === 'superadmin' ? 'FuelTracks' : (brandProfile?.brand_name || user?.orgName || 'Telematics')}
+              {user?.role === 'superadmin' ? 'FuelTracks Technologies' : (brandProfile?.brand_name || user?.orgName || 'Telematics')}
             </div>
             {brandProfile?.brand_tagline && user?.role !== 'superadmin' ? (
               <div style={{ fontSize: '9px', fontWeight: 700, color: 'var(--brand-primary, #EA580C)', letterSpacing: '0.08em', textTransform: 'uppercase' }}>
@@ -493,7 +493,7 @@ const Topbar = ({ onMenuClick, vehicles = [] }) => {
               </div>
             ) : (
               <div style={{ fontSize: '9.5px', fontWeight: 700, color: 'var(--brand-primary, #EA580C)', letterSpacing: '0.08em', textTransform: 'uppercase' }}>
-                {user?.role === 'superadmin' ? 'Enterprise Admin' : 'Telematics Portal'}
+                {user?.role === 'superadmin' ? 'Admin' : 'Telematics Portal'}
               </div>
             )}
           </div>
