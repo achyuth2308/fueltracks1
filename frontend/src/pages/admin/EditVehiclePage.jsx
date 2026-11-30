@@ -433,6 +433,14 @@ const EditVehiclePage = () => {
   const navigate = useNavigate();
   const isEditing = Boolean(id);
 
+  const handleGoBack = () => {
+    if (window.history.length > 1) {
+      navigate(-1);
+    } else {
+      navigate('/admin/vehicles');
+    }
+  };
+
   const [loading, setLoading] = useState(isEditing);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
@@ -876,14 +884,14 @@ const EditVehiclePage = () => {
         setSuccess('Vehicle updated successfully!');
         setShowSuccessModal(true);
         setTimeout(() => {
-          navigate('/admin/vehicles');
+          handleGoBack();
         }, 1500);
       } else {
         await vehicleApi.createVehicle(payload);
         setSuccess('Vehicle registered successfully!');
         setShowSuccessModal(true);
         setTimeout(() => {
-          navigate('/admin/vehicles');
+          handleGoBack();
         }, 1500);
       }
     } catch (err) {
@@ -921,7 +929,7 @@ const EditVehiclePage = () => {
             <Home size={15} style={{ color: '#64748b' }} />
             <ChevronRight size={13} style={{ color: '#94a3b8' }} />
             <span
-              onClick={() => navigate('/admin/vehicles')}
+              onClick={handleGoBack}
               style={{ cursor: 'pointer', transition: 'color 0.15s' }}
               onMouseEnter={e => e.currentTarget.style.color = '#ea580c'}
               onMouseLeave={e => e.currentTarget.style.color = '#64748b'}
@@ -2062,7 +2070,7 @@ const EditVehiclePage = () => {
           {/* Back Button */}
           <button
             type="button"
-            onClick={() => navigate('/admin/vehicles')}
+            onClick={handleGoBack}
             style={{
               padding: '10px 24px',
               borderRadius: '10px',
@@ -2212,7 +2220,7 @@ const EditVehiclePage = () => {
 
             <button
               type="button"
-              onClick={() => navigate('/admin/vehicles')}
+              onClick={handleGoBack}
               style={{
                 width: '100%',
                 padding: '12px 24px',
