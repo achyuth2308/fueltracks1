@@ -972,42 +972,70 @@ async function start(io) {
         const evalLng = data.isHeartbeat ? (prevState ? parseFloat(prevState.lng) : null) : lng;
         const evalSpeed = data.isHeartbeat ? (prevState ? parseFloat(prevState.speed) : 0) : (speed || 0);
 
-        // Check A: Ignition ON transition (confirmed after debouncing)
+        // Check A: Ignition ON transition — with 15-second anti-flap debounce
+        // FIX 2026-11-29: Added igPendingKey debounce. Ignition must stay ON for >=15s before alert fires.
+        // Also removed redis.del of opposite key (the ping-pong cause).
         if (finalIgnition === true && prevState && prevState.ignition === false) {
           const igKey = `vehicle:ignition_on_fired:${vehicleId}`;
+          const igPendingKey = `vehicle:ignition_on_pending:${vehicleId}`;
           const alreadyFired = await redis.get(igKey);
-          
+
           let wasParkedLongEnough = false;
           if (prevState.parkedSince) {
             const parkedDurationMs = currentDeviceTimeMs - new Date(prevState.parkedSince).getTime();
-            if (parkedDurationMs >= 3 * 60 * 1000) { // Off for at least 3 minutes
+            if (parkedDurationMs >= 3 * 60 * 1000) {
               wasParkedLongEnough = true;
             }
           }
 
           if (!alreadyFired && (wasParkedLongEnough || wasAsleep)) {
-            alertsToTrigger.push({
-              type: 'ignition_on',
-              text: `Engine ON Alert: ${vehicle.name} (${vehicle.plate}) engine turned ON.`,
-              deviceTime: new Date(currentDeviceTimeMs).toISOString()
-            });
-            await redis.set(igKey, '1', 'EX', 1800); // Lock for 30 minutes to ensure it doesn't fire again on this trip
-            await redis.del(`vehicle:ignition_off_fired:${vehicleId}`);
+            const existing = await redis.get(igPendingKey);
+            if (!existing) {
+              // First packet with ignition ON — start the 15-second stability timer
+              await redis.set(igPendingKey, String(currentDeviceTimeMs), 'EX', 60);
+            } else {
+              const pendingMs = parseInt(existing, 10);
+              if (currentDeviceTimeMs - pendingMs >= 15000) {
+                // Ignition has been ON for >=15 seconds — fire the alert
+                alertsToTrigger.push({
+                  type: 'ignition_on',
+                  text: `Engine ON Alert: ${vehicle.name} (${vehicle.plate}) engine turned ON.`,
+                  deviceTime: new Date(currentDeviceTimeMs).toISOString()
+                });
+                await redis.set(igKey, '1', 'EX', 1800);
+                await redis.del(igPendingKey);
+                // NOTE: Do NOT delete ignition_off_fired here — removing that del call stops the ping-pong
+              }
+            }
           }
         }
 
-        // Check A1: Ignition OFF transition (confirmed after 3-minute debounce)
+        // Check A1: Ignition OFF transition — with 15-second anti-flap debounce
+        // FIX 2026-11-29: Added igOffPendingKey debounce. Ignition must stay OFF for >=15s before alert fires.
+        // Also removed redis.del of opposite key (the ping-pong cause).
         if (finalIgnition === false && prevState && prevState.ignition === true) {
           const igOffKey = `vehicle:ignition_off_fired:${vehicleId}`;
+          const igOffPendingKey = `vehicle:ignition_off_pending:${vehicleId}`;
           const alreadyFired = await redis.get(igOffKey);
           if (!alreadyFired) {
-            alertsToTrigger.push({
-              type: 'ignition_off',
-              text: `Engine OFF Alert: ${vehicle.name} (${vehicle.plate}) engine turned OFF.`,
-              deviceTime: new Date(currentDeviceTimeMs).toISOString()
-            });
-            await redis.set(igOffKey, '1', 'EX', 1800);
-            await redis.del(`vehicle:ignition_on_fired:${vehicleId}`);
+            const existing = await redis.get(igOffPendingKey);
+            if (!existing) {
+              // First packet with ignition OFF — start the 15-second stability timer
+              await redis.set(igOffPendingKey, String(currentDeviceTimeMs), 'EX', 60);
+            } else {
+              const pendingMs = parseInt(existing, 10);
+              if (currentDeviceTimeMs - pendingMs >= 15000) {
+                // Ignition has been OFF for >=15 seconds — fire the alert
+                alertsToTrigger.push({
+                  type: 'ignition_off',
+                  text: `Engine OFF Alert: ${vehicle.name} (${vehicle.plate}) engine turned OFF.`,
+                  deviceTime: new Date(currentDeviceTimeMs).toISOString()
+                });
+                await redis.set(igOffKey, '1', 'EX', 1800);
+                await redis.del(igOffPendingKey);
+                // NOTE: Do NOT delete ignition_on_fired here — removing that del call stops the ping-pong
+              }
+            }
           }
         }
 
@@ -1092,7 +1120,9 @@ async function start(io) {
         const parkAlertFiredKey = `vehicle:parking_alert_fired:${vehicleId}`;
 
         const isParkedState = (finalIgnition === false && evalSpeed <= 2);
-        const isConfirmedMoving = (evalSpeed > 5 || (finalIgnition === true && evalSpeed > 2));
+        // FIX 2026-11-29: Ignition MUST be ON to trigger a Moving alert.
+        // GPS satellite drift while parked (3-6 km/h) will NEVER fire a Moving alert when engine is OFF.
+        const isConfirmedMoving = (finalIgnition === true && evalSpeed > 2);
 
         if (isParkedState) {
           // Track when vehicle entered parking (engine OFF & stationary)

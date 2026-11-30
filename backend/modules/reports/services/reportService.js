@@ -359,6 +359,10 @@ class ReportService {
         v.is_generator ||
         meta.hasFuel === true ||
         meta.hasFuel === 'true' ||
+        meta.hasFuelSensor === true ||
+        meta.hasFuelSensor === 'YES' ||
+        meta.fuelSensor === true ||
+        meta.fuelSensor === 'YES' ||
         meta.fuelCalibration != null ||
         parseFloat(meta.fuelCapacity) > 0 ||
         (v.vehicle_name && (
@@ -371,15 +375,53 @@ class ReportService {
       );
     };
 
-    const targetVehicles = data.length <= 40 ? data : data.filter(hasFuelCap);
-    const vehicleIds = (targetVehicles.length > 0 ? targetVehicles : data).map(d => d.vehicle_id);
+    const allVehicleIds = data.map(d => d.vehicle_id);
+    const fuelVehicleIds = data.filter(hasFuelCap).map(d => d.vehicle_id);
 
-    const intervalsMap = await reportRepository.getVehicleIntervals(vehicleIds, startDate, endDate);
-    const pointsMap = await reportRepository.getGpsPointsForVehicles(vehicleIds, startDate, endDate);
+    // HYBRID FAST PATH (2026-11-30): For multi-day fleet reports (> 1 vehicle & spans past days),
+    // read closed past days from pre-aggregated vehicle_daily_summary (~20ms for 1,487 vehicles)
+    // and only scan gps_points live for today's partial day (if included in range).
+    const now = new Date();
+    const todayIstStr = now.toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+    const startIstStr = new Date(startDate).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+    const endIstStr = new Date(endDate).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+    const yesterdayIstDate = new Date(Date.parse(`${todayIstStr}T00:00:00+05:30`) - 86400000);
+    const yesterdayIstStr = yesterdayIstDate.toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+
+    const isMultiDayFleet = allVehicleIds.length > 1 && startIstStr < todayIstStr && startIstStr !== endIstStr;
+
+    let pastSummariesMap = null;
+    let liveStartDate = startDate;
+    let skipLiveScan = false;
+
+    if (isMultiDayFleet) {
+      const summaryEndStr = endIstStr < todayIstStr ? endIstStr : yesterdayIstStr;
+      const summaries = await reportRepository.getDailySummariesForVehicles(allVehicleIds, startIstStr, summaryEndStr);
+      if (Object.keys(summaries).length > 0) {
+        pastSummariesMap = summaries;
+        if (endIstStr < todayIstStr) {
+          // Entire range is closed past days already in vehicle_daily_summary
+          skipLiveScan = true;
+        } else {
+          // Only scan live gps_points from today 00:00 IST to endDate
+          liveStartDate = new Date(Date.parse(`${todayIstStr}T00:00:00+05:30`)).toISOString();
+        }
+      }
+    }
+
+    const [intervalsMap, pointsMap] = skipLiveScan
+      ? [{}, {}]
+      : await Promise.all([
+          reportRepository.getVehicleIntervals(allVehicleIds, liveStartDate, endDate),
+          fuelVehicleIds.length > 0
+            ? reportRepository.getGpsPointsForVehicles(fuelVehicleIds, liveStartDate, endDate)
+            : Promise.resolve({})
+        ]);
 
     return data.map(v => {
+      const past = pastSummariesMap ? pastSummariesMap[v.vehicle_id] : null;
       const vIntervals = intervalsMap[v.vehicle_id] || [];
-      if (vIntervals.length === 0) {
+      if (vIntervals.length === 0 && !past) {
         const fullSec = Math.max(0, Math.round((new Date(endDate) - new Date(startDate)) / 1000));
         return {
           ...v,
@@ -512,30 +554,62 @@ class ReportService {
 
       const effectiveStartFuel = filteredFuel && filteredFuel.start_fuel != null ? filteredFuel.start_fuel : startFuel;
       const effectiveEndFuel = filteredFuel && filteredFuel.end_fuel != null ? filteredFuel.end_fuel : endFuel;
-      const effectiveRefill = filteredFuel ? filteredFuel.total_refill : Math.round(totalRefill * 10) / 10;
-      const effectiveTheft = filteredFuel ? filteredFuel.total_theft : Math.round(totalTheft * 10) / 10;
-      const effectiveConsumed = filteredFuel ? filteredFuel.consumption : finalConsumed;
-      const effectiveKmpl = filteredFuel && filteredFuel.kmpl != null ? filteredFuel.kmpl : finalKmpl;
-      const effectiveLph = filteredFuel && filteredFuel.lph != null ? filteredFuel.lph : finalLph;
-      const effectiveDist = filteredFuel && filteredFuel.distance_travelled > 0 ? filteredFuel.distance_travelled : roundedDist;
+      const liveRefill = filteredFuel ? filteredFuel.total_refill : Math.round(totalRefill * 10) / 10;
+      const liveTheft = filteredFuel ? filteredFuel.total_theft : Math.round(totalTheft * 10) / 10;
+      const liveConsumed = filteredFuel ? filteredFuel.consumption : finalConsumed;
+      const liveDist = filteredFuel && filteredFuel.distance_travelled > 0 ? filteredFuel.distance_travelled : roundedDist;
 
-      const effectiveEngineSec = runningSec + idleSec;
+      // Merge pre-aggregated past days (vehicle_daily_summary) with today's live metrics
+      const mergedRunningSec = runningSec + (past ? past.moving_time_sec : 0);
+      const mergedIdleSec = idleSec + (past ? past.idle_time_sec : 0);
+      const mergedStoppedSec = stoppedSec + (past ? past.parked_time_sec : 0);
+      const mergedDist = Math.round((liveDist + (past ? past.total_km : 0)) * 100) / 100;
+      const mergedMaxSpd = Math.round(Math.max(maxSpd, past ? past.max_speed : 0));
+      const liveAvg = movingCount > 0 ? (speedSum / movingCount) : 0;
+      const mergedAvgSpd = past && past.avg_speed > 0
+        ? (liveAvg > 0 ? Math.round((past.avg_speed + liveAvg) / 2) : Math.round(past.avg_speed))
+        : Math.round(liveAvg);
+
+      const mergedRefill = Math.round((liveRefill + (past ? past.fuel_refill_litres : 0)) * 10) / 10;
+      const mergedTheft = Math.round((liveTheft + (past ? past.fuel_drain_litres : 0)) * 10) / 10;
+      const mergedConsumed = Math.round((liveConsumed + (past ? past.fuel_consumed_litres : 0)) * 100) / 100;
+      const effectiveEngineSec = mergedRunningSec + mergedIdleSec;
+      const mergedEngineHours = effectiveEngineSec / 3600;
+
+      const effectiveKmpl = (mergedConsumed > 0 && mergedDist > 0 && !v.is_generator)
+        ? Math.round((mergedDist / mergedConsumed) * 100) / 100
+        : (filteredFuel && filteredFuel.kmpl != null ? filteredFuel.kmpl : null);
+      const effectiveLph = (mergedConsumed > 0 && mergedEngineHours > 0)
+        ? Math.round((mergedConsumed / mergedEngineHours) * 100) / 100
+        : (filteredFuel && filteredFuel.lph != null ? filteredFuel.lph : null);
+
+      const finalIntervals = vIntervals.length > 0 ? vIntervals : (past ? [{
+        status: mergedRunningSec > 0 ? 'Moving' : 'Parked',
+        start_time: startDate,
+        end_time: endDate,
+        duration_seconds: mergedRunningSec + mergedIdleSec + mergedStoppedSec,
+        distance: mergedDist,
+        max_speed: mergedMaxSpd,
+        avg_speed: mergedAvgSpd,
+        lat: v.start_lat || v.end_lat,
+        lng: v.start_lng || v.end_lng
+      }] : []);
 
       return {
         ...v,
         start_fuel: effectiveStartFuel,
         end_fuel: effectiveEndFuel,
-        running_seconds: runningSec,
-        idle_seconds: idleSec,
-        stopped_seconds: stoppedSec,
+        running_seconds: mergedRunningSec,
+        idle_seconds: mergedIdleSec,
+        stopped_seconds: mergedStoppedSec,
         engine_on_seconds: effectiveEngineSec,
         engine_hours: Math.round((effectiveEngineSec / 3600) * 100) / 100,
-        distance_travelled: effectiveDist,
-        max_speed: Math.round(maxSpd),
-        avg_speed: movingCount > 0 ? Math.round(speedSum / movingCount) : 0,
-        total_refill: effectiveRefill,
-        total_theft: effectiveTheft,
-        consumption: effectiveConsumed,
+        distance_travelled: mergedDist,
+        max_speed: mergedMaxSpd,
+        avg_speed: mergedAvgSpd,
+        total_refill: mergedRefill,
+        total_theft: mergedTheft,
+        consumption: mergedConsumed,
         kmpl: effectiveKmpl,
         lph: effectiveLph,
         start_lat: (filteredFuel && filteredFuel.refill_lat) || v.start_lat,
@@ -544,7 +618,7 @@ class ReportService {
         refill_lng: (filteredFuel && filteredFuel.refill_lng) || null,
         refuels: (filteredFuel && filteredFuel.refuels) || [],
         thefts: (filteredFuel && filteredFuel.thefts) || [],
-        intervals: vIntervals
+        intervals: finalIntervals
       };
     });
   }

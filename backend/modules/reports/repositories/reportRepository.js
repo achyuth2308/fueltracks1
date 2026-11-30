@@ -780,16 +780,16 @@ class ReportRepository {
           SELECT
               g.vehicle_id, g.lat, g.lng, g.speed, g.ignition, g.device_time,
               CASE WHEN g.fuel > 0 THEN g.fuel ELSE NULL END AS fuel,
-              LAG(g.lat)         OVER (ORDER BY g.device_time) AS prev_lat,
-              LAG(g.lng)         OVER (ORDER BY g.device_time) AS prev_lng,
-              LAG(g.device_time) OVER (ORDER BY g.device_time) AS prev_time,
+              LAG(g.lat)         OVER (PARTITION BY g.vehicle_id ORDER BY g.device_time) AS prev_lat,
+              LAG(g.lng)         OVER (PARTITION BY g.vehicle_id ORDER BY g.device_time) AS prev_lng,
+              LAG(g.device_time) OVER (PARTITION BY g.vehicle_id ORDER BY g.device_time) AS prev_time,
               CASE
                 WHEN COALESCE(g.speed, 0) > 2 THEN 'Moving'
                 WHEN COALESCE(g.speed, 0) <= 2 AND g.ignition = true THEN 'Idle'
                 ELSE 'Parked'
               END AS status
           FROM gps_points g
-          WHERE g.vehicle_id = $1
+          WHERE g.vehicle_id = ANY($1::uuid[])
             AND g.device_time BETWEEN $2 AND $3
       ),
       with_dist AS (
@@ -799,13 +799,13 @@ class ReportRepository {
       ),
       state_changes AS (
           SELECT *,
-              CASE WHEN status != LAG(status) OVER (ORDER BY device_time)
-                        OR LAG(status) OVER (ORDER BY device_time) IS NULL
+              CASE WHEN status != LAG(status) OVER (PARTITION BY vehicle_id ORDER BY device_time)
+                        OR LAG(status) OVER (PARTITION BY vehicle_id ORDER BY device_time) IS NULL
               THEN 1 ELSE 0 END AS is_change
           FROM with_dist
       ),
       islands AS (
-          SELECT *, SUM(is_change) OVER (ORDER BY device_time) AS interval_id
+          SELECT *, SUM(is_change) OVER (PARTITION BY vehicle_id ORDER BY device_time) AS interval_id
           FROM state_changes
       )
       SELECT
@@ -823,13 +823,21 @@ class ReportRepository {
           (ARRAY_AGG(fuel ORDER BY device_time DESC) FILTER (WHERE fuel IS NOT NULL))[1] AS end_fuel
       FROM islands
       GROUP BY vehicle_id, interval_id, status
-      ORDER BY start_time;
+      ORDER BY vehicle_id, start_time;
     `;
 
     try {
       const rawMap = {};
 
-      const pMap = async (items, fn, concurrency = 4) => {
+      // Batch 15 vehicles per query with concurrency=3 to reduce DB round-trips ~10x
+      // without triggering large multi-vehicle sort contention or statement timeouts.
+      const batchSize = 15;
+      const batches = [];
+      for (let i = 0; i < vehicleIds.length; i += batchSize) {
+        batches.push(vehicleIds.slice(i, i + batchSize));
+      }
+
+      const pMap = async (items, fn, concurrency = 3) => {
         const results = [];
         for (let i = 0; i < items.length; i += concurrency) {
           const chunk = items.slice(i, i + concurrency);
@@ -838,14 +846,15 @@ class ReportRepository {
         return results;
       };
 
-      const results = await pMap(vehicleIds, async vId => {
-        const res = await db.query(query, [vId, startDate, endDate]);
-        return { vId, rows: res.rows };
-      }, 4);
+      const batchResults = await pMap(batches, async batchIds => {
+        const res = await db.query(query, [batchIds, startDate, endDate]);
+        return res.rows;
+      }, 3);
 
-      for (const { vId, rows } of results) {
-        if (!rawMap[vId]) rawMap[vId] = [];
+      for (const rows of batchResults) {
         for (const row of rows) {
+          const vId = row.vehicle_id;
+          if (!rawMap[vId]) rawMap[vId] = [];
           rawMap[vId].push({
             status: row.status,
             start_time: row.start_time,
@@ -977,6 +986,55 @@ class ReportRepository {
       return map;
     } catch (err) {
       console.error('[REPORT_REPO] getGpsPointsForVehicles error:', err.message);
+      return {};
+    }
+  }
+
+  /**
+   * Sub-millisecond pre-aggregated daily summaries from vehicle_daily_summary
+   * for closed IST calendar days (startDateStr..endDateStr inclusive).
+   */
+  async getDailySummariesForVehicles(vehicleIds, startDateStr, endDateStr) {
+    if (!vehicleIds || vehicleIds.length === 0) return {};
+    try {
+      const query = `
+        SELECT
+          vehicle_id,
+          COALESCE(SUM(total_km), 0)             AS total_km,
+          COALESCE(SUM(moving_time_sec), 0)      AS moving_time_sec,
+          COALESCE(SUM(idle_time_sec), 0)        AS idle_time_sec,
+          COALESCE(SUM(parked_time_sec), 0)      AS parked_time_sec,
+          COALESCE(MAX(max_speed), 0)            AS max_speed,
+          COALESCE(AVG(NULLIF(avg_speed, 0)), 0) AS avg_speed,
+          COALESCE(SUM(fuel_consumed_litres), 0) AS fuel_consumed_litres,
+          COALESCE(SUM(fuel_refill_litres), 0)   AS fuel_refill_litres,
+          COALESCE(SUM(fuel_drain_litres), 0)    AS fuel_drain_litres,
+          COUNT(DISTINCT report_date)::int       AS days_covered
+        FROM vehicle_daily_summary
+        WHERE vehicle_id = ANY($1::uuid[])
+          AND report_date >= $2::date
+          AND report_date <= $3::date
+        GROUP BY vehicle_id;
+      `;
+      const res = await db.query(query, [vehicleIds, startDateStr, endDateStr]);
+      const map = {};
+      for (const row of res.rows) {
+        map[row.vehicle_id] = {
+          total_km: parseFloat(row.total_km) || 0,
+          moving_time_sec: parseInt(row.moving_time_sec, 10) || 0,
+          idle_time_sec: parseInt(row.idle_time_sec, 10) || 0,
+          parked_time_sec: parseInt(row.parked_time_sec, 10) || 0,
+          max_speed: parseFloat(row.max_speed) || 0,
+          avg_speed: parseFloat(row.avg_speed) || 0,
+          fuel_consumed_litres: parseFloat(row.fuel_consumed_litres) || 0,
+          fuel_refill_litres: parseFloat(row.fuel_refill_litres) || 0,
+          fuel_drain_litres: parseFloat(row.fuel_drain_litres) || 0,
+          days_covered: row.days_covered || 0
+        };
+      }
+      return map;
+    } catch (err) {
+      console.error('[REPORT_REPO] getDailySummariesForVehicles error:', err.message);
       return {};
     }
   }

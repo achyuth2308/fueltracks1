@@ -936,29 +936,42 @@ const GpsModel = {
     const params = [imei];
     let paramIdx = 2;
 
+    // FIX 2026-11-30: Filter directly on received_at (UTC timestamp without time zone)
+    // instead of COALESCE(device_time, received_at) so PostgreSQL uses idx_raw_packets_v2_imei_time
+    // and partition pruning, preventing statement timeouts on large raw_packets partitions.
     if (startTs) {
-      whereClause += ` AND COALESCE(device_time, received_at) >= $${paramIdx}::timestamptz`;
+      whereClause += ` AND received_at >= ($${paramIdx}::timestamptz AT TIME ZONE 'UTC')`;
       params.push(startTs);
       paramIdx++;
     }
     if (endTs) {
-      whereClause += ` AND COALESCE(device_time, received_at) <= $${paramIdx}::timestamptz`;
+      whereClause += ` AND received_at <= ($${paramIdx}::timestamptz AT TIME ZONE 'UTC')`;
       params.push(endTs);
       paramIdx++;
     }
 
-    const countResult = await db.query(
-      `SELECT COUNT(*) FROM raw_packets ${whereClause}`,
-      params
-    );
-    let total = parseInt(countResult.rows[0]?.count || 0);
+    let total = 0;
+    let countTimedOut = false;
+    try {
+      const countResult = await db.query(
+        `SELECT COUNT(*) FROM (SELECT 1 FROM raw_packets ${whereClause} LIMIT 50001) _cnt`,
+        params
+      );
+      total = parseInt(countResult.rows[0]?.count || 0);
+    } catch (cntErr) {
+      // Do not fail /messages with 500 if COUNT(*) times out on high-volume vehicles;
+      // proceed to fetch the requested page directly via (imei, received_at DESC).
+      console.warn('[DB] getRawMessages count fallback:', cntErr.message);
+      countTimedOut = true;
+      total = offset + limit + 1;
+    }
     let useGpsFallback = false;
     let fallbackWhere = 'WHERE gp.vehicle_id = $1';
     let fallbackParams = [];
     let fallbackIdx = 2;
 
     // If no records in hot DB, check S3 archive before gps_points fallback
-    if (total === 0 && (startDate || date || from)) {
+    if (!countTimedOut && total === 0 && (startDate || date || from)) {
       try {
         const { fetchRawPacketsFromS3 } = require('../services/rawPacketArchiveService');
         const s3QueryStart = startDate || date || (from ? from.split('T')[0] : null);
@@ -1025,7 +1038,7 @@ const GpsModel = {
       }
     }
 
-    if (total === 0) {
+    if (!countTimedOut && total === 0) {
       // Check if vehicle exists before attempting fallback to avoid full table scans on unknown IMEIs
       const vehRes = await db.query('SELECT id FROM vehicles WHERE imei = $1 LIMIT 1', [imei]);
       if (vehRes.rows.length === 0) {
