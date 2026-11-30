@@ -94,21 +94,24 @@ const VehiclesAdminPage = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
-  // Filters
+  // Filters & State Persistence
   const queryParams = useMemo(() => new URLSearchParams(location.search), [location.search]);
   const initialTier = normalizeTierName(queryParams.get('tier') || queryParams.get('license')) || 'all';
+  const initialSearch = queryParams.get('search') || queryParams.get('q') || sessionStorage.getItem('vehicles_admin_search') || '';
+  const initialOrg = queryParams.get('orgId') || queryParams.get('org') || sessionStorage.getItem('vehicles_admin_org') || 'all';
+
   const [selectedLicenseTier, setSelectedLicenseTier] = useState(initialTier);
   const [showDates, setShowDates] = useState(false);
-  const [searchQuery, setSearchQuery] = useState('');
-  const [selectedOrgId, setSelectedOrgId] = useState('all');
+  const [searchQuery, setSearchQuery] = useState(initialSearch);
+  const [selectedOrgId, setSelectedOrgId] = useState(initialOrg);
   const [selectedGroupId, setSelectedGroupId] = useState(() => {
     const params = new URLSearchParams(window.location.search);
-    return params.get('groupId') || params.get('group') || 'all';
+    return params.get('groupId') || params.get('group') || sessionStorage.getItem('vehicles_admin_group') || 'all';
   });
   const [currentPage, setCurrentPage] = useState(1);
   const pageSize = 25;
 
-  // Sync filters when URL query parameters change
+  // Sync filters when URL query parameters change (e.g. Back / Forward button)
   useEffect(() => {
     const rawTier = queryParams.get('tier') || queryParams.get('license');
     setSelectedLicenseTier(normalizeTierName(rawTier));
@@ -117,17 +120,94 @@ const VehiclesAdminPage = () => {
     if (gId) {
       setSelectedGroupId(String(gId));
     }
+
+    const oId = queryParams.get('orgId') || queryParams.get('org');
+    if (oId) {
+      setSelectedOrgId(String(oId));
+    }
+
+    const q = queryParams.get('search') || queryParams.get('q');
+    if (q !== null && q !== undefined) {
+      if (q !== searchQuery) {
+        setSearchQuery(q);
+        if (q) sessionStorage.setItem('vehicles_admin_search', q);
+        else sessionStorage.removeItem('vehicles_admin_search');
+      }
+    } else {
+      const saved = sessionStorage.getItem('vehicles_admin_search');
+      if (saved && !searchQuery) {
+        setSearchQuery(saved);
+      }
+    }
   }, [queryParams]);
+
+  // On mount: if sessionStorage had saved search/filters but URL didn't have it, sync URL
+  useEffect(() => {
+    const hasSearchInUrl = queryParams.get('search') || queryParams.get('q');
+    if (!hasSearchInUrl && initialSearch) {
+      const newParams = new URLSearchParams(location.search);
+      newParams.set('search', initialSearch);
+      navigate(`?${newParams.toString()}`, { replace: true });
+    }
+  }, []);
+
+  const handleSearchChange = (val) => {
+    setSearchQuery(val);
+    setCurrentPage(1);
+    const newParams = new URLSearchParams(location.search);
+    if (!val || !val.trim()) {
+      newParams.delete('search');
+      newParams.delete('q');
+      sessionStorage.removeItem('vehicles_admin_search');
+    } else {
+      newParams.set('search', val);
+      newParams.delete('q');
+      sessionStorage.setItem('vehicles_admin_search', val);
+    }
+    const newSearch = newParams.toString();
+    navigate(newSearch ? `?${newSearch}` : location.pathname, { replace: true });
+  };
+
+  const handleClearSearch = () => {
+    setSearchQuery('');
+    setCurrentPage(1);
+    sessionStorage.removeItem('vehicles_admin_search');
+    const newParams = new URLSearchParams(location.search);
+    newParams.delete('search');
+    newParams.delete('q');
+    const newSearch = newParams.toString();
+    navigate(newSearch ? `?${newSearch}` : location.pathname, { replace: true });
+  };
+
+  const handleOrgChange = (val) => {
+    setSelectedOrgId(val);
+    setCurrentPage(1);
+    const newParams = new URLSearchParams(location.search);
+    if (!val || val === 'all') {
+      newParams.delete('orgId');
+      newParams.delete('org');
+      sessionStorage.removeItem('vehicles_admin_org');
+    } else {
+      newParams.set('orgId', val);
+      newParams.delete('org');
+      sessionStorage.setItem('vehicles_admin_org', val);
+    }
+    const newSearch = newParams.toString();
+    navigate(newSearch ? `?${newSearch}` : location.pathname, { replace: true });
+  };
 
   const handleGroupChange = (val) => {
     setSelectedGroupId(val);
+    setCurrentPage(1);
     const newParams = new URLSearchParams(location.search);
     if (!val || val === 'all') {
       newParams.delete('groupId');
       newParams.delete('group');
+      sessionStorage.removeItem('vehicles_admin_group');
     } else {
       newParams.set('groupId', val);
       newParams.delete('group');
+      sessionStorage.setItem('vehicles_admin_group', val);
     }
     const newSearch = newParams.toString();
     navigate(newSearch ? `?${newSearch}` : location.pathname, { replace: true });
@@ -136,6 +216,7 @@ const VehiclesAdminPage = () => {
   const handleLicenseTierChange = (val) => {
     const normalized = normalizeTierName(val);
     setSelectedLicenseTier(normalized);
+    setCurrentPage(1);
     const newParams = new URLSearchParams(location.search);
     if (!normalized || normalized === 'all') {
       newParams.delete('tier');
@@ -442,7 +523,7 @@ const VehiclesAdminPage = () => {
             type="text"
             placeholder="Search by Vehicle Name, Plate, IMEI, Owner, Group, SIM..."
             value={searchQuery}
-            onChange={e => setSearchQuery(e.target.value)}
+            onChange={e => handleSearchChange(e.target.value)}
             style={{
               width: '100%',
               height: '42px',
@@ -471,7 +552,7 @@ const VehiclesAdminPage = () => {
           {searchQuery && (
             <button
               type="button"
-              onClick={() => setSearchQuery('')}
+              onClick={handleClearSearch}
               style={{
                 position: 'absolute',
                 right: '12px',
@@ -506,7 +587,7 @@ const VehiclesAdminPage = () => {
               <FuelTracksSelect
                 height={34}
                 value={selectedOrgId}
-                onChange={setSelectedOrgId}
+                onChange={handleOrgChange}
                 placeholder="All Organizations"
                 searchable={true}
                 searchPlaceholder="Search Organization..."

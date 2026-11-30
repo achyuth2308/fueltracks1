@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
+  ArrowLeft,
+  Terminal,
   Cpu,
   Fuel,
   Gauge,
@@ -80,6 +82,7 @@ function formatTimeIST(dateObj) {
 
 export default function ObdTerminalPage() {
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const { socket, joinVehicleRoom, leaveVehicleRoom } = useSocket();
 
   // Mode: 'LIVE' or 'HISTORY'
@@ -116,24 +119,64 @@ export default function ObdTerminalPage() {
 
   const dropdownRef = useRef(null);
 
-  // Fetch Vehicles on Mount
+  // Fetch Vehicles on Mount & select matching IMEI or default
   useEffect(() => {
     axiosInstance.get('/api/vehicles?limit=500')
       .then(res => {
         const list = res.data?.data || (Array.isArray(res.data) ? res.data : []);
         setVehicles(list);
+
+        const targetImei = searchParams.get('imei') || searchParams.get('q') || sessionStorage.getItem('obd_terminal_imei');
+        let matched = null;
+        if (targetImei) {
+          const cleanTarget = String(targetImei).trim().toLowerCase();
+          matched = list.find(v => 
+            (v.imei && String(v.imei).toLowerCase() === cleanTarget) ||
+            (v.plate && String(v.plate).toLowerCase() === cleanTarget) ||
+            (v.id && String(v.id).toLowerCase() === cleanTarget)
+          );
+        }
+
         const defaultObd = list.find(v => 
           (v.device_model && v.device_model.toUpperCase().includes('B20')) ||
           (v.plate && v.plate.toUpperCase().includes('OBD')) ||
           (v.model && v.model.toUpperCase().includes('B20'))
         ) || list[0];
 
-        if (defaultObd) {
-          setSelectedVehicle(defaultObd);
+        const toSelect = matched || defaultObd;
+        if (toSelect) {
+          setSelectedVehicle(toSelect);
+          if (toSelect.imei) {
+            sessionStorage.setItem('obd_terminal_imei', toSelect.imei);
+            setSearchParams({ imei: toSelect.imei }, { replace: true });
+          }
         }
       })
       .catch(err => console.error('Failed to load vehicles:', err));
   }, []);
+
+  // Sync vehicle if URL query param changes (browser Back / Forward navigation)
+  useEffect(() => {
+    const paramImei = searchParams.get('imei') || searchParams.get('q');
+    if (paramImei && vehicles.length > 0) {
+      const cleanParam = String(paramImei).trim().toLowerCase();
+      if (!selectedVehicle || String(selectedVehicle.imei).toLowerCase() !== cleanParam) {
+        const found = vehicles.find(v =>
+          (v.imei && String(v.imei).toLowerCase() === cleanParam) ||
+          (v.plate && String(v.plate).toLowerCase() === cleanParam) ||
+          (v.id && String(v.id).toLowerCase() === cleanParam)
+        );
+        if (found) {
+          setSelectedVehicle(found);
+          sessionStorage.setItem('obd_terminal_imei', found.imei);
+          setLivePackets([]);
+          setHistoryPackets([]);
+          setActivePacket(null);
+          setLivePacketCount(0);
+        }
+      }
+    }
+  }, [searchParams, vehicles]);
 
   // Close dropdown on outside click
   useEffect(() => {
@@ -434,6 +477,14 @@ export default function ObdTerminalPage() {
           
           {/* Left: Title & Vehicle Selector */}
           <div className="flex flex-wrap items-center gap-4">
+            <button
+              type="button"
+              onClick={() => navigate(-1)}
+              className="w-10 h-10 rounded-xl border border-slate-200 hover:bg-slate-100 flex items-center justify-center text-slate-600 transition-colors shadow-sm"
+              title="Go Back"
+            >
+              <ArrowLeft className="w-5 h-5" />
+            </button>
             <div className="flex items-center gap-3">
               <div className="w-11 h-11 rounded-xl bg-gradient-to-tr from-indigo-600 to-indigo-500 flex items-center justify-center text-white shadow-md shadow-indigo-100">
                 <Cpu className="w-6 h-6" />
@@ -444,6 +495,14 @@ export default function ObdTerminalPage() {
                   <span className="px-2.5 py-0.5 text-xs font-semibold rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200">
                     B20 Protocol
                   </span>
+                  <button
+                    type="button"
+                    onClick={() => navigate(activeImei ? `/admin/terminal?imei=${activeImei}` : '/admin/terminal')}
+                    className="ml-2 hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 transition-all shadow-sm"
+                  >
+                    <Terminal className="w-3.5 h-3.5" />
+                    GPS Terminal
+                  </button>
                 </div>
                 <p className="text-xs text-slate-500">CAN-Bus ECU live parameters & historical playback (JT808 / GB/T 19056)</p>
               </div>
@@ -487,6 +546,10 @@ export default function ObdTerminalPage() {
                           setActivePacket(null);
                           setLivePacketCount(0);
                           setIsDropdownOpen(false);
+                          if (v.imei) {
+                            sessionStorage.setItem('obd_terminal_imei', v.imei);
+                            setSearchParams({ imei: v.imei }, { replace: true });
+                          }
                           if (terminalMode === 'HISTORY') {
                             setTimeout(() => fetchHistoricalPackets(), 50);
                           }

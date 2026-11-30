@@ -271,13 +271,16 @@ async function start(io) {
       // 1b. Compute raw Engine ON state based on admin-configured preference
       const engineOnPref = vehicle.metadata?.engineOnStatus || vehicle.metadata?.engineOn || 'Ignition';
       const batteryThresh = parseFloat(vehicle.metadata?.vehicleVoltage || vehicle.metadata?.batteryVoltage) || 13.2;
+      // NOTE: isMoving is used ONLY for status (Moving/Idle/Parked), NOT to override the ignition wire.
+      // GPS speed can read 5-15 km/h on a parked vehicle due to satellite drift.
+      // Forcing rawIgnition=true from GPS speed causes false "Engine ON" alerts when the key is out.
       const isMoving = speed != null && parseFloat(speed) > 5.0;
       let rawIgnition = ignition;
 
-      if (isMoving) {
-        // GPS speed > 5 km/h confirms the vehicle is actively driving; ignition cannot be OFF
-        rawIgnition = true;
-      } else if (engineOnPref === 'Voltage+Ignition') {
+      // REMOVED: the old `if (isMoving) { rawIgnition = true; }` block.
+      // The ignition wire is authoritative. GPS speed must NEVER override it.
+      // If a device sends speed > 0 with ignition=false, trust ignition=false (parked, GPS drift).
+      if (engineOnPref === 'Voltage+Ignition') {
         // If voltage is null/unavailable (e.g. PN02 boot packet with 0xFF bytes),
         // fall back to ignition signal alone rather than blocking it
         if (voltage != null && !isNaN(voltage)) {
@@ -390,8 +393,9 @@ async function start(io) {
         let distanceMeters = 0;
         
         // ONLY accumulate software distance if this is a live packet AND vehicle is actually moving.
-        // Stationary vehicles (speed <= 2 km/h AND ignition OFF) MUST NEVER accumulate GPS drift!
-        const isVehicleMoving = (speed || 0) > 2 || finalIgnition === true;
+        // Use speed > 5 km/h threshold (not > 2) to prevent GPS drift from adding fake km.
+        // Idle vehicles (ignition ON but speed <= 5) should NOT accumulate distance.
+        const isVehicleMoving = (speed || 0) > 5;
         if (isLive && prevState && prevState.lat && prevState.lng) {
           distanceMeters = getHaversineDistance(parseFloat(prevState.lat), parseFloat(prevState.lng), parseFloat(lat), parseFloat(lng));
           
@@ -411,7 +415,8 @@ async function start(io) {
       }
 
       let parkedSince = null;
-      if (finalIgnition === false && (speed || 0) <= 2) {
+      // parkedSince: set whenever ignition is OFF (key is out). Speed is irrelevant.
+      if (finalIgnition === false) {
         if (prevState && prevState.parkedSince) {
           parkedSince = prevState.parkedSince;
         } else {
@@ -419,18 +424,23 @@ async function start(io) {
         }
       }
 
-      // ── STATUS SINCE TRACKING ───────────────────────────────────────────
-      // Compute the current vehicle status using the same rules as the Flutter app:
-      //   'moving'  → speed > 2 km/h
-      //   'idle'    → speed <= 2 km/h AND ignition ON
-      //   'parked'  → speed <= 2 km/h AND ignition OFF
+      // ── STATUS DETERMINATION ────────────────────────────────────────────
+      // Ignition is the MASTER GATE. Speed only matters when ignition is ON.
+      //
+      //   PARKED  → ignition == false  (GPS drift speed is irrelevant — key is out)
+      //   IDLE    → ignition == true  AND speed <= 5 km/h  (engine on, not moving)
+      //   MOVING  → ignition == true  AND speed >  5 km/h  (engine on, driving)
+      //
+      // This prevents GPS satellite jitter (which can read 2–8 km/h on a parked vehicle)
+      // from ever flipping a truly parked vehicle into Moving or Idle status.
       const evalSpeedForStatus = (speed || 0);
       let currentStatusKey;
-      if (evalSpeedForStatus > 2) {
+      if (finalIgnition === true && evalSpeedForStatus > 5) {
         currentStatusKey = 'moving';
       } else if (finalIgnition === true) {
         currentStatusKey = 'idle';
       } else {
+        // ignition == false → always PARKED, speed doesn't matter
         currentStatusKey = 'parked';
       }
 
@@ -972,9 +982,9 @@ async function start(io) {
         const evalLng = data.isHeartbeat ? (prevState ? parseFloat(prevState.lng) : null) : lng;
         const evalSpeed = data.isHeartbeat ? (prevState ? parseFloat(prevState.speed) : 0) : (speed || 0);
 
-        // Check A: Ignition ON transition — with 15-second anti-flap debounce
+        // Check A: Ignition ON transition — with 15-second anti-flap debounce + GPS drift guard
         // FIX 2026-11-29: Added igPendingKey debounce. Ignition must stay ON for >=15s before alert fires.
-        // Also removed redis.del of opposite key (the ping-pong cause).
+        // Also removed redis.del of opposite key (the ping-pong cause) and kept Sahithi's isGpsDriftTrigger guard.
         if (finalIgnition === true && prevState && prevState.ignition === false) {
           const igKey = `vehicle:ignition_on_fired:${vehicleId}`;
           const igPendingKey = `vehicle:ignition_on_pending:${vehicleId}`;
@@ -988,7 +998,11 @@ async function start(io) {
             }
           }
 
-          if (!alreadyFired && (wasParkedLongEnough || wasAsleep)) {
+          // Extra guard: if evalSpeed > 5 AND the raw ignition from the device wire is NOT true,
+          // this is a GPS drift false trigger — skip the alert entirely.
+          const isGpsDriftTrigger = (evalSpeed > 5 && ignition !== true);
+
+          if (!alreadyFired && !isGpsDriftTrigger && (wasParkedLongEnough || wasAsleep)) {
             const existing = await redis.get(igPendingKey);
             if (!existing) {
               // First packet with ignition ON — start the 15-second stability timer

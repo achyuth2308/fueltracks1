@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Terminal as TerminalIcon,
   ArrowLeft, Search, RefreshCw, Download,
@@ -125,10 +125,15 @@ function extractFields(m) {
 
 const AdminTerminalPage = () => {
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const { socket } = useSocket();
 
+  const urlImei = searchParams.get('imei') || searchParams.get('q') || '';
+  const savedImei = sessionStorage.getItem('admin_terminal_imei') || '';
+  const initialInput = urlImei || savedImei;
+
   const [vehicles, setVehicles] = useState([]);
-  const [inputValue, setInputValue] = useState('');
+  const [inputValue, setInputValue] = useState(initialInput);
   const [isInputFocused, setIsInputFocused] = useState(false);
 
   const [recordLimit, setRecordLimit] = useState(10);
@@ -142,6 +147,31 @@ const AdminTerminalPage = () => {
   const [liveCount, setLiveCount] = useState(0);
   const [copiedId, setCopiedId] = useState(null);
   const [modalPacket, setModalPacket] = useState(null);
+
+  const lastFetchedIdentifierRef = useRef(null);
+
+  // Sync state if URL query params change (e.g. browser Back / Forward)
+  useEffect(() => {
+    const paramImei = searchParams.get('imei') || searchParams.get('q');
+    if (paramImei !== null && paramImei !== undefined) {
+      if (paramImei !== inputValue) {
+        setInputValue(paramImei);
+      }
+    } else {
+      const stored = sessionStorage.getItem('admin_terminal_imei');
+      if (stored && !inputValue) {
+        setInputValue(stored);
+        setSearchParams({ imei: stored }, { replace: true });
+      }
+    }
+  }, [searchParams]);
+
+  // If initial URL had no param but session had one, ensure URL has param
+  useEffect(() => {
+    if (!urlImei && savedImei) {
+      setSearchParams({ imei: savedImei }, { replace: true });
+    }
+  }, []);
 
   const handleCopy = (id, text) => {
     if (!text) return;
@@ -199,12 +229,13 @@ const AdminTerminalPage = () => {
   }, [matchedVehicle, inputValue]);
 
   // Fetch packets from API
-  const fetchPackets = async (page = 1) => {
-    if (!activeIdentifier) return;
+  const fetchPackets = async (page = 1, targetIdentifier = null) => {
+    const ident = targetIdentifier || activeIdentifier;
+    if (!ident) return;
     setLoading(true);
     setError(null);
     try {
-      const res = await axiosInstance.get(`/api/vehicles/${activeIdentifier}/messages`, {
+      const res = await axiosInstance.get(`/api/vehicles/${ident}/messages`, {
         params: { page, limit: recordLimit, date: selectedDate || null }
       });
       if (res.data?.success) {
@@ -219,6 +250,41 @@ const AdminTerminalPage = () => {
     } finally {
       setLoading(false);
     }
+  };
+
+  // Auto-fetch packets once vehicles list finishes loading or when activeIdentifier is ready
+  useEffect(() => {
+    if (!fetchingVehicles && activeIdentifier) {
+      if (lastFetchedIdentifierRef.current !== activeIdentifier) {
+        lastFetchedIdentifierRef.current = activeIdentifier;
+        fetchPackets(1, activeIdentifier);
+      }
+    }
+  }, [fetchingVehicles, activeIdentifier]);
+
+  // Manual search trigger (via Submit button or Enter key)
+  const handleManualSearch = (page = 1) => {
+    const clean = inputValue.trim();
+    if (clean) {
+      sessionStorage.setItem('admin_terminal_imei', clean);
+      setSearchParams({ imei: clean }, { replace: true });
+    } else {
+      sessionStorage.removeItem('admin_terminal_imei');
+      setSearchParams({}, { replace: true });
+    }
+    lastFetchedIdentifierRef.current = activeIdentifier || clean;
+    fetchPackets(page, activeIdentifier || clean);
+  };
+
+  // Clear search input
+  const handleClearInput = () => {
+    setInputValue('');
+    lastFetchedIdentifierRef.current = null;
+    sessionStorage.removeItem('admin_terminal_imei');
+    setSearchParams({}, { replace: true });
+    setPackets([]);
+    setLiveCount(0);
+    setError(null);
   };
 
   // Live Socket.io updates
@@ -330,7 +396,7 @@ const AdminTerminalPage = () => {
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
           <button
             type="button"
-            onClick={() => navigate('/admin/obd-terminal')}
+            onClick={() => navigate(activeImei ? `/admin/obd-terminal?imei=${activeImei}` : '/admin/obd-terminal')}
             style={{
               background: 'linear-gradient(135deg, #2563EB, #4F46E5)',
               border: 'none',
@@ -419,7 +485,7 @@ const AdminTerminalPage = () => {
                 onChange={(e) => setInputValue(e.target.value)}
                 onFocus={() => setIsInputFocused(true)}
                 onBlur={() => setIsInputFocused(false)}
-                onKeyDown={(e) => { if (e.key === 'Enter') fetchPackets(1); }}
+                onKeyDown={(e) => { if (e.key === 'Enter') handleManualSearch(1); }}
                 style={{
                   border: 'none',
                   outline: 'none',
@@ -434,7 +500,7 @@ const AdminTerminalPage = () => {
               {inputValue && (
                 <button
                   type="button"
-                  onClick={() => setInputValue('')}
+                  onClick={handleClearInput}
                   style={{ border: 'none', background: 'none', cursor: 'pointer', color: '#94A3B8', padding: '2px', display: 'flex', alignItems: 'center' }}
                 >
                   <X size={15} />
@@ -516,7 +582,7 @@ const AdminTerminalPage = () => {
           {/* Buttons */}
           <div className="mt-2 sm:mt-6 flex gap-2.5 items-center">
             <button
-              onClick={() => fetchPackets(1)}
+              onClick={() => handleManualSearch(1)}
               disabled={loading || !activeIdentifier}
               style={{
                 background: loading || !activeIdentifier ? '#94A3B8' : '#C2410C',
