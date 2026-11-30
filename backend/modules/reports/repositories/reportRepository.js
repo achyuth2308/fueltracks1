@@ -914,6 +914,7 @@ class ReportRepository {
           SELECT *,
               CASE WHEN status != LAG(status) OVER (ORDER BY device_time)
                         OR LAG(status) OVER (ORDER BY device_time) IS NULL
+                        OR EXTRACT(EPOCH FROM (device_time - LAG(device_time) OVER (ORDER BY device_time))) > 1800
               THEN 1 ELSE 0 END AS is_change
           FROM with_dist
       ),
@@ -1007,14 +1008,29 @@ class ReportRepository {
           const cur = rawList[i];
           const next = rawList[i + 1];
           const curStart = new Date(cur.start_time);
-          const effEnd = next ? next.start_time : cur.end_time;
-          const durationSec = Math.max(1, Math.round((new Date(effEnd) - curStart) / 1000));
+          const curEnd = new Date(cur.end_time);
+
+          // Calculate duration of the actual event itself
+          let eventDurationSec = Math.max(1, Math.round(parseFloat(cur.duration_seconds) || 0));
+          if (eventDurationSec <= 1 && curEnd > curStart) {
+            eventDurationSec = Math.max(1, Math.round((curEnd - curStart) / 1000));
+          }
+
+          // Check if there is a large data gap (> 30 mins) before the next event
+          let gapToNextSec = next ? Math.round((new Date(next.start_time) - curEnd) / 1000) : 0;
+          let effEnd = cur.end_time;
+
+          if (next && gapToNextSec <= 1800 && gapToNextSec > 0) {
+            // Normal transition within active tracking: extend to next event start
+            effEnd = next.start_time;
+            eventDurationSec = Math.max(1, Math.round((new Date(effEnd) - curStart) / 1000));
+          }
 
           stitched.push({
             status: cur.status,
             start_time: cur.start_time,
             end_time: effEnd,
-            duration_seconds: durationSec,
+            duration_seconds: eventDurationSec,
             distance: cur.distance || 0,
             max_speed: cur.max_speed || 0,
             avg_speed: cur.avg_speed || 0,
@@ -1023,6 +1039,24 @@ class ReportRepository {
             start_fuel: cur.start_fuel,
             end_fuel: cur.end_fuel
           });
+
+          // If gap to next event is > 1800s (30 mins), insert a Parked / No Data interval
+          // so that offline/gap duration is NOT absorbed into Moving!
+          if (next && gapToNextSec > 1800) {
+            stitched.push({
+              status: 'Parked',
+              start_time: effEnd,
+              end_time: next.start_time,
+              duration_seconds: gapToNextSec,
+              distance: 0,
+              max_speed: 0,
+              avg_speed: 0,
+              lat: cur.lat,
+              lng: cur.lng,
+              start_fuel: cur.end_fuel,
+              end_fuel: next.start_fuel || cur.end_fuel
+            });
+          }
         }
 
         // Append trailing Parked interval if last GPS point ends before endDate
