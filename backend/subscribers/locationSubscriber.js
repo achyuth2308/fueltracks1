@@ -437,7 +437,7 @@ async function start(io) {
       //
       // This prevents GPS satellite jitter (which can read 2–8 km/h on a parked vehicle)
       // from ever flipping a truly parked vehicle into Moving or Idle status.
-      const evalSpeedForStatus = (speed || 0);
+      const evalSpeedForStatus = finalIgnition === true ? (speed || 0) : 0;
       let currentStatusKey;
       if (finalIgnition === true && evalSpeedForStatus > 5) {
         currentStatusKey = 'moving';

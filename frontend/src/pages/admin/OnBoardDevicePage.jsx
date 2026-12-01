@@ -1036,23 +1036,25 @@ const OnBoardDevicePage = () => {
                     </div>
                   )}
                 </div>
-                <div>
-                  <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#334155', marginBottom: '5px' }}>
-                    Add to Existing Group <span style={{ fontSize: '11px', color: '#64748B', fontWeight: 400 }}>(Optional)</span>
-                  </label>
-                  <SearchableSelect
-                    options={apiIntegrationGroups.map(g => ({
-                      value: g.id,
-                      label: g.name
-                    }))}
-                    value={newUser.existingGroupId || ''}
-                    onChange={val => setNewUser(prev => ({ ...prev, existingGroupId: val }))}
-                    placeholder="-- Select Group (Optional) --"
-                    searchPlaceholder="Search group..."
-                    emptyMessage="No groups found"
-                    triggerStyle={{ height: '38px', borderRadius: '7px', borderColor: '#CBD5E1', fontSize: '13px' }}
-                  />
-                </div>
+                {!isDealer && (
+                  <div>
+                    <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#334155', marginBottom: '5px' }}>
+                      Add to Existing Group <span style={{ fontSize: '11px', color: '#64748B', fontWeight: 400 }}>(Optional)</span>
+                    </label>
+                    <SearchableSelect
+                      options={apiIntegrationGroups.map(g => ({
+                        value: g.id,
+                        label: g.name
+                      }))}
+                      value={newUser.existingGroupId || ''}
+                      onChange={val => setNewUser(prev => ({ ...prev, existingGroupId: val }))}
+                      placeholder="-- Select Group (Optional) --"
+                      searchPlaceholder="Search group..."
+                      emptyMessage="No groups found"
+                      triggerStyle={{ height: '38px', borderRadius: '7px', borderColor: '#CBD5E1', fontSize: '13px' }}
+                    />
+                  </div>
+                )}
               </div>
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 mb-5">
@@ -1093,25 +1095,27 @@ const OnBoardDevicePage = () => {
                     triggerStyle={{ height: '38px', borderRadius: '7px', borderColor: '#CBD5E1', fontSize: '13px' }}
                   />
                 </div>
-                <div>
-                  <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#334155', marginBottom: '5px' }}>
-                    Add to Existing Group <span style={{ fontSize: '11px', color: '#64748B', fontWeight: 400 }}>(Optional)</span>
-                  </label>
-                  <SearchableSelect
-                    options={apiIntegrationGroups
-                      .filter(g => String(g.id) !== String(existingUserSelection.groupId))
-                      .map(g => ({
-                        value: g.id,
-                        label: g.name
-                      }))}
-                    value={existingUserSelection.additionalGroupId || ''}
-                    onChange={val => setExistingUserSelection(prev => ({ ...prev, additionalGroupId: val }))}
-                    placeholder="-- Select Group (Optional) --"
-                    searchPlaceholder="Search group..."
-                    emptyMessage="No groups found"
-                    triggerStyle={{ height: '38px', borderRadius: '7px', borderColor: '#CBD5E1', fontSize: '13px' }}
-                  />
-                </div>
+                {!isDealer && (
+                  <div>
+                    <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#334155', marginBottom: '5px' }}>
+                      Add to Existing Group <span style={{ fontSize: '11px', color: '#64748B', fontWeight: 400 }}>(Optional)</span>
+                    </label>
+                    <SearchableSelect
+                      options={apiIntegrationGroups
+                        .filter(g => String(g.id) !== String(existingUserSelection.groupId))
+                        .map(g => ({
+                          value: g.id,
+                          label: g.name
+                        }))}
+                      value={existingUserSelection.additionalGroupId || ''}
+                      onChange={val => setExistingUserSelection(prev => ({ ...prev, additionalGroupId: val }))}
+                      placeholder="-- Select Group (Optional) --"
+                      searchPlaceholder="Search group..."
+                      emptyMessage="No groups found"
+                      triggerStyle={{ height: '38px', borderRadius: '7px', borderColor: '#CBD5E1', fontSize: '13px' }}
+                    />
+                  </div>
+                )}
                 <div>
                   <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#334155', marginBottom: '5px' }}>
                     Select Organization
