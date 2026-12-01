@@ -3,12 +3,16 @@ import { useNavigate } from 'react-router-dom';
 import { Key, Navigation, Fuel, Clock, ArrowRight, Wifi, WifiOff } from 'lucide-react';
 import { formatSpeed } from '../../utils/formatUtils';
 import { getRelativeTime } from '../../utils/dateUtils';
+import { getVehicleTanksInfo } from '../../utils/tankUtils';
 
-const FuelMini = ({ pct = 0, litres, capacity }) => {
+const FuelMini = ({ pct = 0, litres, capacity, label }) => {
   const color = pct > 40 ? '#16a34a' : pct > 15 ? '#f97316' : '#ef4444';
   return (
     <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
       <Fuel size={12} color={color} />
+      {label && (
+        <span style={{ fontSize: '10px', fontWeight: 700, color: '#475569', minWidth: '18px' }}>{label}</span>
+      )}
       <div style={{ flex: 1, height: '4px', background: '#f3f4f6', borderRadius: '99px', overflow: 'hidden' }}>
         <div style={{ width: `${Math.min(100, Math.max(0, pct))}%`, height: '100%', background: color, borderRadius: '99px', transition: 'width 0.5s ease' }} />
       </div>
@@ -127,13 +131,34 @@ const VehicleCard = ({ vehicle, isActive, onClick, onDetailsClick }) => {
       </div>
 
       {/* Fuel bar */}
-      {(vehicle.current_fuel != null || vehicle.tank_capacity) && (
-        <FuelMini 
-          pct={vehicle.fuel_percentage ?? (vehicle.tank_capacity ? (fuel / vehicle.tank_capacity * 100) : fuel)} 
-          litres={vehicle.current_fuel}
-          capacity={vehicle.tank_capacity}
-        />
-      )}
+      {(vehicle.current_fuel != null || vehicle.tank_capacity) && (() => {
+        const tanksInfo = getVehicleTanksInfo(vehicle);
+        if (tanksInfo.hasTwoTanks) {
+          return (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+              <FuelMini
+                label={tanksInfo.shortLabel1}
+                pct={tanksInfo.tank1.percentage}
+                litres={tanksInfo.tank1.litres}
+                capacity={tanksInfo.tank1.capacity}
+              />
+              <FuelMini
+                label={tanksInfo.shortLabel2}
+                pct={tanksInfo.tank2.percentage}
+                litres={tanksInfo.tank2.litres}
+                capacity={tanksInfo.tank2.capacity}
+              />
+            </div>
+          );
+        }
+        return (
+          <FuelMini 
+            pct={vehicle.fuel_percentage ?? (vehicle.tank_capacity ? (fuel / vehicle.tank_capacity * 100) : fuel)} 
+            litres={vehicle.current_fuel}
+            capacity={vehicle.tank_capacity}
+          />
+        );
+      })()}
 
       {/* Footer / Actions */}
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: '10px', paddingTop: '8px', borderTop: '1px solid #e5e7eb' }}>

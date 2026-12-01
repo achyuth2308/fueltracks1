@@ -58,6 +58,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import axiosInstance from '../../api/axios';
 import { formatLocalTime, formatLocalDate } from '../../utils/dateUtils';
 import { hasVehicleFuelCapability } from '../../utils/licenseUtils';
+import { getVehicleTanksInfo } from '../../utils/tankUtils';
 
 // Helper to format IST strings cleanly
 // Get portal/dealer brand name for PDF headers (white-label support)
@@ -267,6 +268,9 @@ export default function FuelAnalyticsPage() {
   const [historyPoints, setHistoryPoints] = useState([]);
   const [error, setError] = useState(null);
 
+  // Dual-sensor / Dual-tank graph selector (1 = Sensor 1, 2 = Sensor 2; no Combined option)
+  const [activeSensor, setActiveSensor] = useState(1);
+
   // Chart view toggles (Filtered Fuel Data selected by default)
   const [showAllFuel, setShowAllFuel] = useState(false);
   const [showFilteredFuel, setShowFilteredFuel] = useState(true);
@@ -289,6 +293,11 @@ export default function FuelAnalyticsPage() {
   // Graph card ref & interactive point inspection from raw telemetry stream
   const graphCardRef = useRef(null);
   const [selectedTelemetryPoint, setSelectedTelemetryPoint] = useState(null);
+
+  useEffect(() => {
+    setActiveSensor(1);
+    setSelectedTelemetryPoint(null);
+  }, [selectedVehicle?.id]);
 
   const handleRowClick = (r) => {
     setSelectedTelemetryPoint(r);
@@ -610,20 +619,50 @@ export default function FuelAnalyticsPage() {
     }
   };
 
-  // Tank size from vehicle metadata (supporting multi-tank aggregation)
+  // Dual-tank / Dual-sensor detection for the active vehicle
+  const vehicleTanksInfo = useMemo(() => getVehicleTanksInfo(selectedVehicle), [selectedVehicle]);
+
+  const hasDualSensors = useMemo(() => {
+    if (vehicleTanksInfo.hasTwoTanks) return true;
+    return historyPoints.some(pt =>
+      pt?.tanks && (
+        Object.keys(pt.tanks).length >= 2 ||
+        pt.tanks?.[1]?.sensor2Litres != null ||
+        pt.tanks?.['1']?.sensor2Litres != null
+      )
+    );
+  }, [vehicleTanksInfo.hasTwoTanks, historyPoints]);
+
+  // Tank size from vehicle metadata for the active sensor (never combined on sensor graph)
   const tankCapacity = useMemo(() => {
     const meta = selectedVehicle?.metadata || {};
     const fuelCal = meta.fuelCalibration || meta.fuel || {};
-    if (fuelCal.tanks && typeof fuelCal.tanks === 'object') {
-      const tankValues = Object.values(fuelCal.tanks);
-      if (tankValues.length > 0) {
-        const sumCap = tankValues.reduce((sum, t) => sum + (parseFloat(t.tankSize) || 0), 0);
-        if (sumCap > 0) return Math.round(sumCap * 10) / 10;
+    if (hasDualSensors) {
+      if (vehicleTanksInfo.isMultiTank) {
+        const tKey = String(activeSensor);
+        const tCfg = fuelCal.tanks?.[tKey] || fuelCal.tanks?.[activeSensor];
+        const perTankCap = parseFloat(tCfg?.tankSize || (activeSensor === 1 ? vehicleTanksInfo.tank1?.capacity : vehicleTanksInfo.tank2?.capacity));
+        if (!isNaN(perTankCap) && perTankCap > 0) return Math.round(perTankCap * 10) / 10;
+      } else {
+        const t1Cfg = fuelCal.tanks?.['1'] || fuelCal.tanks?.[1];
+        const singleTankCap = parseFloat(t1Cfg?.tankSize || vehicleTanksInfo.tank1?.capacity || fuelCal.tankSize || meta.tankSize || meta.tankCapacity);
+        if (!isNaN(singleTankCap) && singleTankCap > 0) return Math.round(singleTankCap * 10) / 10;
       }
     }
-    const size = fuelCal.tankSize || meta.tankSize || meta.tankCapacity || 400;
+    const t1 = fuelCal.tanks?.['1'] || fuelCal.tanks?.[1];
+    const size = t1?.tankSize || fuelCal.tankSize || meta.tankSize || meta.tankCapacity || 400;
     return parseFloat(size) || 400;
-  }, [selectedVehicle]);
+  }, [selectedVehicle, hasDualSensors, vehicleTanksInfo, activeSensor]);
+
+  // Resolve calibration settings for the active sensor (1 or 2)
+  const getSensorCalibrationConfig = (cal, sensorIdx) => {
+    const key = String(sensorIdx);
+    if (vehicleTanksInfo.isMultiTank) {
+      return cal.tanks?.[key] || cal.tanks?.[sensorIdx] || cal.tanks?.[`tank${sensorIdx}`] || cal;
+    }
+    const t1 = cal.tanks?.['1'] || cal.tanks?.[1] || cal;
+    return t1.sensors?.[key] || t1.sensors?.[sensorIdx] || cal.sensors?.[key] || cal.sensors?.[sensorIdx] || t1 || cal;
+  };
 
   // Thresholds from Edit Calibration: minFilling (refuels) & minTheft (thefts/drains)
   const refuelThreshold = useMemo(() => {
@@ -639,7 +678,7 @@ export default function FuelAnalyticsPage() {
   }, [selectedVehicle]);
 
   // Calibration helper if fuel is raw ADC in points
-  const calibrateFuelValue = (rawFuel, pointDeviceTime) => {
+  const calibrateFuelValue = (rawFuel, pointDeviceTime, sensorIdx = activeSensor, cap = tankCapacity) => {
     if (rawFuel == null || isNaN(rawFuel)) return null;
     const num = parseFloat(rawFuel);
     if (isNaN(num)) return null;
@@ -650,10 +689,11 @@ export default function FuelAnalyticsPage() {
 
     const meta = selectedVehicle?.metadata || {};
     const cal = meta.fuelCalibration || meta.fuel || {};
+    const sensorCal = getSensorCalibrationConfig(cal, sensorIdx);
     const calUpdatedAt = cal.updatedAt ? new Date(cal.updatedAt).getTime() : 0;
     const ptTime = pointDeviceTime ? new Date(pointDeviceTime).getTime() : 0;
 
-    const points = cal.calibrationPoints || cal.tanks?.['1']?.calibrationPoints || cal.tanks?.tank1?.calibrationPoints || [];
+    const points = sensorCal.calibrationPoints || cal.calibrationPoints || cal.tanks?.['1']?.calibrationPoints || cal.tanks?.tank1?.calibrationPoints || [];
     let minCalibratedLtr = 0;
     let minCalibratedAdc = 0;
     let sorted = [];
@@ -682,22 +722,22 @@ export default function FuelAnalyticsPage() {
     // If point was recorded after calibration was configured AND is within reasonable tank limits,
     // it was already calibrated by the backend.
     const isAfterCalibration = calUpdatedAt > 0 && ptTime >= calUpdatedAt;
-    if (isAfterCalibration && num <= tankCapacity * 1.15) {
+    if (isAfterCalibration && num <= cap * 1.15) {
       return Math.round(num * 10) / 10;
     }
 
-    const sCalType = cal.calibrateType || 'Auto';
+    const sCalType = sensorCal.calibrateType || cal.calibrateType || 'Auto';
 
     // 1. Direct Calibration (Technoton / Jointech / BLE direct)
     if (sCalType === 'Direct') {
-      const mult = parseFloat(cal.directMultiplier ?? 1.0) || 1.0;
-      const offset = parseFloat(cal.directOffset ?? 0.0) || 0.0;
-      const unit = cal.directUnit || 'Litres';
+      const mult = parseFloat(sensorCal.directMultiplier ?? cal.directMultiplier ?? 1.0) || 1.0;
+      const offset = parseFloat(sensorCal.directOffset ?? cal.directOffset ?? 0.0) || 0.0;
+      const unit = sensorCal.directUnit || cal.directUnit || 'Litres';
       const scaled = (num * mult) + offset;
-      if (unit === 'Percentage' && tankCapacity > 0) {
-        return Math.max(0, Math.min(tankCapacity, Math.round(((scaled / 100) * tankCapacity) * 10) / 10));
+      if (unit === 'Percentage' && cap > 0) {
+        return Math.max(0, Math.min(cap, Math.round(((scaled / 100) * cap) * 10) / 10));
       }
-      return Math.max(0, tankCapacity > 0 ? Math.min(tankCapacity, Math.round(scaled * 10) / 10) : Math.round(scaled * 10) / 10);
+      return Math.max(0, cap > 0 ? Math.min(cap, Math.round(scaled * 10) / 10) : Math.round(scaled * 10) / 10);
     }
 
     // 2. Manual Calibration (Points table)
@@ -723,28 +763,91 @@ export default function FuelAnalyticsPage() {
             const range = p2.adc - p1.adc;
             const ratio = range !== 0 ? (num - p1.adc) / range : 0;
             const val = p1.ltr + ratio * (p2.ltr - p1.ltr);
-            return Math.max(0, Math.min(tankCapacity, Math.round(val * 10) / 10));
+            return Math.max(0, Math.min(cap, Math.round(val * 10) / 10));
           }
         }
       }
 
     // 3. Auto Calibration (minAdc -> maxAdc)
-    const emptyAdc = parseFloat(cal.minAdc ?? meta.fuelEmptyAdc ?? 0);
-    const fullAdc = parseFloat(cal.maxAdc ?? meta.fuelFullAdc ?? 4095);
-    if (tankCapacity > 0 && fullAdc !== emptyAdc && !isNaN(emptyAdc) && !isNaN(fullAdc)) {
+    const emptyAdc = parseFloat(sensorCal.minAdc ?? cal.minAdc ?? meta.fuelEmptyAdc ?? 0);
+    const fullAdc = parseFloat(sensorCal.maxAdc ?? cal.maxAdc ?? meta.fuelFullAdc ?? 4095);
+    if (cap > 0 && fullAdc !== emptyAdc && !isNaN(emptyAdc) && !isNaN(fullAdc)) {
       if (emptyAdc > 50 && num < emptyAdc * 0.4) {
         return null;
       }
-      if (num > tankCapacity * 1.15 || !isAfterCalibration) {
+      if (num > cap * 1.15 || !isAfterCalibration) {
         let frac = (num - emptyAdc) / (fullAdc - emptyAdc);
         frac = Math.max(0, Math.min(1, frac));
-        return Math.round((tankCapacity * frac) * 10) / 10;
+        return Math.round((cap * frac) * 10) / 10;
       }
     }
 
     // Fallback: If value is ridiculously large (> 1000) and no points exist
     if (num > 1000) return Math.round((num / 10) * 10) / 10;
-    return Math.max(0, Math.min(tankCapacity, Math.round(num * 10) / 10));
+    return Math.max(0, Math.min(cap, Math.round(num * 10) / 10));
+  };
+
+  // Extract calibrated fuel reading for the active sensor from a GPS history point
+  const extractPointSensorFuel = (pt, sensorIdx, cap) => {
+    if (!pt) return null;
+    if (!hasDualSensors) {
+      return pt.fuel != null ? calibrateFuelValue(pt.fuel, pt.device_time, 1, cap) : null;
+    }
+
+    const tMap = pt.tanks && typeof pt.tanks === 'object' ? pt.tanks : null;
+    const isMultiTankPt = vehicleTanksInfo.isMultiTank || Boolean(tMap && (tMap[2] || tMap['2']));
+
+    if (isMultiTankPt) {
+      const tObj = sensorIdx === 2 ? (tMap?.[2] || tMap?.['2']) : (tMap?.[1] || tMap?.['1']);
+      if (tObj) {
+        if (tObj.litres != null && !isNaN(Number(tObj.litres))) {
+          const val = Number(tObj.litres);
+          return val >= 0 ? Math.max(0, Math.min(cap, Math.round(val * 10) / 10)) : null;
+        }
+        if (tObj.sensor1Litres != null && !isNaN(Number(tObj.sensor1Litres))) {
+          const val = Number(tObj.sensor1Litres);
+          return val >= 0 ? Math.max(0, Math.min(cap, Math.round(val * 10) / 10)) : null;
+        }
+        if (tObj.sensor1Raw != null) {
+          return calibrateFuelValue(tObj.sensor1Raw, pt.device_time, sensorIdx, cap);
+        }
+      }
+      if (sensorIdx === 1) {
+        return pt.fuel != null ? calibrateFuelValue(pt.fuel, pt.device_time, 1, cap) : null;
+      }
+      return pt.fuel2 != null ? calibrateFuelValue(pt.fuel2, pt.device_time, 2, cap) : null;
+    }
+
+    // Single tank with 2 sensors
+    const t1Obj = tMap?.[1] || tMap?.['1'] || null;
+    if (t1Obj) {
+      if (sensorIdx === 2) {
+        if (t1Obj.sensor2Litres != null && !isNaN(Number(t1Obj.sensor2Litres))) {
+          const val = Number(t1Obj.sensor2Litres);
+          return val >= 0 ? Math.max(0, Math.min(cap, Math.round(val * 10) / 10)) : null;
+        }
+        if (t1Obj.sensor2Raw != null) {
+          return calibrateFuelValue(t1Obj.sensor2Raw, pt.device_time, 2, cap);
+        }
+        return pt.fuel2 != null ? calibrateFuelValue(pt.fuel2, pt.device_time, 2, cap) : null;
+      }
+      if (t1Obj.sensor1Litres != null && !isNaN(Number(t1Obj.sensor1Litres))) {
+        const val = Number(t1Obj.sensor1Litres);
+        return val >= 0 ? Math.max(0, Math.min(cap, Math.round(val * 10) / 10)) : null;
+      }
+      if (t1Obj.sensor1Raw != null) {
+        return calibrateFuelValue(t1Obj.sensor1Raw, pt.device_time, 1, cap);
+      }
+      if (t1Obj.litres != null && !isNaN(Number(t1Obj.litres))) {
+        const val = Number(t1Obj.litres);
+        return val >= 0 ? Math.max(0, Math.min(cap, Math.round(val * 10) / 10)) : null;
+      }
+    }
+
+    if (sensorIdx === 1) {
+      return pt.fuel != null ? calibrateFuelValue(pt.fuel, pt.device_time, 1, cap) : null;
+    }
+    return pt.fuel2 != null ? calibrateFuelValue(pt.fuel2, pt.device_time, 2, cap) : null;
   };
 
   // 3. Process Telemetry & Analytics Metrics
@@ -794,7 +897,8 @@ export default function FuelAnalyticsPage() {
     // 1. First pass: extract calibrated raw sensor fuel and motion states
     const meta = selectedVehicle?.metadata || {};
     const cal = meta.fuelCalibration || meta.fuel || {};
-    const calPoints = cal.calibrationPoints || cal.tanks?.['1']?.calibrationPoints || cal.tanks?.tank1?.calibrationPoints || [];
+    const activeSensorCal = getSensorCalibrationConfig(cal, activeSensor);
+    const calPoints = activeSensorCal.calibrationPoints || cal.calibrationPoints || cal.tanks?.['1']?.calibrationPoints || cal.tanks?.tank1?.calibrationPoints || [];
     let minCalibratedLtr = 0;
     let minCalibratedAdc = 0;
     if (Array.isArray(calPoints) && calPoints.length >= 2) {
@@ -811,7 +915,7 @@ export default function FuelAnalyticsPage() {
       }
     }
 
-    const rawFuels = sorted.map(pt => pt.fuel != null ? calibrateFuelValue(pt.fuel, pt.device_time) : null);
+    const rawFuels = sorted.map(pt => extractPointSensorFuel(pt, activeSensor, tankCapacity));
 
     // 2. Speed-Adaptive Anti-Slosh Filter: Window 5 Median + Conditional EMA -> "Filtered Fuel Data"
     // When stationary (speed <= 6 km/h): zero road slosh. Median tracks real refuel/drain immediately without 12-min lag.
@@ -1513,7 +1617,7 @@ export default function FuelAnalyticsPage() {
       drops: dropEvents,
       sessions: sessions.slice().reverse() // Show all sessions chronological reverse (newest first)
     };
-  }, [historyPoints, tankCapacity, refuelThreshold, theftThreshold, selectedInterval]);
+  }, [historyPoints, tankCapacity, refuelThreshold, theftThreshold, selectedInterval, activeSensor, hasDualSensors, vehicleTanksInfo]);
 
   // Live fuel percentage
   const fuelPercent = useMemo(() => {
@@ -2304,6 +2408,34 @@ export default function FuelAnalyticsPage() {
                   ({processedData.chartData.length} Points)
                 </span>
               </h2>
+              {hasDualSensors && (
+                <div className="inline-flex items-center p-0.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700/80 shadow-xs">
+                  <button
+                    type="button"
+                    onClick={() => { setActiveSensor(1); setSelectedTelemetryPoint(null); }}
+                    className={`px-3 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer select-none ${
+                      activeSensor === 1
+                        ? 'bg-sky-600 text-white shadow-xs'
+                        : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                    }`}
+                    title="Show Sensor 1 Fuel Graph"
+                  >
+                    Sensor 1
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { setActiveSensor(2); setSelectedTelemetryPoint(null); }}
+                    className={`px-3 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer select-none ${
+                      activeSensor === 2
+                        ? 'bg-sky-600 text-white shadow-xs'
+                        : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                    }`}
+                    title="Show Sensor 2 Fuel Graph"
+                  >
+                    Sensor 2
+                  </button>
+                </div>
+              )}
               {selectedTelemetryPoint && (
                 <div className="flex items-center gap-2 px-2.5 py-0.5 rounded-full bg-sky-50 dark:bg-sky-950/60 border border-sky-400 text-sky-700 dark:text-sky-300 text-[11px] font-semibold animate-in fade-in">
                   <span>📍 Selected: #{selectedTelemetryPoint.index} @ {selectedTelemetryPoint.timeStr || selectedTelemetryPoint.dateTimeStr} ({selectedTelemetryPoint.filteredFuel != null ? `${selectedTelemetryPoint.filteredFuel} L` : '—'})</span>

@@ -491,7 +491,7 @@ const CustomerDashboard = ({ setAppVehicles }) => {
                       setSelectedFuelVehicle(v);
                       setIsFuelEntryOpen(true);
                     }}
-                    title={`Click to Log Fuel Transaction / Refill (T1: ${Math.round(vTanks.tank1.litres)}L, T2: ${Math.round(vTanks.tank2.litres)}L)`}
+                    title={`Click to Log Fuel Transaction / Refill (${vTanks.shortLabel1}: ${Math.round(vTanks.tank1.litres)}L, ${vTanks.shortLabel2}: ${Math.round(vTanks.tank2.litres)}L)`}
                     style={{
                       display: 'inline-flex',
                       alignItems: 'center',
@@ -507,7 +507,7 @@ const CustomerDashboard = ({ setAppVehicles }) => {
                     onMouseLeave={e => e.currentTarget.style.color = '#0284C7'}
                   >
                     <Fuel size={8} />
-                    T1: {Math.round(vTanks.tank1.litres)}L | T2: {Math.round(vTanks.tank2.litres)}L
+                    {vTanks.shortLabel1}: {Math.round(vTanks.tank1.litres)}L | {vTanks.shortLabel2}: {Math.round(vTanks.tank2.litres)}L
                   </span>
                 );
               }
@@ -1068,13 +1068,13 @@ const CustomerDashboard = ({ setAppVehicles }) => {
                           </td>
                         </tr>
                         <tr>
-                          <td style={{ color: '#64748b', padding: '2px 0' }}>Tank 1 Fuel</td>
+                          <td style={{ color: '#64748b', padding: '2px 0' }}>{hTanks.tank1.name} Fuel</td>
                           <td colSpan="3" style={{ color: '#0f172a', fontWeight: 700, padding: '2px 0' }}>
                             {formatFuel(hTanks.tank1.litres, hTanks.tank1.capacity)}
                           </td>
                         </tr>
                         <tr>
-                          <td style={{ color: '#64748b', padding: '2px 0' }}>Tank 2 Fuel</td>
+                          <td style={{ color: '#64748b', padding: '2px 0' }}>{hTanks.tank2.name} Fuel</td>
                           <td colSpan="3" style={{ color: '#0f172a', fontWeight: 700, padding: '2px 0' }}>
                             {formatFuel(hTanks.tank2.litres, hTanks.tank2.capacity)}
                           </td>

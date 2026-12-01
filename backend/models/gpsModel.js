@@ -251,13 +251,14 @@ const GpsModel = {
         WITH ranked AS (
           SELECT id, lat, lng, speed, direction, odometer, fuel, ignition,
                  satellites, gsm_signal, battery, voltage, is_live, device_time, server_time,
+                 obd_data->'tanks' AS tanks,
                  ROW_NUMBER() OVER (ORDER BY device_time ASC) as rn,
                  COUNT(*) OVER () as total_cnt
           FROM gps_points
           WHERE vehicle_id = $1 ${dateFilter}
         )
         SELECT id, lat, lng, speed, direction, odometer, fuel, ignition,
-               satellites, gsm_signal, battery, voltage, is_live, device_time, server_time, total_cnt
+               satellites, gsm_signal, battery, voltage, is_live, device_time, server_time, tanks, total_cnt
         FROM ranked
         WHERE total_cnt <= $${params.length}
            OR rn = 1 
@@ -295,7 +296,8 @@ const GpsModel = {
     params.push(limit, offset);
     const result = await db.query(
       `SELECT id, lat, lng, speed, direction, odometer, fuel, ignition,
-              satellites, gsm_signal, battery, voltage, is_live, device_time, server_time
+              satellites, gsm_signal, battery, voltage, is_live, device_time, server_time,
+              obd_data->'tanks' AS tanks
        FROM gps_points
        WHERE vehicle_id = $1 ${dateFilter}
        ORDER BY device_time DESC

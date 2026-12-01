@@ -18,6 +18,7 @@ import { getAddressFromCoordinates } from '../../utils/geocodeUtils';
 import { formatSpeed, formatFuel, formatOdometer, formatVoltage, getBatteryStatus } from '../../utils/formatUtils';
 import { getVehicleStatus, STATUS_CONFIG } from '../../utils/markerUtils';
 import { hasVehicleFuelCapability } from '../../utils/licenseUtils';
+import { getVehicleTanksInfo } from '../../utils/tankUtils';
 import { useSocket } from '../../hooks/useSocket';
 import { useVehicles } from '../../hooks/useVehicles';
 
@@ -258,6 +259,7 @@ const VehicleDetailPage = () => {
         current_speed: data.speed,
         current_ignition: data.ignition,
         current_fuel: data.fuel ?? prev.current_fuel,
+        tanks: data.tanks ?? prev.tanks,
         current_voltage: data.voltage ?? prev.current_voltage,
         is_online: true,
         last_seen: data.deviceTime || new Date().toISOString()
@@ -737,20 +739,27 @@ const VehicleDetailPage = () => {
           </div>
 
           {/* Fuel (Rendered only if vehicle has fuel sensor / calibration) */}
-          {hasVehicleFuelCapability(vehicle) && (
-            <div style={{ display: 'flex', alignItems: 'center', gap: '12px', borderLeft: '1px solid #F1F5F9', paddingLeft: '12px' }}>
-              <div style={{ width: '38px', height: '38px', borderRadius: '10px', background: '#F5F3FF', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                <Fuel size={18} color="#8B5CF6" />
-              </div>
-              <div>
-                <div style={{ fontSize: '10px', fontWeight: 700, color: '#64748B', textTransform: 'uppercase' }}>FUEL</div>
-                <div style={{ fontSize: '16px', fontWeight: 800, color: '#111827' }}>{formatFuel(vehicle.current_fuel)}</div>
-                <div style={{ fontSize: '11px', fontWeight: 600, color: vehicle.current_fuel !== undefined && vehicle.current_fuel !== null ? '#16A34A' : '#64748B' }}>
-                  {vehicle.current_fuel !== undefined && vehicle.current_fuel !== null ? '● Normal' : '● Not Available'}
+          {hasVehicleFuelCapability(vehicle) && (() => {
+            const vTanks = getVehicleTanksInfo(vehicle);
+            return (
+              <div style={{ display: 'flex', alignItems: 'center', gap: '12px', borderLeft: '1px solid #F1F5F9', paddingLeft: '12px' }}>
+                <div style={{ width: '38px', height: '38px', borderRadius: '10px', background: '#F5F3FF', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                  <Fuel size={18} color="#8B5CF6" />
+                </div>
+                <div>
+                  <div style={{ fontSize: '10px', fontWeight: 700, color: '#64748B', textTransform: 'uppercase' }}>FUEL</div>
+                  <div style={{ fontSize: vTanks.hasTwoTanks ? '14px' : '16px', fontWeight: 800, color: '#111827' }}>
+                    {vTanks.hasTwoTanks
+                      ? `${vTanks.shortLabel1}: ${Math.round(vTanks.tank1.litres)}L | ${vTanks.shortLabel2}: ${Math.round(vTanks.tank2.litres)}L`
+                      : formatFuel(vehicle.current_fuel)}
+                  </div>
+                  <div style={{ fontSize: '11px', fontWeight: 600, color: vehicle.current_fuel !== undefined && vehicle.current_fuel !== null ? '#16A34A' : '#64748B' }}>
+                    {vehicle.current_fuel !== undefined && vehicle.current_fuel !== null ? '● Normal' : '● Not Available'}
+                  </div>
                 </div>
               </div>
-            </div>
-          )}
+            );
+          })()}
 
           {/* Battery */}
           <div style={{ display: 'flex', alignItems: 'center', gap: '12px', borderLeft: '1px solid #F1F5F9', paddingLeft: '12px' }}>

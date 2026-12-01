@@ -129,6 +129,8 @@ function enrichVehicleFuel(v) {
     ? Math.round(parseFloat(v.manual_fuel_consumed) * 10) / 10
     : (parseFloat(v.today_distance || 0) > 0 && mileage > 0 ? Math.round((parseFloat(v.today_distance) / mileage) * 10) / 10 : 0);
 
+  const tanksFromObd = (v.obd_data && typeof v.obd_data === 'object' && v.obd_data.tanks) ? v.obd_data.tanks : null;
+
   return {
     ...v,
     ...baseStatus,
@@ -137,7 +139,8 @@ function enrichVehicleFuel(v) {
     fuel_percentage: fuelPercent,
     manual_estimated_range: estRange,
     manual_fuel_consumed: consumed,
-    manual_mileage: mileage
+    manual_mileage: mileage,
+    tanks: v.tanks || tanksFromObd || null
   };
 }
 

@@ -397,7 +397,7 @@ const VehicleLiveGaugesOverlay = ({ vehicle, style = {}, onClose }) => {
               }}
             >
               <div style={{ fontSize: '12px', fontWeight: 700, color: '#334155', marginBottom: '4px' }}>
-                Tank 1 Size - {t1?.capacity || t1EffectiveCap} Ltr
+                {t1?.name || 'Tank 1'} Size - {t1?.capacity || t1EffectiveCap} Ltr
               </div>
 
               <div style={{ position: 'relative', width: '165px', height: '92px' }}>
@@ -439,7 +439,7 @@ const VehicleLiveGaugesOverlay = ({ vehicle, style = {}, onClose }) => {
                     fontWeight="700"
                     fill="#0F172A"
                   >
-                    Tank 1 - {Math.round(t1?.litres || 0)} Ltr
+                    {t1?.name || 'Tank 1'} - {Math.round(t1?.litres || 0)} Ltr
                   </text>
                 </svg>
               </div>
@@ -468,7 +468,7 @@ const VehicleLiveGaugesOverlay = ({ vehicle, style = {}, onClose }) => {
               }}
             >
               <div style={{ fontSize: '12px', fontWeight: 700, color: '#334155', marginBottom: '4px' }}>
-                Tank 2 Size - {t2?.capacity || t2EffectiveCap} Ltr
+                {t2?.name || 'Tank 2'} Size - {t2?.capacity || t2EffectiveCap} Ltr
               </div>
 
               <div style={{ position: 'relative', width: '165px', height: '92px' }}>
@@ -510,7 +510,7 @@ const VehicleLiveGaugesOverlay = ({ vehicle, style = {}, onClose }) => {
                     fontWeight="700"
                     fill="#0F172A"
                   >
-                    Tank 2 - {Math.round(t2?.litres || 0)} Ltr
+                    {t2?.name || 'Tank 2'} - {Math.round(t2?.litres || 0)} Ltr
                   </text>
                 </svg>
               </div>

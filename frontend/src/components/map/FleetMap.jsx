@@ -550,13 +550,13 @@ const VehicleMarker = ({ vehicle, isSelected, onMarkerClick, zIndexOffset = 0, l
                           </td>
                         </tr>
                         <tr>
-                          <td style={{ color: '#4b5563', fontWeight: 600, padding: '2px 0' }}>Tank 1 Fuel</td>
+                          <td style={{ color: '#4b5563', fontWeight: 600, padding: '2px 0' }}>{tanksInfo.tank1.name} Fuel</td>
                           <td style={{ color: '#0284c7', fontWeight: 700, padding: '2px 0' }}>
                             - {Number(tanksInfo.tank1.litres || 0).toFixed(2)} L {tanksInfo.tank1.capacity ? `(${tanksInfo.tank1.percentage}%)` : ''}
                           </td>
                         </tr>
                         <tr>
-                          <td style={{ color: '#4b5563', fontWeight: 600, padding: '2px 0' }}>Tank 2 Fuel</td>
+                          <td style={{ color: '#4b5563', fontWeight: 600, padding: '2px 0' }}>{tanksInfo.tank2.name} Fuel</td>
                           <td style={{ color: '#0284c7', fontWeight: 700, padding: '2px 0' }}>
                             - {Number(tanksInfo.tank2.litres || 0).toFixed(2)} L {tanksInfo.tank2.capacity ? `(${tanksInfo.tank2.percentage}%)` : ''}
                           </td>

@@ -570,17 +570,18 @@ async function start(io) {
 
           const configuredSensors = tankCfg.sensors || {};
           const sensorKeys = Object.keys(configuredSensors).filter(k => configuredSensors[k]);
+          const declaredSensors = parseInt(tankCfg.noOfSensor || (tankIndex === 1 ? (fuelCal.noOfSensor || vehicle.metadata?.fuelConfig?.noOfSensor) : 1)) || 1;
 
-          if (sensorKeys.length > 1) {
+          if (sensorKeys.length > 1 || declaredSensors > 1) {
             // Multi-sensor for this tank (e.g. 2 sensors in 1 large tank)
             let s1Raw = tankIndex === 1 ? fuel : (data[`fuel${tankIndex}`] ?? data[`fuel_${tankIndex}`] ?? fuel);
             const isS1Analog = (configuredSensors[1]?.fuelType === 'Analog' || configuredSensors[1]?.sensorType === 'Analog' || tankCfg?.fuelType === 'Analog' || vehicle.metadata?.fuelType === 'Analog');
             if ((s1Raw == null || parseFloat(s1Raw) === 0) && isS1Analog && data.ain != null && parseFloat(data.ain) > 0) {
               s1Raw = parseFloat(data.ain);
             }
-            const s2Raw = data.fuel2 ?? data.fuel_2 ?? data.ble_fuel_2 ?? data.lls2 ?? fuel;
+            const s2Raw = data.fuel2 ?? data.fuel_2 ?? data.ble_fuel_2 ?? data.lls2 ?? (data.obd?.auxFuelL ?? null);
             const s1Litres = evaluateSensorLiters(configuredSensors[1] || tankCfg, s1Raw, capacity, shape, position);
-            const s2Litres = evaluateSensorLiters(configuredSensors[2], s2Raw, capacity, shape, position);
+            const s2Litres = s2Raw != null ? evaluateSensorLiters(configuredSensors[2] || tankCfg, s2Raw, capacity, shape, position) : null;
 
             const formula = tankCfg.sensorFormula || 'Average';
             let calculated = fuel;
@@ -639,7 +640,7 @@ async function start(io) {
             if (tCfg) {
               const capacity = parseFloat(tCfg.tankSize || (t === 1 ? vehicle.metadata?.tankSize : 0)) || 0;
               const configuredSensors = tCfg.sensors || {};
-              const sCount = Object.keys(configuredSensors).filter(k => configuredSensors[k]).length || 1;
+              const sCount = Math.max(Object.keys(configuredSensors).filter(k => configuredSensors[k]).length, parseInt(tCfg.noOfSensor || 1) || 1);
               const metrics = evaluateTankMetrics(tCfg, t) || { litres: null, s1Litres: null, s2Litres: null, s1Raw: null, s2Raw: null };
               if (metrics.litres != null && !isNaN(metrics.litres)) {
                 combinedLiters += metrics.litres;
@@ -671,7 +672,10 @@ async function start(io) {
           const t1 = tanksMap[1] || fuelCal;
           const capacity = parseFloat(t1.tankSize || vehicle.metadata?.tankSize || 0) || 0;
           const configuredSensors = t1.sensors || {};
-          const sCount = Object.keys(configuredSensors).filter(k => configuredSensors[k]).length || 1;
+          const sCount = Math.max(
+            Object.keys(configuredSensors).filter(k => configuredSensors[k]).length,
+            parseInt(t1.noOfSensor || fuelCal.noOfSensor || vehicle.metadata?.fuelConfig?.noOfSensor || 1) || 1
+          );
           const metrics = evaluateTankMetrics(t1, 1) || { litres: null, s1Litres: null, s2Litres: null, s1Raw: null, s2Raw: null };
           if (metrics.litres != null && !isNaN(metrics.litres)) {
             finalFuelLiters = metrics.litres;
@@ -896,6 +900,22 @@ async function start(io) {
       const isWithinIndia = fLat >= 6.0 && fLat <= 38.0 && fLng >= 65.0 && fLng <= 100.0;
       const hasValidGps = lat && lng && fLat !== 0 && fLng !== 0 && isWithinIndia;
 
+      const baseObdData = data.obd || (prevState && prevState.obd) || null;
+      const hasMultiFuelTelemetry = Boolean(
+        data.tanksTelemetry && (
+          Object.keys(data.tanksTelemetry).length > 1 ||
+          Number(data.tanksTelemetry[1]?.sensorCount || 1) > 1 ||
+          data.tanksTelemetry[1]?.sensor2Litres != null ||
+          data.fuel2 != null || data.fuel_2 != null || data.ble_fuel_2 != null || data.lls2 != null
+        )
+      );
+      const persistedObdData = (baseObdData || hasMultiFuelTelemetry)
+        ? {
+            ...(baseObdData && typeof baseObdData === 'object' ? baseObdData : {}),
+            ...(hasMultiFuelTelemetry ? { tanks: data.tanksTelemetry } : {})
+          }
+        : null;
+
       if (!data.isHeartbeat && hasValidGps) {
         await queueGpsPoint({
           vehicleId, lat, lng, speed, direction, odometer: finalOdometer, fuel: finalFuelLiters,
@@ -904,7 +924,7 @@ async function start(io) {
           rpm: data.rpm || data.obd?.engineRpm || (prevState && prevState.rpm) || null,
           coolantTemp: data.coolantTemp !== undefined && data.coolantTemp !== null ? data.coolantTemp : (data.obd?.coolantTempCelsius !== undefined ? data.obd.coolantTempCelsius : (prevState && prevState.temperature !== undefined ? prevState.temperature : null)),
           throttle: data.throttle !== undefined && data.throttle !== null ? data.throttle : (data.obd?.throttlePercent !== undefined ? data.obd.throttlePercent : (prevState && prevState.throttle !== undefined ? prevState.throttle : null)),
-          obdData: data.obd || (prevState && prevState.obd) || null
+          obdData: persistedObdData
         });
       } else if (!data.isHeartbeat && !hasValidGps) {
         console.warn(`[GPS-REJECT] IMEI ${imei}: Coordinates (${fLat},${fLng}) outside India bbox or zero — firmware glitch, dropped from DB.`);
@@ -937,7 +957,7 @@ async function start(io) {
             rpm: data.rpm || data.obd?.engineRpm || (prevState && prevState.rpm) || null,
             coolantTemp: data.coolantTemp !== undefined && data.coolantTemp !== null ? data.coolantTemp : (data.obd?.coolantTempCelsius !== undefined ? data.obd.coolantTempCelsius : (prevState && prevState.temperature !== undefined ? prevState.temperature : null)),
             throttle: data.throttle !== undefined && data.throttle !== null ? data.throttle : (data.obd?.throttlePercent !== undefined ? data.obd.throttlePercent : (prevState && prevState.throttle !== undefined ? prevState.throttle : null)),
-            obdData: data.obd || (prevState && prevState.obd) || null
+            obdData: persistedObdData
           });
         } catch (dbErr) {
           console.error(`[SUBSCRIBER] Error updating latest state for ${imei}:`, dbErr.message);

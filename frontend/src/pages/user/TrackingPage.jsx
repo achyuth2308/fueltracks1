@@ -11,6 +11,7 @@ import { getAddressFromCoordinates } from '../../utils/geocodeUtils';
 import { getDistance } from '../../utils/mapUtils';
 import { getVehicleStatus, getNoDataThresholdHours } from '../../utils/markerUtils';
 import { hasVehicleFuelCapability } from '../../utils/licenseUtils';
+import { getVehicleTanksInfo } from '../../utils/tankUtils';
 import * as vehicleApi from '../../api/vehicleApi';
 import DummyRazorpayModal from '../../components/modals/DummyRazorpayModal';
 import ImmobilizerModal from '../../components/modals/ImmobilizerModal';
@@ -485,14 +486,19 @@ const TrackingPage = ({ setAppVehicles }) => {
             textOverflow: 'ellipsis'
           }}>
             <span>{formatSpeed(v.current_speed, v.is_online)}</span>
-            {hasVehicleFuelCapability(v) && v.current_fuel !== undefined && v.current_fuel !== null && (
-              <>
-                <span style={{ color: '#CBD5E1' }}>•</span>
-                <span style={{ color: '#0284C7', fontWeight: 600 }}>
-                  ⛽ {Math.round(Number(v.current_fuel))}L
-                </span>
-              </>
-            )}
+            {hasVehicleFuelCapability(v) && v.current_fuel !== undefined && v.current_fuel !== null && (() => {
+              const vTanks = getVehicleTanksInfo(v);
+              return (
+                <>
+                  <span style={{ color: '#CBD5E1' }}>•</span>
+                  <span style={{ color: '#0284C7', fontWeight: 600 }}>
+                    ⛽ {vTanks.hasTwoTanks
+                      ? `${vTanks.shortLabel1}: ${Math.round(vTanks.tank1.litres)}L | ${vTanks.shortLabel2}: ${Math.round(vTanks.tank2.litres)}L`
+                      : `${Math.round(Number(v.current_fuel))}L`}
+                  </span>
+                </>
+              );
+            })()}
             <span style={{ color: '#CBD5E1' }}>•</span>
             <span title={v.last_seen ? new Date(v.last_seen).toLocaleString() : 'Never communicated'} style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
               {v.last_seen ? getRelativeTime(v.last_seen) : 'Never'}
@@ -782,14 +788,41 @@ const TrackingPage = ({ setAppVehicles }) => {
                   </td>
                 </tr>
               )}
-              {(hasVehicleFuelCapability(hoveredVehicle) || (hoveredVehicle.current_fuel !== undefined && hoveredVehicle.current_fuel !== null) || hoveredVehicle.manual_tank_capacity) && (
-                <tr>
-                  <td style={{ color: '#64748b', padding: '2px 0' }}>Fuel</td>
-                  <td colSpan="3" style={{ color: '#0f172a', fontWeight: 700, padding: '2px 0' }}>
-                    {formatFuel(hoveredVehicle.current_fuel, hoveredVehicle.tank_capacity || hoveredVehicle.manual_tank_capacity)}
-                  </td>
-                </tr>
-              )}
+              {(hasVehicleFuelCapability(hoveredVehicle) || (hoveredVehicle.current_fuel !== undefined && hoveredVehicle.current_fuel !== null) || hoveredVehicle.manual_tank_capacity) && (() => {
+                const hTanks = getVehicleTanksInfo(hoveredVehicle);
+                if (hTanks.hasTwoTanks) {
+                  return (
+                    <>
+                      <tr>
+                        <td style={{ color: '#64748b', padding: '2px 0' }}>Total Fuel</td>
+                        <td colSpan="3" style={{ color: '#0f172a', fontWeight: 700, padding: '2px 0' }}>
+                          {formatFuel(hTanks.totalFuel, hTanks.totalCapacity)}
+                        </td>
+                      </tr>
+                      <tr>
+                        <td style={{ color: '#64748b', padding: '2px 0' }}>{hTanks.tank1.name} Fuel</td>
+                        <td colSpan="3" style={{ color: '#0f172a', fontWeight: 700, padding: '2px 0' }}>
+                          {formatFuel(hTanks.tank1.litres, hTanks.tank1.capacity)}
+                        </td>
+                      </tr>
+                      <tr>
+                        <td style={{ color: '#64748b', padding: '2px 0' }}>{hTanks.tank2.name} Fuel</td>
+                        <td colSpan="3" style={{ color: '#0f172a', fontWeight: 700, padding: '2px 0' }}>
+                          {formatFuel(hTanks.tank2.litres, hTanks.tank2.capacity)}
+                        </td>
+                      </tr>
+                    </>
+                  );
+                }
+                return (
+                  <tr>
+                    <td style={{ color: '#64748b', padding: '2px 0' }}>Fuel</td>
+                    <td colSpan="3" style={{ color: '#0f172a', fontWeight: 700, padding: '2px 0' }}>
+                      {formatFuel(hoveredVehicle.current_fuel, hoveredVehicle.tank_capacity || hoveredVehicle.manual_tank_capacity)}
+                    </td>
+                  </tr>
+                );
+              })()}
             </tbody>
           </table>
 
@@ -1308,9 +1341,19 @@ const TrackingPage = ({ setAppVehicles }) => {
                     ...(currentSelectedVehicles.length === 1 ? [
                       { label: 'Odometer', value: formatOdometer(liveRouteMetrics[currentSelectedVehicle.id]?.dynamicOdo || currentSelectedVehicle.current_odometer), icon: Compass, color: '#64748B' },
                       { label: 'Ignition', value: currentSelectedVehicle.current_ignition ? 'ON' : 'OFF', icon: Shield, color: currentSelectedVehicle.current_ignition ? '#10B981' : '#64748B' },
-                      ...(hasVehicleFuelCapability(currentSelectedVehicle) ? [
-                        { label: 'Fuel Level', value: formatFuel(currentSelectedVehicle.current_fuel, currentSelectedVehicle.tank_capacity), icon: BarChart2, color: '#F59E0B' }
-                      ] : []),
+                      ...(hasVehicleFuelCapability(currentSelectedVehicle) ? (() => {
+                        const sTanks = getVehicleTanksInfo(currentSelectedVehicle);
+                        if (sTanks.hasTwoTanks) {
+                          return [
+                            { label: 'Total Fuel', value: formatFuel(sTanks.totalFuel, sTanks.totalCapacity), icon: BarChart2, color: '#F59E0B' },
+                            { label: `${sTanks.tank1.name} Fuel`, value: formatFuel(sTanks.tank1.litres, sTanks.tank1.capacity), icon: BarChart2, color: '#0284C7' },
+                            { label: `${sTanks.tank2.name} Fuel`, value: formatFuel(sTanks.tank2.litres, sTanks.tank2.capacity), icon: BarChart2, color: '#0284C7' }
+                          ];
+                        }
+                        return [
+                          { label: 'Fuel Level', value: formatFuel(currentSelectedVehicle.current_fuel, currentSelectedVehicle.tank_capacity), icon: BarChart2, color: '#F59E0B' }
+                        ];
+                      })() : []),
                       { label: 'Voltage', value: formatVoltage(currentSelectedVehicle.current_voltage || currentSelectedVehicle.metadata?.batteryVoltage), icon: Cpu, color: '#8B5CF6' }
                     ] : []),
                     { label: 'Last Update', value: getRelativeTime(currentSelectedVehicle.last_seen), icon: Calendar, color: '#64748B' },

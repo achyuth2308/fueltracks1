@@ -102,6 +102,7 @@ export const useVehicles = (initialParams = {}) => {
                 current_speed: data.speed !== undefined ? (isOnlineStatus ? data.speed : 0) : vehicle.current_speed,
                 current_ignition: data.ignition !== undefined ? !!data.ignition : vehicle.current_ignition,
                 current_fuel: data.fuel !== undefined && data.fuel !== null ? data.fuel : vehicle.current_fuel,
+                tanks: data.tanks !== undefined && data.tanks !== null ? data.tanks : vehicle.tanks,
                 tank_capacity: data.tank_capacity !== undefined ? data.tank_capacity : vehicle.tank_capacity,
                 fuel_percentage: data.fuel_percentage !== undefined ? data.fuel_percentage : vehicle.fuel_percentage,
                 current_voltage: data.voltage !== undefined && data.voltage !== null ? data.voltage : vehicle.current_voltage,
