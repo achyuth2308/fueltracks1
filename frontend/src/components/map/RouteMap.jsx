@@ -1100,7 +1100,7 @@ const RouteMap = ({ points = [], activePoint = null, vehicle = null, vehicleName
                           </tr>
                           <tr>
                             <td style={{ paddingBottom: '0px', fontWeight: 600 }}>Odometer</td>
-                            <td style={{ paddingBottom: '0px', textAlign: 'right', fontWeight: 700, color: '#3B82F6' }}>{(() => { const base = parseFloat(vehicle?.metadata?.odometerReading) || (points[0]?.odometer ? Number(points[0].odometer) : 0); const val = base + (p.cDist || 0); return (val >= 100 ? val.toFixed(1) : val.toFixed(2)) + ' km'; })()}</td>
+                            <td style={{ paddingBottom: '0px', textAlign: 'right', fontWeight: 700, color: '#3B82F6' }}>{(() => { const srv = p.odometer != null ? Number(p.odometer) : null; if (srv != null && !isNaN(srv)) return (srv >= 100 ? srv.toFixed(1) : srv.toFixed(2)) + ' km'; const base = parseFloat(vehicle?.metadata?.odometerReading) || (points[0]?.odometer ? Number(points[0].odometer) : 0); const val = base + (p.cDist || 0); return (val >= 100 ? val.toFixed(1) : val.toFixed(2)) + ' km'; })()}</td>
                           </tr>
                         </tbody>
                       </table>
@@ -1327,7 +1327,7 @@ const RouteMap = ({ points = [], activePoint = null, vehicle = null, vehicleName
                       <tr>
                         <td style={{ paddingBottom: '0px', fontWeight: 600 }}>Odometer</td>
                         <td style={{ paddingBottom: '0px', textAlign: 'right', fontWeight: 700, color: '#3B82F6' }}>
-                          {(() => { const base = parseFloat(vehicle?.metadata?.odometerReading) || (validPoints[0]?.odometer ? Number(validPoints[0].odometer) : 0); const val = base + (activePoint.cDist || 0); return (val >= 100 ? val.toFixed(1) : val.toFixed(2)) + ' km'; })()}
+                          {(() => { const srv = activePoint.odometer != null ? Number(activePoint.odometer) : null; if (srv != null && !isNaN(srv)) return (srv >= 100 ? srv.toFixed(1) : srv.toFixed(2)) + ' km'; const base = parseFloat(vehicle?.metadata?.odometerReading) || (validPoints[0]?.odometer ? Number(validPoints[0].odometer) : 0); const val = base + (activePoint.cDist || 0); return (val >= 100 ? val.toFixed(1) : val.toFixed(2)) + ' km'; })()}
                         </td>
                       </tr>
                     </tbody>

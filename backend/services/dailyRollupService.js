@@ -244,13 +244,18 @@ class DailyRollupService {
     let lastCompletedDate = null;
 
     this.timer = setInterval(async () => {
-      // Check current time in IST
-      const now = new Date();
-      const istTimeStr = now.toLocaleTimeString('en-US', { timeZone: 'Asia/Kolkata', hour12: false });
-      const istDateStr = now.toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+      // Check current time in IST.
+      // FIX 2026-12-01: compute IST via fixed UTC+5:30 offset instead of
+      // toLocaleTimeString — on this Node/ICU build hour12:false returns
+      // "24:05:00" at IST midnight, so `hh === 0` was never true and the
+      // rollup silently never ran (vehicle_daily_summary stuck at Nov 29).
+      const istDate = new Date(Date.now() + (5.5 * 60 * 60 * 1000));
+      const hh = istDate.getUTCHours();
+      const mm = istDate.getUTCMinutes();
+      const istDateStr = istDate.toISOString().slice(0, 10);
+      const istTimeStr = `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
 
-      // Run between 00:05 and 00:30 IST
-      const [hh, mm] = istTimeStr.split(':').map(n => parseInt(n, 10));
+      // Run between 00:05 and 00:35 IST
       if (hh === 0 && mm >= 5 && mm <= 35) {
         if (lastCompletedDate !== istDateStr) {
           console.log(`[DAILY-ROLLUP-SCHEDULER] Midnight trigger reached at ${istTimeStr} IST.`);

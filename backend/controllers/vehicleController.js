@@ -69,7 +69,7 @@ const VehicleController = {
                END as cdist,
                GREATEST(0, CASE
                  WHEN v.metadata->>'odometerReading' IS NOT NULL AND v.metadata->>'odometerReading' != '' AND v.metadata->>'odometerReading' != '0'
-                 THEN COALESCE(CAST(NULLIF(v.metadata->>'odometerReading','') AS NUMERIC), 0) + GREATEST(0, (CASE WHEN vls.today_start_odometer IS NOT NULL THEN (COALESCE(vls.today_start_odometer, 0) + CASE WHEN vls.today_distance_date = (NOW() AT TIME ZONE 'Asia/Kolkata')::date THEN COALESCE(vls.today_distance, 0) ELSE 0 END) ELSE COALESCE(NULLIF(vls.odometer, 0), CASE WHEN vls.today_distance_date = (NOW() AT TIME ZONE 'Asia/Kolkata')::date THEN COALESCE(vls.today_distance, 0) ELSE 0 END, 0) END) - COALESCE(CAST(NULLIF(v.metadata->>'odometerSnapshot','') AS NUMERIC), 0))
+                 THEN COALESCE(CAST(NULLIF(v.metadata->>'odometerReading','') AS NUMERIC), 0) + GREATEST(0, (COALESCE(NULLIF(vls.odometer, 0), CASE WHEN vls.today_start_odometer IS NOT NULL THEN (COALESCE(vls.today_start_odometer, 0) + CASE WHEN vls.today_distance_date = (NOW() AT TIME ZONE 'Asia/Kolkata')::date THEN COALESCE(vls.today_distance, 0) ELSE 0 END) ELSE NULL END, CASE WHEN vls.today_distance_date = (NOW() AT TIME ZONE 'Asia/Kolkata')::date THEN COALESCE(vls.today_distance, 0) ELSE 0 END, 0)) - COALESCE(CAST(NULLIF(v.metadata->>'odometerSnapshot','') AS NUMERIC), 0))
                  ELSE CASE WHEN vls.today_start_odometer IS NOT NULL THEN (COALESCE(vls.today_start_odometer, 0) + CASE WHEN vls.today_distance_date = (NOW() AT TIME ZONE 'Asia/Kolkata')::date THEN COALESCE(vls.today_distance, 0) ELSE 0 END) ELSE COALESCE(NULLIF(vls.odometer, 0), CASE WHEN vls.today_distance_date = (NOW() AT TIME ZONE 'Asia/Kolkata')::date THEN COALESCE(vls.today_distance, 0) ELSE 0 END, 0) END
                END) as dynamic_odo
         FROM vehicles v
@@ -402,8 +402,9 @@ const VehicleController = {
             [id]
           );
           const row = vls.rows[0] || {};
-          // Use the best available odometer: today_start_odometer > odometer (fallback to 0)
-          const currentGpsOdo = parseFloat(row.today_start_odometer) || parseFloat(row.odometer) || 0;
+          // Snapshot must use the same series the dashboard displays:
+          // vls.odometer first (gps_points series), today_start_odometer as fallback.
+          const currentGpsOdo = parseFloat(row.odometer) || parseFloat(row.today_start_odometer) || 0;
           finalMetadata.odometerSnapshot = String(currentGpsOdo);
         } else if (oldSnapshot && oldSnapshot !== '0' && (!finalMetadata.odometerSnapshot || finalMetadata.odometerSnapshot === '0')) {
           // Preserve valid existing snapshot so form submissions don't wipe it
@@ -684,10 +685,13 @@ const VehicleController = {
         if (oldBaseline !== newBaseline || oldSnapshot === '0' || !oldSnapshot) {
           try {
             const vls = await db.query(
-              'SELECT odometer FROM vehicle_latest_state WHERE vehicle_id = $1',
+              'SELECT odometer, today_start_odometer FROM vehicle_latest_state WHERE vehicle_id = $1',
               [id]
             );
-            const currentGpsOdo = vls.rows[0]?.odometer ?? 0;
+            const vlsRow = vls.rows[0] || {};
+            // Snapshot must use the same series the dashboard displays:
+            // vls.odometer first (gps_points series), today_start_odometer as fallback.
+            const currentGpsOdo = parseFloat(vlsRow.odometer) || parseFloat(vlsRow.today_start_odometer) || 0;
             newMetadata.odometerSnapshot = String(currentGpsOdo);
           } catch (e) {
             console.error('[updateVehicleSettings] Error snapshotting odometer:', e.message);

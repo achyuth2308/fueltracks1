@@ -59,11 +59,16 @@ async function publishLocation(parsed) {
     || Math.abs(parseFloat(lat)) > 90
     || Math.abs(parseFloat(lng)) > 180;
 
-  // Virtual Ignition Fallback: 
+  // Virtual Ignition Fallback:
   // If the vehicle has speed > 0 (post-drift-filtering), it is moving.
   // We must assume the engine is ON, even if the physical ACC wire is broken or sending 0.
-  if (parseFloat(speed) > 0) {
+  // Tagged as INFERRED — this is a speed-based guess, NOT a real ACC wire reading.
+  // Downstream (locationSubscriber) uses the flag to avoid treating it as fresh
+  // ignition evidence: it cannot refresh evidence timers or fire ignition_on alerts.
+  let ignitionInferred = false;
+  if (parseFloat(speed) > 0 && ignition !== true) {
     ignition = true;
+    ignitionInferred = true;
   }
 
   if (isInvalidCoords) {
@@ -112,6 +117,7 @@ async function publishLocation(parsed) {
     ble_fuel_2: ble_fuel_2 !== undefined ? ble_fuel_2 : null,
     ain: parsed.ain !== undefined ? parsed.ain : (parsed.ain1 !== undefined ? parsed.ain1 : (parsed.analog1 !== undefined ? parsed.analog1 : null)),
     ignition,
+    ignitionInferred,
     voltage,
     direction,
     odometer,
@@ -165,6 +171,10 @@ async function publishHeartbeat(imei, battery, gsmSignal, ignition, deviceTime, 
       battery: battery !== undefined ? battery : prevState.battery,
       gsmSignal: gsmSignal !== undefined ? gsmSignal : prevState.gsmSignal,
       ignition: ignition !== undefined ? ignition : prevState.ignition,
+      // True only when the device's heartbeat packet itself carried a real
+      // ACC/ignition bit (e.g. EC08 termInfo.acc). False for protocols whose
+      // heartbeats report battery/GSM only — those must not override state.
+      heartbeatIgnitionReported: typeof ignition === 'boolean',
       deviceTime: deviceTime || prevState.deviceTime,
       rawHex: rawPacket || prevState.rawHex,
       packetType: packetType || prevState.packetType,
@@ -244,6 +254,7 @@ async function publishRawMessage(parsed) {
     speed: parsed.speed,
     direction: parsed.direction,
     ignition: parsed.ignition,
+    ignitionInferred: parsed.ignitionInferred || null,
     voltage: parsed.voltage,
     battery: parsed.battery,
     gpsValid: parsed.gpsValid,

@@ -304,22 +304,88 @@ async function start(io) {
         rawIgnition = ignition === true;
       }
 
+      // ── Ignition evidence freshness ──────────────────────────────────────
+      // Only an explicit ACC/ignition bit from the device (non-heartbeat,
+      // non-inferred) counts as fresh evidence. Speed-inferred ignition
+      // (publisher fallback for broken ACC wires) and preserved state must
+      // age out after IGNITION_EVIDENCE_TTL_MS so devices with dead/missing
+      // ACC wires cannot stay "ON" forever (stuck Moving/Idle while parked).
+      const IGNITION_EVIDENCE_TTL_MS = 30 * 60 * 1000;
+      const lastIgnEvidenceMs = prevState && prevState.ignitionEvidenceAt
+        ? new Date(prevState.ignitionEvidenceAt).getTime() : null;
+      const hasFreshIgnEvidence = lastIgnEvidenceMs != null && !isNaN(lastIgnEvidenceMs)
+        && (Date.now() - lastIgnEvidenceMs) < IGNITION_EVIDENCE_TTL_MS;
+      let ignitionEvidenceAt = prevState && prevState.ignitionEvidenceAt
+        ? prevState.ignitionEvidenceAt : null;
+      let ignitionSource = 'none';
+      if (typeof ignition === 'boolean' && !data.isHeartbeat && data.ignitionInferred !== true) {
+        ignitionEvidenceAt = new Date().toISOString();
+        ignitionSource = engineOnPref === 'Voltage' ? 'voltage'
+          : engineOnPref === 'Voltage+Ignition' ? 'acc+voltage'
+          : engineOnPref === 'Digital Input 1' ? 'digital-input' : 'acc';
+      } else if (data.ignitionInferred === true) {
+        ignitionSource = 'inferred-speed';
+      }
+
       // Heartbeat Keep-Alive Guard:
       // Heartbeats (0x13) only report internal battery & GSM keepalive, NOT the vehicle's ACC engine wire.
       // A heartbeat packet must NEVER override an active Idle vehicle (ignition: true) to Parked (ignition: false).
-      if (data.isHeartbeat && !rawIgnition && prevState && prevState.ignition === true) {
-        rawIgnition = true;
+      // The heartbeat payload echoes prevState.ignition back, so it carries NO new ACC evidence:
+      // preserve prior state only while evidence is fresh; stale evidence + heartbeat-only
+      // stream means the device is parked/asleep — stop trusting the dead ACC state.
+      // EXCEPTION: some protocols (EC08 termInfo.acc) DO report real ACC in heartbeats —
+      // heartbeatIgnitionReported=true means the device itself said ON/OFF, so we trust it
+      // and let the normal OFF-hold debounce handle flapping. Never override real ACC data.
+      if (data.isHeartbeat && data.heartbeatIgnitionReported !== true && prevState && prevState.ignition === true) {
+        if (hasFreshIgnEvidence) {
+          rawIgnition = true;
+          if (ignitionSource === 'none') ignitionSource = 'heartbeat-preserved';
+        } else {
+          rawIgnition = false;
+          ignitionSource = 'stale-evidence-off';
+        }
       }
 
-      // Clone Tracker Guard (e.g. EC33):
-      // If packet has null/undefined ignition, preserve confirmed prior ignition state rather than forcing Parked.
-      if (ignition == null && prevState && prevState.ignition !== undefined) {
-        rawIgnition = prevState.ignition;
+      // Clone Tracker Guard (e.g. EC33/EC08 — parser returns ignition: null):
+      // If packet has null/undefined ignition:
+      //   - fresh ACC evidence  → preserve confirmed prior ignition state
+      //   - stale evidence      → infer from motion (speed>5) or charging voltage
+      //     instead of trusting a possibly-dead ignition wire indefinitely.
+      if (ignition == null && !data.isHeartbeat && prevState && prevState.ignition !== undefined) {
+        if (hasFreshIgnEvidence) {
+          rawIgnition = prevState.ignition;
+          ignitionSource = 'preserved';
+        } else {
+          const inferredOn = (speed != null && parseFloat(speed) > 5)
+            || (voltage != null && !isNaN(voltage) && voltage >= batteryThresh);
+          rawIgnition = inferredOn;
+          ignitionSource = inferredOn ? 'inferred-speed/voltage' : 'stale-evidence-off';
+        }
       }
 
       // 1c. Direct Real-Time Engine State (No false fallback to parked)
       // When device sends ignition ON, vehicle immediately transitions to ON (Idle if stopped, Moving if speed > 2).
-      const finalIgnition = rawIgnition;
+      let finalIgnition = rawIgnition;
+
+      // 1d. Ignition-OFF hold (anti-flap debounce):
+      // Some devices (EC08 clones, GNSS speed quantization) emit intermittent
+      // ignition=false / speed=0 packets while the engine is still ON.
+      // OFF must persist for IGNITION_OFF_HOLD_MS before it is accepted;
+      // any ON packet resets the pending marker automatically.
+      const IGNITION_OFF_HOLD_MS = 45000;
+      let ignitionOffPendingSince = null;
+      if (rawIgnition === false && prevState && prevState.ignition === true) {
+        const pendingRaw = prevState.ignitionOffPendingSince;
+        const pendingMs = pendingRaw ? new Date(pendingRaw).getTime() : null;
+        const pendingValid = pendingMs != null && !isNaN(pendingMs);
+        if (pendingValid && (Date.now() - pendingMs) >= IGNITION_OFF_HOLD_MS) {
+          finalIgnition = false; // sustained OFF — accept
+        } else {
+          finalIgnition = true;  // inside grace window — keep previous ON
+          ignitionOffPendingSince = pendingValid ? pendingRaw : new Date().toISOString();
+        }
+      }
+
       const stableIgnKey = `vehicle:stable_ignition:${vehicleId}`;
       await redis.set(stableIgnKey, finalIgnition ? '1' : '0', 'EX', 86400 * 7);
 
@@ -334,8 +400,14 @@ async function start(io) {
         let isValidPoint = true;
         let rejectReason = '';
 
+        // 0. Unparseable deviceTime (NaN) — corrupt firmware packets must never
+        //    reach gps_points (e.g. device_time=2070 rows with absurd odometer).
+        if (isNaN(deviceTimeMs)) {
+          isValidPoint = false;
+          rejectReason = `Unparseable deviceTime: ${deviceTime}`;
+        }
         // 1. Check for wildly invalid timestamps (e.g., 2017 on startup)
-        if (deviceTimeMs < serverTimeMs - (30 * 24 * 60 * 60 * 1000)) {
+        else if (deviceTimeMs < serverTimeMs - (30 * 24 * 60 * 60 * 1000)) {
           isValidPoint = false;
           rejectReason = `Timestamp too old (>30 days behind server): ${new Date(deviceTime).toISOString()}`;
         } else if (deviceTimeMs > serverTimeMs + (15 * 60 * 1000)) {
@@ -385,6 +457,29 @@ async function start(io) {
       const parsedPacketOdo = (odometer != null && !isNaN(parseFloat(odometer))) ? parseFloat(odometer) : null;
       const hasValidPacketOdo = parsedPacketOdo !== null && parsedPacketOdo > 0;
       let finalOdometer = hasValidPacketOdo ? parsedPacketOdo : null;
+      let odoSource = hasValidPacketOdo ? 'device' : null;
+
+      // Packet-odometer sanity: reject physically impossible upward jumps.
+      // Corrupt firmware packets have written odometer=197215 km etc. into
+      // gps_points — a jump implying >250 km/h average over the packet gap,
+      // or any single-packet jump >2000 km, is garbage. Hold last known value.
+      const prevOdoForCheck = prevState && prevState.odometer ? parseFloat(prevState.odometer) : null;
+      if (hasValidPacketOdo && prevOdoForCheck > 0 && parsedPacketOdo > prevOdoForCheck) {
+        const odoJumpKm = parsedPacketOdo - prevOdoForCheck;
+        const odoDtMs = (prevState && prevState.deviceTime && deviceTime)
+          ? new Date(deviceTime).getTime() - new Date(prevState.deviceTime).getTime() : null;
+        const odoDtHours = (odoDtMs != null && !isNaN(odoDtMs) && odoDtMs > 0) ? odoDtMs / 3600000 : null;
+        const impliedAvgKmph = (odoDtHours != null && odoDtHours > 0) ? odoJumpKm / odoDtHours : null;
+        // Reject only LARGE implausible jumps: >2000km absolute, or >20km at
+        // >250km/h implied average. Small offsets (≤20km) are allowed to step
+        // once — a persistent device-odometer offset (device swap/recalibration)
+        // must self-heal instead of freezing the odometer forever.
+        if (odoJumpKm > 2000 || (odoDtHours != null && odoDtHours < 24 && impliedAvgKmph > 250 && odoJumpKm > 20)) {
+          finalOdometer = prevOdoForCheck;
+          odoSource = 'rejected-jump';
+          console.warn(`[ODO-REJECT] IMEI ${imei}: packet odometer ${parsedPacketOdo} implausible vs prev ${prevOdoForCheck} (jump ${Math.round(odoJumpKm)}km)`);
+        }
+      }
 
       // If deviceOdo !== 'YES' OR device did not supply a positive odometer reading from packet,
       // fallback to software GPS distance accumulation so the odometer never stays stuck at 0.
@@ -395,27 +490,42 @@ async function start(io) {
           prevOdo = parseFloat(vehicle.metadata?.odometerReading) || 0;
         }
         let distanceMeters = 0;
-        
+
         // ONLY accumulate software distance if this is a live packet AND vehicle is actually moving.
         // Use speed > 5 km/h threshold (not > 2) to prevent GPS drift from adding fake km.
         // Idle vehicles (ignition ON but speed <= 5) should NOT accumulate distance.
         const isVehicleMoving = (speed || 0) > 5;
         if (isLive && prevState && prevState.lat && prevState.lng) {
           distanceMeters = getHaversineDistance(parseFloat(prevState.lat), parseFloat(prevState.lng), parseFloat(lat), parseFloat(lng));
-          
-          // Accumulate distance only if vehicle is in motion (filter drift when parked)
-          if (isVehicleMoving && distanceMeters > 10 && distanceMeters < 50000) {
+
+          // Physics-bounded accumulation: the distance added per packet can never
+          // exceed what the reported speed + elapsed time allows (×1.5 margin),
+          // and implied speed must stay ≤150 km/h. This kills odometer jumps
+          // from GPS multipath jumps and sleep→wake position teleports while
+          // parked (drift speed>5 + km-scale position jump used to add real km).
+          const odoDtSec = (prevState.deviceTime && deviceTime)
+            ? Math.max(1, (new Date(deviceTime).getTime() - new Date(prevState.deviceTime).getTime()) / 1000)
+            : 60;
+          const impliedKmph = (distanceMeters / 1000) / (odoDtSec / 3600);
+          const maxPlausibleM = Math.min(50000, Math.max(200, (speed || 0) * odoDtSec / 3.6 * 1.5));
+          if (isVehicleMoving && distanceMeters > 10 && distanceMeters <= maxPlausibleM && impliedKmph <= 150) {
             finalOdometer = prevOdo + (distanceMeters / 1000); // km
+            odoSource = 'computed';
           } else {
             finalOdometer = prevOdo;
+            if (!odoSource) odoSource = 'hold';
           }
         } else if (!isLive) {
           // IMPORTANT: Do NOT assign the current LIVE odometer to a historical buffered packet!
           // This causes massive odometer rollbacks/jumps in the history table.
           finalOdometer = null;
+          odoSource = 'none';
         } else {
           finalOdometer = prevOdo;
+          if (!odoSource) odoSource = 'hold';
         }
+      } else if (!hasValidPacketOdo) {
+        odoSource = 'none';
       }
 
       let parkedSince = null;
@@ -428,6 +538,32 @@ async function start(io) {
         }
       }
 
+      // Stuck-ignition observer (observe-only, never changes status):
+      // ignition ON + ~zero speed + static position sustained >4h almost always
+      // means a dead ACC wire tied to constant +12V (e.g. TG05U1786: 20,941
+      // packets/12h all ignition=true, speed=0, never once OFF). Surfaced as
+      // ignitionSuspect in the state payload for admin review — the vehicle
+      // keeps its computed status; we flag, not force.
+      let ignitionOnStaticSince = prevState ? (prevState.ignitionOnStaticSince || null) : null;
+      const obsPrevLat = prevState && prevState.lat ? parseFloat(prevState.lat) : null;
+      const obsPrevLng = prevState && prevState.lng ? parseFloat(prevState.lng) : null;
+      const obsLat = lat != null ? parseFloat(lat) : null;
+      const obsLng = lng != null ? parseFloat(lng) : null;
+      const obsStaticDistM = (obsPrevLat != null && obsPrevLng != null && obsLat != null && obsLng != null)
+        ? getHaversineDistance(obsPrevLat, obsPrevLng, obsLat, obsLng) : null;
+      const isIgnStatic = finalIgnition === true
+        && (speed == null || parseFloat(speed) <= 1)
+        && (obsStaticDistM == null || obsStaticDistM < 50);
+      if (isIgnStatic) {
+        if (!ignitionOnStaticSince) ignitionOnStaticSince = deviceTime;
+      } else {
+        ignitionOnStaticSince = null;
+      }
+      const ignitionOnStaticMs = ignitionOnStaticSince ? new Date(ignitionOnStaticSince).getTime() : null;
+      const obsDtMs = deviceTime ? new Date(deviceTime).getTime() : null;
+      const ignitionSuspect = ignitionOnStaticMs != null && obsDtMs != null && !isNaN(obsDtMs)
+        && (obsDtMs - ignitionOnStaticMs) > 4 * 60 * 60 * 1000;
+
       // ── STATUS DETERMINATION ────────────────────────────────────────────
       // Ignition is the MASTER GATE. Speed only matters when ignition is ON.
       //
@@ -438,22 +574,62 @@ async function start(io) {
       // This prevents GPS satellite jitter (which can read 2–8 km/h on a parked vehicle)
       // from ever flipping a truly parked vehicle into Moving or Idle status.
       const evalSpeedForStatus = finalIgnition === true ? (speed || 0) : 0;
-      let currentStatusKey;
+      let candidateStatusKey;
       if (finalIgnition === true && evalSpeedForStatus > 5) {
-        currentStatusKey = 'moving';
+        candidateStatusKey = 'moving';
       } else if (finalIgnition === true) {
-        currentStatusKey = 'idle';
+        candidateStatusKey = 'idle';
       } else {
         // ignition == false → always PARKED, speed doesn't matter
-        currentStatusKey = 'parked';
+        candidateStatusKey = 'parked';
+      }
+
+      // Status transition debounce: a NEW status candidate must persist for
+      // STATUS_HOLD_MS before it replaces the committed statusKey.
+      // Kills parked↔moving flashes from GPS drift speed and speed≈5 threshold jitter.
+      const STATUS_HOLD_MS = 20000;
+      const prevStatusKey = prevState ? prevState.statusKey : null;
+      let currentStatusKey = candidateStatusKey;
+      let pendingStatusKey = prevState ? prevState.pendingStatusKey : null;
+      let pendingStatusSince = prevState ? prevState.pendingStatusSince : null;
+      let confirmedStatusSince = null;
+      const statusNowMs = Date.now();
+
+      if (prevStatusKey && candidateStatusKey !== prevStatusKey) {
+        if (pendingStatusKey === candidateStatusKey && pendingStatusSince) {
+          const pendingAgeMs = statusNowMs - new Date(pendingStatusSince).getTime();
+          if (isNaN(pendingAgeMs)) {
+            // Corrupt timestamp — restart the hold window instead of sticking forever
+            pendingStatusSince = new Date(statusNowMs).toISOString();
+            currentStatusKey = prevStatusKey;
+          } else if (pendingAgeMs >= STATUS_HOLD_MS) {
+            // Candidate persisted long enough — commit the transition
+            currentStatusKey = candidateStatusKey;
+            confirmedStatusSince = pendingStatusSince;
+            pendingStatusKey = null;
+            pendingStatusSince = null;
+          } else {
+            // Still inside hold window — keep showing previous status
+            currentStatusKey = prevStatusKey;
+          }
+        } else {
+          // New candidate — start the hold timer, keep previous status
+          pendingStatusKey = candidateStatusKey;
+          pendingStatusSince = new Date(statusNowMs).toISOString();
+          currentStatusKey = prevStatusKey;
+        }
+      } else {
+        // Candidate matches committed status (or first packet) — clear pending
+        pendingStatusKey = null;
+        pendingStatusSince = null;
       }
 
       // Detect transitions and persist statusSince in the Redis cache
-      const prevStatusKey = prevState ? prevState.statusKey : null;
       let statusSince = prevState ? prevState.statusSince : null;
       if (prevStatusKey !== currentStatusKey || !statusSince) {
-        // Status changed — record the exact deviceTime when the new state began
-        statusSince = deviceTime;
+        // When a debounced transition commits, statusSince marks when the
+        // candidate FIRST appeared (pendingStatusSince), not the confirm packet.
+        statusSince = confirmedStatusSince || deviceTime;
       }
 
       // 2c. Compute Fuel in Liters (Auto, Manual, or Direct Calibration)
@@ -876,7 +1052,21 @@ async function start(io) {
           tankCapacity: vehicleTankCapacity,
           tanks: data.tanksTelemetry || null,
           statusKey: currentStatusKey,
-          statusSince
+          statusSince,
+          // Anti-flap debounce markers — persisted so the next packet's
+          // prevState can continue/expire the hold windows correctly.
+          ignitionOffPendingSince,
+          pendingStatusKey,
+          pendingStatusSince,
+          // Explainability: why the system believes what it believes.
+          // ignitionSource: acc | acc+voltage | voltage | digital-input |
+          //   inferred-speed | heartbeat-preserved | preserved |
+          //   inferred-speed/voltage | stale-evidence-off | none
+          ignitionSource,
+          ignitionEvidenceAt,
+          ignitionOnStaticSince,
+          ...(ignitionSuspect ? { ignitionSuspect: true } : {}),
+          odoSource
         };
         await redis.set(
           `vehicle:state:${imei}`,
@@ -1046,7 +1236,9 @@ async function start(io) {
         // Check A: Ignition ON transition — with 15-second anti-flap debounce + GPS drift guard
         // FIX 2026-11-29: Added igPendingKey debounce. Ignition must stay ON for >=15s before alert fires.
         // Also removed redis.del of opposite key (the ping-pong cause) and kept Sahithi's isGpsDriftTrigger guard.
-        if (finalIgnition === true && prevState && prevState.ignition === false) {
+        // 2026-12-01: inferred ignition (publisher speed fallback, broken ACC wire) must NOT
+        // fire ignition_on alerts — a parked vehicle with GPS drift could otherwise alert "Engine ON".
+        if (finalIgnition === true && prevState && prevState.ignition === false && data.ignitionInferred !== true) {
           const igKey = `vehicle:ignition_on_fired:${vehicleId}`;
           const igPendingKey = `vehicle:ignition_on_pending:${vehicleId}`;
           const alreadyFired = await redis.get(igKey);
