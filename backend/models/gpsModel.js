@@ -972,75 +972,88 @@ const GpsModel = {
     let fallbackParams = [];
     let fallbackIdx = 2;
 
-    // If no records in hot DB, check S3 archive before gps_points fallback
-    if (!countTimedOut && total === 0 && (startDate || date || from)) {
+    // S3 archive merge: raw_packets only holds recent days (daily partitions,
+    // older days are dropped after S3 upload). When the requested range touches
+    // days older than the earliest day present in raw_packets, fetch those rows
+    // from S3 as well. DB rows are always newer than S3 rows, so the merged
+    // result is DB rows (desc) followed by S3 rows (desc) — pagination splits
+    // cleanly at the DB row count without re-sorting.
+    let s3Messages = [];
+    let s3Total = 0;
+    // startTs/endTs use 'YYYY-MM-DD HH:mm:ss+05:30' (space separator) which
+    // Date#toISOString rejects — normalize to ISO 'T' form first.
+    const s3Date = (v) => {
+      if (!v) return null;
+      const s = String(v);
+      const d = new Date(s.includes('T') ? s : s.replace(' ', 'T'));
+      return isNaN(d.getTime()) ? null : d;
+    };
+    const s3StartDate = s3Date(startTs);
+    const s3EndDate = s3Date(endTs);
+    if (!countTimedOut && s3StartDate) {
       try {
         const { fetchRawPacketsFromS3 } = require('../services/rawPacketArchiveService');
-        const s3QueryStart = startDate || date || (from ? from.split('T')[0] : null);
-        const s3QueryEnd = endDate || startDate || date || (to ? to.split('T')[0] : s3QueryStart);
-        
-        if (s3QueryStart) {
-          const s3Packets = await fetchRawPacketsFromS3(imei, s3QueryStart, s3QueryEnd);
-          if (s3Packets && s3Packets.length > 0) {
-            let filtered = s3Packets;
-            if (startTs || endTs) {
-              const minTime = startTs ? new Date(startTs).getTime() : 0;
-              const maxTime = endTs ? new Date(endTs).getTime() : Infinity;
-              filtered = s3Packets.filter(p => {
-                const t = new Date(p.device_time || p.received_at).getTime();
-                return t >= minTime && t <= maxTime;
-              });
+        const minRes = await db.query(`SELECT to_char(min(received_at), 'YYYY-MM-DD') AS mn FROM raw_packets`);
+        const boundaryDay = minRes.rows[0] && minRes.rows[0].mn ? String(minRes.rows[0].mn) : null;
+        if (boundaryDay) {
+          const lastS3Day = new Date(new Date(`${boundaryDay}T00:00:00Z`).getTime() - 86400000).toISOString().slice(0, 10);
+          const startUtcDay = s3StartDate.toISOString().slice(0, 10);
+          if (startUtcDay <= lastS3Day) {
+            // UTC day-files needed: buffer -1/+1 day around the absolute range
+            // (IST picker days span two UTC files), clamped to archived days only.
+            const s3Start = new Date(s3StartDate.getTime() - 86400000).toISOString().slice(0, 10);
+            let s3End = lastS3Day;
+            if (s3EndDate) {
+              const e = new Date(s3EndDate.getTime() + 86400000).toISOString().slice(0, 10);
+              if (e < s3End) s3End = e;
             }
-
-            filtered.sort((a, b) => {
-              const tA = new Date(a.received_at || a.device_time).getTime();
-              const tB = new Date(b.received_at || b.device_time).getTime();
-              return tB !== tA ? tB - tA : (b.id - a.id);
-            });
-
-            const totalS3 = filtered.length;
-            const paged = filtered.slice(offset, offset + limit);
-            const formatted = paged.map(row => {
-              const pData = row.parsed_data || {};
-              return {
-                id: row.id,
-                imei: row.imei,
-                raw: row.raw,
-                parsed: row.parsed !== false,
-                error: row.error,
-                received_at: row.received_at,
-                packet_type: row.packet_type || 'DATA',
-                device_time: row.device_time,
-                odometer: row.odometer || 0,
-                raw_hex: row.raw_hex || row.raw,
-                parsed_data: pData,
-                lat: row.lat !== undefined ? row.lat : pData.lat,
-                lng: row.lng !== undefined ? row.lng : (pData.lng || pData.lon),
-                speed: row.speed !== undefined ? row.speed : (pData.speed || 0),
-                fuel: row.fuel !== undefined ? row.fuel : pData.fuel,
-                voltage: row.voltage !== undefined ? row.voltage : pData.voltage,
-                ignition: row.ignition !== undefined ? row.ignition : pData.ignition
-              };
-            });
-
-            return {
-              messages: formatted,
-              pagination: {
-                page: parseInt(page),
-                limit: parseInt(limit),
-                total: totalS3,
-                totalPages: Math.ceil(totalS3 / limit) || 1,
-                source: 's3_archive'
+            if (s3End >= s3Start) {
+              const s3Packets = await fetchRawPacketsFromS3(imei, s3Start, s3End);
+              if (s3Packets && s3Packets.length > 0) {
+                const minTime = s3StartDate.getTime();
+                const maxTime = s3EndDate ? s3EndDate.getTime() : Infinity;
+                const filtered = s3Packets.filter(p => {
+                  const t = new Date(p.device_time || p.received_at).getTime();
+                  return t >= minTime && t <= maxTime;
+                });
+                filtered.sort((a, b) => {
+                  const tA = new Date(a.received_at || a.device_time).getTime();
+                  const tB = new Date(b.received_at || b.device_time).getTime();
+                  return tB !== tA ? tB - tA : (b.id - a.id);
+                });
+                s3Total = filtered.length;
+                s3Messages = filtered.map(row => {
+                  const pData = row.parsed_data || {};
+                  return {
+                    id: row.id,
+                    imei: row.imei,
+                    raw: row.raw,
+                    parsed: row.parsed !== false,
+                    error: row.error,
+                    received_at: row.received_at,
+                    packet_type: row.packet_type || 'DATA',
+                    device_time: row.device_time,
+                    odometer: row.odometer || 0,
+                    raw_hex: row.raw_hex || row.raw,
+                    parsed_data: pData,
+                    lat: row.lat !== undefined ? row.lat : pData.lat,
+                    lng: row.lng !== undefined ? row.lng : (pData.lng || pData.lon),
+                    speed: row.speed !== undefined ? row.speed : (pData.speed || 0),
+                    fuel: row.fuel !== undefined ? row.fuel : pData.fuel,
+                    voltage: row.voltage !== undefined ? row.voltage : pData.voltage,
+                    ignition: row.ignition !== undefined ? row.ignition : pData.ignition
+                  };
+                });
               }
-            };
+            }
           }
         }
       } catch (s3Err) {
-        console.warn('[DB] getRawMessages S3 retrieval fallback warning:', s3Err.message);
+        console.warn('[DB] getRawMessages S3 archive merge warning:', s3Err.message);
       }
     }
 
-    if (!countTimedOut && total === 0) {
+    if (!countTimedOut && total === 0 && s3Total === 0) {
       // Check if vehicle exists before attempting fallback to avoid full table scans on unknown IMEIs
       const vehRes = await db.query('SELECT id FROM vehicles WHERE imei = $1 LIMIT 1', [imei]);
       if (vehRes.rows.length === 0) {
@@ -1071,6 +1084,7 @@ const GpsModel = {
     }
 
     let result;
+    let s3Slice = [];
     if (useGpsFallback) {
       const gpQueryParams = [...fallbackParams, limit, offset];
       result = await db.query(
@@ -1119,8 +1133,22 @@ const GpsModel = {
         gpQueryParams
       );
     } else {
-      const queryParams = [...params, limit, offset];
-      result = await db.query(
+      // Merged pagination: DB rows occupy global indices [0, dbTotal),
+      // S3 archive rows follow. Slice each source for this page.
+      let dbLimit = limit;
+      let dbOffset = offset;
+      let s3StartIdx = 0;
+      let s3Take = 0;
+      if (!countTimedOut && s3Total > 0) {
+        const dbTotal = total;
+        const pageEnd = offset + limit;
+        dbLimit = Math.max(0, Math.min(pageEnd, dbTotal) - offset);
+        s3StartIdx = Math.max(0, offset - dbTotal);
+        s3Take = Math.max(0, Math.min(pageEnd, dbTotal + s3Total) - Math.max(offset, dbTotal));
+      }
+      const queryParams = [...params, dbLimit, dbOffset];
+      result = dbLimit > 0
+        ? await db.query(
         `SELECT id, imei, raw, parsed, error, received_at,
                 COALESCE(packet_type, 'DATA') as packet_type,
                 COALESCE(device_time, received_at) as device_time,
@@ -1164,7 +1192,8 @@ const GpsModel = {
          ORDER BY received_at DESC, id DESC
          LIMIT $${paramIdx} OFFSET $${paramIdx + 1}`,
         queryParams
-      );
+        ) : { rows: [] };
+      if (s3Take > 0) s3Slice = s3Messages.slice(s3StartIdx, s3StartIdx + s3Take);
     }
 
     // Fallback extraction helper for raw packet string
@@ -1229,13 +1258,14 @@ const GpsModel = {
       };
     });
 
+    const pageTotal = total + s3Total;
     return {
-      messages: enrichedMessages,
+      messages: s3Slice.length ? [...enrichedMessages, ...s3Slice] : enrichedMessages,
       pagination: {
         page,
         limit,
-        total,
-        totalPages: Math.max(1, Math.ceil(total / limit)),
+        total: pageTotal,
+        totalPages: Math.max(1, Math.ceil(pageTotal / limit)),
       },
     };
   },
