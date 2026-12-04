@@ -225,9 +225,26 @@ async function start(io) {
       const dateStr = dateObj.toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', year: 'numeric' });
       const timeStr = dateObj.toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit' });
 
+      // 3a. State-latch Ignition ON / OFF alerts:
+      // Prevents repeated duplicate ENGINE ON / ENGINE OFF alerts when hardware ACC wire flickers
+      // or both raw TCP event packets and locationSubscriber fire for the same transition.
+      const isIgnitionEvent = finalAlertType === 'ignition_on' || finalAlertType === 'ignition_off';
+      const ignAlertStateKey = isIgnitionEvent ? `vehicle:ignition_alert_state:${vehicleId}` : null;
+      const ignTargetState = finalAlertType === 'ignition_on' ? 'on' : 'off';
+      if (isIgnitionEvent) {
+        try {
+          const lastIgnAlertState = await redis.get(ignAlertStateKey);
+          if (lastIgnAlertState === ignTargetState) {
+            return; // Already alerted in this ignition state; drop duplicate until opposite transition
+          }
+        } catch (rErr) {
+          console.warn('[SUBSCRIBER] Redis ignition alert state lookup warning:', rErr.message);
+        }
+      }
+
       // 3b. Alert Deduplication / Rate Limiting (Prevents multi-packet storms & duplicate spam)
       const isFuelEvent = finalAlertType === 'fuel_theft' || finalAlertType === 'fuel_refill' || finalAlertType === 'fuel_refill_final';
-      const cooldownSec = isFuelEvent ? 300 : 60;
+      const cooldownSec = (isFuelEvent || isIgnitionEvent) ? 300 : 60;
       const alertDedupKey = `alert_cooldown:${vehicleId}:${finalAlertType}`;
       try {
         const isDuplicate = await redis.get(alertDedupKey);
@@ -237,6 +254,14 @@ async function start(io) {
         await redis.set(alertDedupKey, '1', 'EX', cooldownSec);
       } catch (rErr) {
         console.warn('[SUBSCRIBER] Alert dedup warning:', rErr.message);
+      }
+
+      if (isIgnitionEvent) {
+        try {
+          await redis.set(ignAlertStateKey, ignTargetState, 'EX', 48 * 3600);
+        } catch (rErr) {
+          console.warn('[SUBSCRIBER] Redis ignition alert state set warning:', rErr.message);
+        }
       }
 
       // 4. Save alert to database
