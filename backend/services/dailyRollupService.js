@@ -6,8 +6,40 @@
 // 30-day and 90-day reports render in < 5ms without raw point scans.
 // ============================================================
 
-const db = require('../config/db');
+const { Pool } = require('pg');
+const env = require('../config/env');
 const geocodeUtils = require('../utils/geocodeUtils');
+
+// Dedicated rollup pool with statement_timeout = 0 — same pattern as the
+// archiver jobs. Nightly full-day scans legitimately exceed the API pool's
+// 10s statement_timeout for high-frequency vehicles; keeping them off the
+// API pool also guarantees zero impact on request latency.
+const rollupPool = new Pool({
+  host: env.DB_HOST,
+  port: env.DB_PORT,
+  database: env.DB_NAME,
+  user: env.DB_USER,
+  password: env.DB_PASS,
+  max: 10,
+  idleTimeoutMillis: 60000,
+  connectionTimeoutMillis: 10000,
+  options: '-c timezone=UTC -c statement_timeout=0'
+});
+
+async function rollupQuery(text, params) {
+  const start = Date.now();
+  try {
+    const result = await rollupPool.query(text, params);
+    const duration = Date.now() - start;
+    if (duration > 5000) {
+      console.warn(`[ROLLUP-DB] Slow query (${duration}ms)`);
+    }
+    return result;
+  } catch (err) {
+    console.error(`[ROLLUP-DB] Query error: ${err.message}`);
+    throw err;
+  }
+}
 
 // PostgreSQL Haversine segment computation with outlier filters
 const HAVERSINE_SEGMENT_KM = `
@@ -40,7 +72,10 @@ class DailyRollupService {
    * @param {string} vehicleId UUID
    * @param {string} dateStr 'YYYY-MM-DD'
    */
-  async rollupVehicleForDate(vehicleId, dateStr) {
+  async rollupVehicleForDate(vehicleId, dateStr, opts = {}) {
+    // opts.geocode === false skips reverse-geocoding (fleet-wide nightly path);
+    // existing start_address/end_address values are preserved via COALESCE upsert.
+    const doGeocode = opts.geocode !== false;
     // IST Day boundaries converted to UTC timestamps (Asia/Kolkata is UTC+5:30)
     // 00:00:00 IST is previous day 18:30:00 UTC
     // 23:59:59 IST is current day 18:29:59.999 UTC
@@ -73,11 +108,16 @@ class DailyRollupService {
       )
       SELECT
         COUNT(*) AS active_point_count,
-        ROUND(COALESCE(SUM(CASE WHEN speed > 2 THEN segment_km ELSE 0 END), 0)::numeric, 2) AS total_km,
-        ROUND(COALESCE(SUM(CASE WHEN speed > 2 THEN valid_step_sec ELSE 0 END), 0)::numeric) AS moving_time_sec,
-        ROUND(COALESCE(SUM(CASE WHEN speed <= 2 AND ignition = true THEN valid_step_sec ELSE 0 END), 0)::numeric) AS idle_time_sec,
+        -- Metrics aligned with dashboard today_distance / report canon:
+        -- distance = Haversine segments >10m counted only when speed>2 OR ignition ON
+        -- (filters stationary GPS drift on high-frequency trackers);
+        -- Moving = ignition AND speed>5; Idle = ignition AND speed<=5;
+        -- Parked = remainder of the 86400s day.
+        ROUND(COALESCE(SUM(CASE WHEN (COALESCE(speed, 0) > 2 OR ignition = true) AND segment_km > 0.010 THEN segment_km ELSE 0 END), 0)::numeric, 2) AS total_km,
+        ROUND(COALESCE(SUM(CASE WHEN ignition = true AND COALESCE(speed, 0) > 5 THEN valid_step_sec ELSE 0 END), 0)::numeric) AS moving_time_sec,
+        ROUND(COALESCE(SUM(CASE WHEN ignition = true AND COALESCE(speed, 0) <= 5 THEN valid_step_sec ELSE 0 END), 0)::numeric) AS idle_time_sec,
         COALESCE(MAX(speed), 0) AS max_speed,
-        ROUND(COALESCE(AVG(CASE WHEN speed > 2 THEN speed ELSE NULL END), 0)::numeric, 1) AS avg_speed,
+        ROUND(COALESCE(AVG(CASE WHEN ignition = true AND COALESCE(speed, 0) > 5 THEN speed ELSE NULL END), 0)::numeric, 1) AS avg_speed,
         COALESCE((ARRAY_AGG(odometer ORDER BY device_time ASC) FILTER (WHERE odometer IS NOT NULL AND odometer > 0))[1], 0) AS start_odometer,
         COALESCE((ARRAY_AGG(odometer ORDER BY device_time DESC) FILTER (WHERE odometer IS NOT NULL AND odometer > 0))[1], 0) AS end_odometer,
         COALESCE((ARRAY_AGG(fuel ORDER BY device_time ASC) FILTER (WHERE fuel IS NOT NULL AND fuel > 0))[1], 0) AS start_fuel,
@@ -91,15 +131,15 @@ class DailyRollupService {
     `;
 
     try {
-      const res = await db.query(query, [vehicleId, startUtcStr, endUtcStr]);
+      const res = await rollupQuery(query, [vehicleId, startUtcStr, endUtcStr]);
       const r = res.rows[0];
 
       // Quick check: did vehicle report at all on this day?
-      const checkTotalRes = await db.query(
-        `SELECT COUNT(*) FROM gps_points WHERE vehicle_id = $1 AND device_time >= $2::timestamp AND device_time <= $3::timestamp LIMIT 1`,
+      const checkTotalRes = await rollupQuery(
+        `SELECT 1 FROM gps_points WHERE vehicle_id = $1 AND device_time >= $2::timestamp AND device_time <= $3::timestamp LIMIT 1`,
         [vehicleId, startUtcStr, endUtcStr]
       );
-      const totalPoints = parseInt(checkTotalRes.rows[0]?.count, 10) || 0;
+      const totalPoints = checkTotalRes.rows.length;
 
       if (totalPoints === 0) {
         return { vehicleId, date: dateStr, status: 'NO_DATA' };
@@ -122,17 +162,19 @@ class DailyRollupService {
       // Geocode start/end locations non-blockingly (fails gracefully without stalling rollup)
       let startAddress = null;
       let endAddress = null;
-      try {
-        if (r?.first_lat && r?.first_lng) {
-          startAddress = await geocodeUtils.getAddress(r.first_lat, r.first_lng);
-        }
-        if (r?.last_lat && r?.last_lng) {
-          endAddress = await geocodeUtils.getAddress(r.last_lat, r.last_lng);
-        }
-      } catch (_) {}
+      if (doGeocode) {
+        try {
+          if (r?.first_lat && r?.first_lng) {
+            startAddress = await geocodeUtils.getAddress(r.first_lat, r.first_lng);
+          }
+          if (r?.last_lat && r?.last_lng) {
+            endAddress = await geocodeUtils.getAddress(r.last_lat, r.last_lng);
+          }
+        } catch (_) {}
+      }
 
       // Idempotent upsert into vehicle_daily_summary
-      await db.query(
+      await rollupQuery(
         `INSERT INTO vehicle_daily_summary (
           vehicle_id, report_date, total_km, moving_time_sec, idle_time_sec,
           parked_time_sec, max_speed, avg_speed, start_odometer, end_odometer,
@@ -150,8 +192,8 @@ class DailyRollupService {
           avg_speed = EXCLUDED.avg_speed,
           start_odometer = EXCLUDED.start_odometer,
           end_odometer = EXCLUDED.end_odometer,
-          start_address = EXCLUDED.start_address,
-          end_address = EXCLUDED.end_address,
+          start_address = COALESCE(EXCLUDED.start_address, vehicle_daily_summary.start_address),
+          end_address = COALESCE(EXCLUDED.end_address, vehicle_daily_summary.end_address),
           fuel_consumed_litres = EXCLUDED.fuel_consumed_litres,
           overspeed_count = EXCLUDED.overspeed_count,
           updated_at = NOW();`,
@@ -170,8 +212,20 @@ class DailyRollupService {
   }
 
   /**
-   * Processes all active fleet vehicles in an instant set-based continuous-aggregate query.
-   * Completes entire fleet of 1,400+ vehicles in ~150ms with < 1% CPU.
+   * Processes all active fleet vehicles for a date (IST) by delegating to
+   * rollupVehicleForDate in small concurrent batches.
+   *
+   * Replaces the previous gps_points_hourly continuous-aggregate path which
+   * (a) rolled up the UTC day instead of the IST day (bucket labels are UTC),
+   * (b) missed the last ~1h of the day due to aggregate materialization lag
+   *     (rollup fires 00:05 IST, end_offset=1h),
+   * (c) used MAX(odometer)-MIN(odometer) per hour instead of Haversine, and
+   * (d) classified time in whole-hour buckets producing idle_time_sec=0 for
+   *     ~half the fleet. The per-vehicle raw-scan path is the same code that
+   *     produced the verified-correct manual backfills.
+   *
+   * Geocoding is skipped (opts.geocode=false) to keep the fleet run inside the
+   * 00:05-00:35 IST window; existing addresses are preserved by the upsert.
    * @param {string} dateStr 'YYYY-MM-DD'
    */
   async rollupAllVehiclesForDate(dateStr) {
@@ -183,40 +237,35 @@ class DailyRollupService {
     const startTime = Date.now();
     console.log(`[DAILY-ROLLUP] Starting daily rollup for date: ${dateStr}`);
 
-    try {
-      const startDay = `${dateStr} 00:00:00`;
-      const endDay = `${dateStr} 23:59:59`;
+    const FLEET_CONCURRENCY = 10;
+    const BATCH_LOG_EVERY = 20;
 
-      const res = await db.query(`
-        INSERT INTO vehicle_daily_summary (
-          vehicle_id, report_date, total_km, max_speed, avg_speed, 
-          moving_time_sec, idle_time_sec, parked_time_sec, created_at, updated_at
-        )
-        SELECT 
-          vehicle_id,
-          DATE(bucket) as report_date,
-          ROUND(COALESCE(SUM(distance_m), 0)::numeric, 2) as total_km,
-          MAX(max_speed) as max_speed,
-          ROUND(COALESCE(AVG(avg_speed), 0)::numeric, 1) as avg_speed,
-          SUM(CASE WHEN max_speed > 2 THEN 3600 ELSE 0 END) as moving_time_sec,
-          SUM(CASE WHEN max_speed <= 2 AND had_ignition_on THEN 3600 ELSE 0 END) as idle_time_sec,
-          SUM(CASE WHEN NOT had_ignition_on THEN 3600 ELSE 0 END) as parked_time_sec,
-          NOW(), NOW()
-        FROM gps_points_hourly
-        WHERE bucket >= $1::timestamp AND bucket <= $2::timestamp
-        GROUP BY vehicle_id, DATE(bucket)
-        ON CONFLICT (vehicle_id, report_date) DO UPDATE SET
-          total_km = EXCLUDED.total_km,
-          max_speed = EXCLUDED.max_speed,
-          avg_speed = EXCLUDED.avg_speed,
-          moving_time_sec = EXCLUDED.moving_time_sec,
-          idle_time_sec = EXCLUDED.idle_time_sec,
-          parked_time_sec = EXCLUDED.parked_time_sec,
-          updated_at = NOW();
-      `, [startDay, endDay]);
+    try {
+      const vRes = await rollupQuery(`SELECT id FROM vehicles WHERE is_active = TRUE`);
+      const vehicleIds = vRes.rows.map(r => r.id);
+      let done = 0;
+      let errors = 0;
+      let noData = 0;
+
+      for (let i = 0; i < vehicleIds.length; i += FLEET_CONCURRENCY) {
+        const batch = vehicleIds.slice(i, i + FLEET_CONCURRENCY);
+        await Promise.all(batch.map(async (vid) => {
+          try {
+            const r = await this.rollupVehicleForDate(vid, dateStr, { geocode: false });
+            if (r.status === 'ERROR') errors++;
+            else if (r.status === 'NO_DATA') noData++;
+          } catch (_) {
+            errors++;
+          }
+          done++;
+        }));
+        if (Math.floor(done / FLEET_CONCURRENCY) % BATCH_LOG_EVERY === 0) {
+          console.log(`[DAILY-ROLLUP] ${dateStr}: ${done}/${vehicleIds.length} vehicles processed (${errors} errors) in ${Date.now() - startTime}ms`);
+        }
+      }
 
       const durationMs = Date.now() - startTime;
-      console.log(`[DAILY-ROLLUP] Completed fleet rollup for ${dateStr}: ${res.rowCount} vehicles summarized in ${durationMs}ms.`);
+      console.log(`[DAILY-ROLLUP] Completed fleet rollup for ${dateStr}: ${done} vehicles (${noData} no-data, ${errors} errors) in ${durationMs}ms.`);
     } catch (err) {
       console.error(`[DAILY-ROLLUP] Fatal error during fleet rollup:`, err.message);
     } finally {

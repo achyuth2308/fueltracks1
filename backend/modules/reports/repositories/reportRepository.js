@@ -124,7 +124,7 @@ class ReportRepository {
               LAG(lng)         OVER (ORDER BY device_time) AS prev_lng,
               LAG(device_time) OVER (ORDER BY device_time) AS prev_time,
               -- MOVING: ignition ON AND speed > 5 km/h (matches live dashboard logic)
-              (g.ignition = true AND COALESCE(g.speed, 0) > 5)  AS is_moving
+              (ignition = true AND COALESCE(speed, 0) > 5)  AS is_moving
           FROM gps_points
           WHERE vehicle_id = $1
             AND device_time BETWEEN $2 AND $3
@@ -382,34 +382,36 @@ class ReportRepository {
     const query = `
       WITH raw AS (
           SELECT
-              lat, lng, device_time, odometer, speed,
-              TO_CHAR(device_time AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD') AS date,
-              LAG(lat)         OVER (PARTITION BY TO_CHAR(device_time AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD')
+              lat, lng, device_time, odometer, speed, ignition,
+              TO_CHAR((device_time AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD') AS date,
+              LAG(lat)         OVER (PARTITION BY TO_CHAR((device_time AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD')
                                     ORDER BY device_time) AS prev_lat,
-              LAG(lng)         OVER (PARTITION BY TO_CHAR(device_time AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD')
+              LAG(lng)         OVER (PARTITION BY TO_CHAR((device_time AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD')
                                     ORDER BY device_time) AS prev_lng,
-              LAG(device_time) OVER (PARTITION BY TO_CHAR(device_time AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD')
+              LAG(device_time) OVER (PARTITION BY TO_CHAR((device_time AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD')
                                     ORDER BY device_time) AS prev_time
           FROM gps_points
           WHERE vehicle_id = $1
             AND device_time >= ($2 || ' 00:00:00+05:30')::timestamptz - INTERVAL '1 hour'
             AND device_time <= ($3 || ' 23:59:59+05:30')::timestamptz + INTERVAL '1 hour'
-            AND TO_CHAR(device_time AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD') BETWEEN $2 AND $3
+            AND TO_CHAR((device_time AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD') BETWEEN $2 AND $3
       ),
       with_dist AS (
-          SELECT date, odometer, device_time, speed,
+          SELECT date, odometer, device_time, speed, ignition,
               ${HAVERSINE_SEGMENT_KM} AS segment_km
           FROM raw
       )
       SELECT
           date::text AS date,
-          ROUND(SUM(CASE WHEN speed > 0 THEN segment_km ELSE 0 END)::numeric, 3) AS distance_travelled,
+          -- Same distance rule as vehicle_latest_state.today_distance:
+          -- count segments >10m only when speed>2 OR ignition ON (drops parked GPS drift)
+          ROUND(SUM(CASE WHEN (COALESCE(speed, 0) > 2 OR ignition = true) AND segment_km > 0.010 THEN segment_km ELSE 0 END)::numeric, 3) AS distance_travelled,
           COUNT(*)                           AS point_count,
           COALESCE((ARRAY_AGG(odometer ORDER BY device_time ASC)  FILTER (WHERE odometer IS NOT NULL AND odometer > 0))[1], 0) AS start_odometer,
           COALESCE((ARRAY_AGG(odometer ORDER BY device_time DESC) FILTER (WHERE odometer IS NOT NULL AND odometer > 0))[1], 0) AS end_odometer
       FROM with_dist
       GROUP BY date
-      HAVING TO_CHAR(MIN(device_time) AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD') BETWEEN $2 AND $3
+      HAVING TO_CHAR((MIN(device_time) AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD') BETWEEN $2 AND $3
       ORDER BY date;
     `;
     const res = await db.query(query, [vehicleId, istStart, istEnd]);
