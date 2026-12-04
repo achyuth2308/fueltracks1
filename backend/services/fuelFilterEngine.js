@@ -25,6 +25,17 @@ function haversine(lat1, lon1, lat2, lon2) {
   return R * c;
 }
 
+function resolveTankCapacity(vehicle) {
+  const meta = vehicle?.metadata || {};
+  const cal = meta.fuelCalibration || meta.fuel || {};
+  if (cal.tanks && typeof cal.tanks === 'object') {
+    const tVals = Object.values(cal.tanks);
+    const sumCap = tVals.reduce((sum, t) => sum + (parseFloat(t.tankSize) || 0), 0);
+    if (sumCap > 0) return sumCap;
+  }
+  return parseFloat(cal.tankSize || meta.tankSize || meta.tankCapacity || meta.fuelCapacity) || 200;
+}
+
 /**
  * Calibrates raw fuel sensor reading into Litres according to vehicle metadata
  */
@@ -38,7 +49,7 @@ function calibrateFuelValue(rawFuel, pointDeviceTime, vehicle) {
   if (num <= 0 || num === 32767 || num === 0x7FFF) return null;
 
   const meta = vehicle?.metadata || {};
-  const tankCapacity = parseFloat(meta.tankSize) || 200;
+  const tankCapacity = resolveTankCapacity(vehicle);
   const cal = meta.fuelCalibration || meta.fuel || {};
   const calUpdatedAt = cal.updatedAt ? new Date(cal.updatedAt).getTime() : 0;
   const ptTime = pointDeviceTime ? new Date(pointDeviceTime).getTime() : 0;
@@ -167,7 +178,7 @@ function processVehicleFuelHistory(points, vehicle) {
   }
 
   const meta = vehicle?.metadata || {};
-  const tankCapacity = parseFloat(meta.tankSize) || 200;
+  const tankCapacity = resolveTankCapacity(vehicle);
   const fuelCfg = meta.fuelConfig || {};
   const cal = meta.fuelCalibration || meta.fuel || {};
   const calPoints = cal.calibrationPoints || cal.tanks?.['1']?.calibrationPoints || cal.tanks?.tank1?.calibrationPoints || [];

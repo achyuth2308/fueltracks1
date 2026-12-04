@@ -355,17 +355,22 @@ class ReportService {
 
     const hasFuelCap = (v) => {
       const meta = v.metadata || {};
+      const sensorNum = String(meta.sensorNo || meta.sensorNumber || '').trim();
       return (
         v.is_dispenser ||
         v.is_generator ||
         meta.hasFuel === true ||
         meta.hasFuel === 'true' ||
+        meta.fuel_sensor === true ||
+        meta.has_fuel_sensor === true ||
         meta.hasFuelSensor === true ||
         meta.hasFuelSensor === 'YES' ||
         meta.fuelSensor === true ||
         meta.fuelSensor === 'YES' ||
         meta.fuelCalibration != null ||
-        parseFloat(meta.fuelCapacity) > 0 ||
+        meta.fuelConfig != null ||
+        (sensorNum !== '' && sensorNum !== '0') ||
+        parseFloat(meta.fuelCapacity || meta.tankSize || meta.tank_size || meta.tankCapacity || 0) > 0 ||
         (v.vehicle_name && (
           v.vehicle_name.toLowerCase().includes('fuel') ||
           v.vehicle_name.toLowerCase().includes('sensor') ||
@@ -377,7 +382,9 @@ class ReportService {
     };
 
     const allVehicleIds = data.map(d => d.vehicle_id);
-    const fuelVehicleIds = data.filter(hasFuelCap).map(d => d.vehicle_id);
+    const fuelVehicleIds = (vehicleId && vehicleId !== 'ALL' && vehicleId !== 'All')
+      ? allVehicleIds
+      : data.filter(hasFuelCap).map(d => d.vehicle_id);
 
     // CONSOLIDATED REPORTS POLICY (2026-11-30): Consolidated reports (Vehicle & Fuel)
     // only include closed days up to YESTERDAY (23:59:59.999 IST) unless includeToday is set
