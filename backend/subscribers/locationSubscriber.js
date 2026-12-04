@@ -987,7 +987,7 @@ async function start(io) {
                // Dispensers/Bowsers: Stationary fuel drop is normal fuel dispensing operation
                redis.publish('alerts', JSON.stringify({
                  imei: vehicle.imei, alertType: 'fuel_dispensed',
-                 alertText: `Fuel dispensed: ${Math.abs(diff).toFixed(1)}L (threshold: ${theftThreshold}L).`,
+                 alertText: `Fuel dispensed: ${Math.abs(diff).toFixed(1)}L.`,
                  lat, lng, deviceTime,
                  alertPayload: {
                    startLevel: prevFuel,
@@ -999,22 +999,35 @@ async function start(io) {
              } else if (isEngineOff) {
                // Moving Vehicles & Generators: STRICTLY require engine/ignition = OFF!
                // When ignition = ON, fuel drop is engine consumption (running/idling), NOT theft!
-               redis.publish('alerts', JSON.stringify({
-                 imei: vehicle.imei, alertType: 'fuel_theft',
-                 alertText: `Fuel dropped rapidly by ${Math.abs(diff).toFixed(1)}L (threshold: ${theftThreshold}L) while engine is OFF. Possible theft or leak.`,
-                 lat, lng, deviceTime,
-                 alertPayload: {
-                   startLevel: prevFuel,
-                   endLevel: currFuel,
-                   dropLitres: Math.round(Math.abs(diff) * 10) / 10,
-                   theftThreshold
+               // 0L Sensor Dropout Guard: require sudden drop to <=1L from >10L to persist for 2 consecutive packets
+               let allowTheftAlert = true;
+               if (currFuel <= 1.0 && prevFuel > 10.0) {
+                 const dropoutKey = `fuel:dropout:${vehicleId}`;
+                 const hits = await redis.incr(dropoutKey);
+                 await redis.expire(dropoutKey, 120);
+                 if (hits < 2) {
+                   allowTheftAlert = false;
                  }
-               }));
+               }
+               if (allowTheftAlert) {
+                 redis.publish('alerts', JSON.stringify({
+                   imei: vehicle.imei, alertType: 'fuel_theft',
+                   alertText: `Fuel dropped rapidly by ${Math.abs(diff).toFixed(1)}L while engine is OFF. Possible theft or leak.`,
+                   lat, lng, deviceTime,
+                   alertPayload: {
+                     startLevel: prevFuel,
+                     endLevel: currFuel,
+                     dropLitres: Math.round(Math.abs(diff) * 10) / 10,
+                     theftThreshold
+                   }
+                 }));
+               }
              }
            } else if (diff >= refillThreshold) {
+             redis.del(`fuel:dropout:${vehicleId}`).catch(() => {});
              redis.publish('alerts', JSON.stringify({
                imei: vehicle.imei, alertType: 'fuel_refill',
-               alertText: `Fuel refilled by ${diff.toFixed(1)}L (threshold: ${refillThreshold}L).`,
+               alertText: `Fuel refilling detected (unconfirmed): +${diff.toFixed(1)}L.`,
                lat, lng, deviceTime
              }));
            }
