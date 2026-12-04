@@ -407,14 +407,18 @@ class ReportService {
       }
     }
 
-    const [intervalsMap, pointsMap] = skipLiveScan
-      ? [{}, {}]
-      : await Promise.all([
-          reportRepository.getVehicleIntervals(allVehicleIds, startDate, effectiveEndDate),
-          fuelVehicleIds.length > 0
-            ? reportRepository.getGpsPointsForVehicles(fuelVehicleIds, startDate, effectiveEndDate)
-            : Promise.resolve({})
-        ]);
+    const rangeDays = Math.max(1, (new Date(effectiveEndDate) - new Date(startDate)) / (1000 * 60 * 60 * 24));
+    const shouldFetchFuelPoints = fuelVehicleIds.length > 0 &&
+      (Boolean(vehicleId) || (fuelVehicleIds.length <= 20 && rangeDays <= 7));
+
+    const [intervalsMap, pointsMap] = await Promise.all([
+      skipLiveScan
+        ? Promise.resolve({})
+        : reportRepository.getVehicleIntervals(allVehicleIds, startDate, effectiveEndDate),
+      (!skipLiveScan || shouldFetchFuelPoints) && fuelVehicleIds.length > 0
+        ? reportRepository.getGpsPointsForVehicles(fuelVehicleIds, startDate, effectiveEndDate)
+        : Promise.resolve({})
+    ]);
 
     return data.map(v => {
       const past = pastSummariesMap ? pastSummariesMap[v.vehicle_id] : null;

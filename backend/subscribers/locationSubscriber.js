@@ -981,7 +981,42 @@ async function start(io) {
 
          const isEngineOff = ignition === false || ignition === 0 || ignition === '0' || ignition === null || ignition === undefined;
 
-         if (!isSloshing) {
+         // Battery-cut fuel guard: when main battery is disconnected (< 5V), save pre-cut fuel
+         // and suppress false 0L theft alerts. On reconnect, compare pre-cut vs post-reconnect fuel.
+         const vNum = voltage != null ? parseFloat(voltage) : null;
+         const isBatteryCutNow = (vNum !== null && !isNaN(vNum) && vNum < 5.0) || data.powerCut === true;
+         const batteryCutKey = `battery:cut:fuel:${vehicleId}`;
+         let batteryCutHandled = false;
+
+         if (isBatteryCutNow) {
+           if (prevFuel > 1.0) {
+             await redis.set(batteryCutKey, String(prevFuel), 'EX', 86400, 'NX');
+           }
+           batteryCutHandled = true;
+         } else if (currFuel > 1.0) {
+           const savedCutFuelStr = await redis.get(batteryCutKey);
+           if (savedCutFuelStr != null) {
+             await redis.del(batteryCutKey);
+             const savedCutFuel = parseFloat(savedCutFuelStr);
+             const cutDrop = savedCutFuel - currFuel;
+             if (!isNaN(cutDrop) && cutDrop >= theftThreshold && isEngineOff && !isDispenser) {
+               redis.publish('alerts', JSON.stringify({
+                 imei: vehicle.imei, alertType: 'fuel_theft',
+                 alertText: `Fuel dropped by ${cutDrop.toFixed(1)}L after battery disconnect/reconnect while engine is OFF. Possible theft or leak.`,
+                 lat, lng, deviceTime,
+                 alertPayload: {
+                   startLevel: savedCutFuel,
+                   endLevel: currFuel,
+                   dropLitres: Math.round(cutDrop * 10) / 10,
+                   theftThreshold
+                 }
+               }));
+             }
+             batteryCutHandled = true;
+           }
+         }
+
+         if (!batteryCutHandled && !isSloshing) {
            if (diff <= -theftThreshold) {
              if (isDispenser) {
                // Dispensers/Bowsers: Stationary fuel drop is normal fuel dispensing operation
@@ -1025,11 +1060,8 @@ async function start(io) {
              }
            } else if (diff >= refillThreshold) {
              redis.del(`fuel:dropout:${vehicleId}`).catch(() => {});
-             redis.publish('alerts', JSON.stringify({
-               imei: vehicle.imei, alertType: 'fuel_refill',
-               alertText: `Fuel refilling detected (unconfirmed): +${diff.toFixed(1)}L.`,
-               lat, lng, deviceTime
-             }));
+             // Unconfirmed & confirmed refill alerts are emitted once per stationary session
+             // by FuelEventAggregator.processRefillPacket() below (prevents slosh spam).
            }
          }
 

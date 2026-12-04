@@ -45,9 +45,10 @@ const FuelEventAggregator = {
     const fuelCfg = vehicle.metadata?.fuelConfig || {};
 
     const configuredMinFilling = parseFloat(fuelCfg.minFilling);
-    const refillThreshold = (!isNaN(configuredMinFilling) && configuredMinFilling > 0)
+    const baseThreshold = (!isNaN(configuredMinFilling) && configuredMinFilling > 0)
       ? configuredMinFilling
       : Math.max(5, Math.min(30, capacity * 0.05));
+    const refillThreshold = Math.max(10, baseThreshold);
 
     // Refill session start threshold: small initial rise (e.g. 2L or 30% of threshold)
     const startDelta = Math.max(1.5, Math.min(3, refillThreshold * 0.3));
@@ -85,6 +86,14 @@ const FuelEventAggregator = {
             lng
           };
           await redis.set(sessionKey, JSON.stringify(session), 'EX', SESSION_TTL_SEC); activeSessionVehicles.add(vehicleId);
+          await redis.publish('alerts', JSON.stringify({
+            imei: vehicle.imei,
+            alertType: 'fuel_refill',
+            alertText: `Fuel refilling detected (unconfirmed): +${(Math.round(rise * 10) / 10).toFixed(1)}L.`,
+            lat,
+            lng,
+            deviceTime
+          }));
         }
         return null;
       }
