@@ -558,7 +558,9 @@ class ReportService {
       const effectiveEndFuel = filteredFuel && filteredFuel.end_fuel != null ? filteredFuel.end_fuel : endFuel;
       const liveRefill = filteredFuel ? filteredFuel.total_refill : Math.round(totalRefill * 10) / 10;
       const liveTheft = filteredFuel ? filteredFuel.total_theft : Math.round(totalTheft * 10) / 10;
-      const liveConsumed = filteredFuel ? filteredFuel.consumption : finalConsumed;
+      const liveConsumed = (effectiveStartFuel != null && effectiveEndFuel != null && !v.is_dispenser)
+        ? Math.max(0, Math.round((effectiveStartFuel + liveRefill - effectiveEndFuel - liveTheft) * 100) / 100)
+        : (filteredFuel ? filteredFuel.consumption : finalConsumed);
       const liveDist = filteredFuel && filteredFuel.distance_travelled > 0 ? filteredFuel.distance_travelled : roundedDist;
 
       // Merge pre-aggregated past days (vehicle_daily_summary) with today's live metrics
