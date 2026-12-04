@@ -318,14 +318,14 @@ const Sidebar = ({ isOpen, toggleMobileSidebar, vehicles = [] }) => {
           path: '/device-data',
           icon: Cpu,
           color: '#0EA5E9',
-          roles: ['superadmin', 'dealer', 'customer'],
+          roles: ['customer'],
         },
         {
           name: 'Reports',
           path: '/admin/reports/distance',
           icon: FileText,
           color: '#7C3AED',
-          roles: ['customer', 'superadmin', 'dealer'],
+          roles: ['customer'],
           subItems: [
             { name: 'Daily Distance', path: '/admin/reports/distance' },
             { name: 'Engine ON', path: '/admin/reports/ignition' },
@@ -341,7 +341,7 @@ const Sidebar = ({ isOpen, toggleMobileSidebar, vehicles = [] }) => {
           path: '/admin/reports/fuel-consumption',
           icon: Fuel,
           color: '#F97316',
-          roles: ['customer', 'superadmin', 'dealer'],
+          roles: ['customer'],
           subItems: [
             { name: 'Fuel Consolidated', path: '/admin/reports/fuel-consolidated' },
             { name: 'Fuel Refill Report', path: '/admin/reports/fuel-refill' },
