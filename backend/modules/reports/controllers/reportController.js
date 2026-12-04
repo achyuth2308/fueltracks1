@@ -136,7 +136,7 @@ class ReportController {
     }
   }
 
-  async getConsolidatedReport(req, res, next) {
+  async getConsolidatedReport(req, res, next, includeToday = false) {
     try {
       const { start, end } = this.parseDates(req);
       // For consolidated report, orgId must be tied to user or selected by superadmin
@@ -147,8 +147,9 @@ class ReportController {
       const userId = req.user?.userId;
       const vehicleId = req.query.vehicleId || null;
       const groupId = req.query.groupId || null;
+      const allowToday = Boolean(includeToday || req.query.includeToday === 'true');
       
-      const data = await reportService.getConsolidatedReport(orgId, role, userId, start, end, vehicleId, groupId);
+      const data = await reportService.getConsolidatedReport(orgId, role, userId, start, end, vehicleId, groupId, allowToday);
       res.json({ success: true, data });
     } catch (err) {
       next(err);

@@ -349,7 +349,7 @@ class ReportService {
     return allStoppages.sort((a, b) => new Date(b.start_time) - new Date(a.start_time));
   }
 
-  async getConsolidatedReport(orgId, role, userId, startDate, endDate, vehicleId, groupId) {
+  async getConsolidatedReport(orgId, role, userId, startDate, endDate, vehicleId, groupId, includeToday = false) {
     const data = await reportRepository.getConsolidatedActivity(orgId, role, userId, startDate, endDate, vehicleId, groupId);
     if (!data || data.length === 0) return [];
 
@@ -380,7 +380,8 @@ class ReportService {
     const fuelVehicleIds = data.filter(hasFuelCap).map(d => d.vehicle_id);
 
     // CONSOLIDATED REPORTS POLICY (2026-11-30): Consolidated reports (Vehicle & Fuel)
-    // only include closed days up to YESTERDAY (23:59:59.999 IST) — never today.
+    // only include closed days up to YESTERDAY (23:59:59.999 IST) unless includeToday is set
+    // (for Refill, Consumption, Theft, KMPL, and LPH reports which include live Today data).
     const now = new Date();
     const todayIstStr = now.toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
     const startIstStr = new Date(startDate).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
@@ -388,40 +389,24 @@ class ReportService {
     const yesterdayIstDate = new Date(Date.parse(`${todayIstStr}T00:00:00+05:30`) - 86400000);
     const yesterdayIstStr = yesterdayIstDate.toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
 
-    if (startIstStr >= todayIstStr) {
+    if (!includeToday && startIstStr >= todayIstStr) {
       return [];
     }
 
-    const effectiveEndIstStr = endIstStr >= todayIstStr ? yesterdayIstStr : endIstStr;
     const yesterdayEndIso = new Date(Date.parse(`${yesterdayIstStr}T23:59:59.999+05:30`)).toISOString();
-    const effectiveEndDate = endIstStr >= todayIstStr ? yesterdayEndIso : endDate;
+    const effectiveEndDate = (!includeToday && endIstStr >= todayIstStr) ? yesterdayEndIso : endDate;
 
-    let pastSummariesMap = null;
-    let skipLiveScan = false;
-
-    if (allVehicleIds.length >= 1) {
-      const summaries = await reportRepository.getDailySummariesForVehicles(allVehicleIds, startIstStr, effectiveEndIstStr);
-      if (Object.keys(summaries).length > 0) {
-        pastSummariesMap = summaries;
-        skipLiveScan = true;
-      }
-    }
-
-    const rangeDays = Math.max(1, (new Date(effectiveEndDate) - new Date(startDate)) / (1000 * 60 * 60 * 24));
-    const shouldFetchFuelPoints = fuelVehicleIds.length > 0 &&
-      (Boolean(vehicleId) || (fuelVehicleIds.length <= 20 && rangeDays <= 7));
+    const skipLiveScan = false;
 
     const [intervalsMap, pointsMap] = await Promise.all([
-      skipLiveScan
-        ? Promise.resolve({})
-        : reportRepository.getVehicleIntervals(allVehicleIds, startDate, effectiveEndDate),
-      (!skipLiveScan || shouldFetchFuelPoints) && fuelVehicleIds.length > 0
+      reportRepository.getVehicleIntervals(allVehicleIds, startDate, effectiveEndDate),
+      fuelVehicleIds.length > 0
         ? reportRepository.getGpsPointsForVehicles(fuelVehicleIds, startDate, effectiveEndDate)
         : Promise.resolve({})
     ]);
 
     return data.map(v => {
-      const past = pastSummariesMap ? pastSummariesMap[v.vehicle_id] : null;
+      const past = null;
       const vIntervals = intervalsMap[v.vehicle_id] || [];
       if (vIntervals.length === 0 && !past) {
         const fullSec = Math.max(0, Math.round((new Date(endDate) - new Date(startDate)) / 1000));

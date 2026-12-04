@@ -144,8 +144,11 @@ const FuelReportsPage = ({ type: propType }) => {
       params.append('startDate', startIso);
       params.append('endDate', endIso);
 
-      if (reportType !== 'consolidated' && activeFilters.vehicleId && activeFilters.vehicleId !== 'ALL' && activeFilters.vehicleId !== 'All') {
-        params.append('vehicleId', activeFilters.vehicleId);
+      if (reportType !== 'consolidated') {
+        params.append('includeToday', 'true');
+        if (activeFilters.vehicleId && activeFilters.vehicleId !== 'ALL' && activeFilters.vehicleId !== 'All') {
+          params.append('vehicleId', activeFilters.vehicleId);
+        }
       }
 
       const curGroup = overrideGroup !== null ? overrideGroup : selectedGroup;

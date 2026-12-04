@@ -332,52 +332,29 @@ const ConsolidatedReportPage = () => {
     };
   }, [filteredData]);
 
-  // Export Data preparation with complete Moving Time, Idle Time, Stoppage Time summary metrics
+  // Export Data preparation: 1 clean summary row per vehicle with requested columns
   const getExportData = () => {
-    const exportRows = [];
-    filteredData.forEach(v => {
+    return filteredData.map(v => {
       const vName = v.vehicle_name || v.plate || 'Vehicle';
       const intervals = v.intervals || [];
-      const activeFilter = vehicleCategoryFilter[v.vehicle_id] || categoryFilter;
-      const targetIntervals = activeFilter === 'ALL'
-        ? intervals
-        : intervals.filter(inv => inv.status === activeFilter);
 
-      // Compute total times for this vehicle across its intervals
       let vehMovingSec = 0;
       let vehIdleSec = 0;
-      let vehParkedSec = 0;
       intervals.forEach(inv => {
         if (inv.status === 'Moving') vehMovingSec += (inv.duration_seconds || 0);
         else if (inv.status === 'Idle') vehIdleSec += (inv.duration_seconds || 0);
-        else if (inv.status === 'Parked') vehParkedSec += (inv.duration_seconds || 0);
       });
 
-      const totalMovingHMS = formatHMS(vehMovingSec);
-      const totalIdleHMS = formatHMS(vehIdleSec);
-      const totalStoppageHMS = formatHMS(vehParkedSec);
-      const totalDist = Math.round(v.distance_travelled || 0);
-
-      targetIntervals.forEach(it => {
-        const isMoving = it.status === 'Moving';
-        exportRows.push({
-          'Vehicle Name': vName,
-          'Total Moving Time': totalMovingHMS,
-          'Total Idle Time': totalIdleHMS,
-          'Total Stoppage Time': totalStoppageHMS,
-          'Total Distance (km)': totalDist,
-          'Status': it.status,
-          'Start Time': formatDateTime(it.start_time),
-          'End Time': formatDateTime(it.end_time),
-          'Duration': formatHMS(it.duration_seconds),
-          'Length (km)': isMoving && it.distance != null ? Math.round(it.distance) : '-',
-          'Speed Hike (km/h)': isMoving && it.max_speed != null ? Math.round(it.max_speed) : '-',
-          'Speed Avg (km/h)': isMoving && it.avg_speed != null ? it.avg_speed : '-',
-          'Location': it.lat && it.lng ? `${it.lat.toFixed(4)}, ${it.lng.toFixed(4)}` : '-'
-        });
-      });
+      return {
+        'Vehicle Name': vName,
+        'Total Driving Hrs': formatHMS(vehMovingSec + vehIdleSec),
+        'Total Moving Hrs': formatHMS(vehMovingSec),
+        'Total Idle Hrs': formatHMS(vehIdleSec),
+        'Avg Speed (km/h)': Math.round(v.avg_speed || 0),
+        'Trip Distance (km)': Math.round(v.distance_travelled || 0),
+        'Speed Hike (km/h)': Math.round(v.max_speed || 0)
+      };
     });
-    return exportRows;
   };
 
   return (
