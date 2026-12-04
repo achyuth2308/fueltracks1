@@ -337,6 +337,7 @@ function processVehicleFuelHistory(points, vehicle) {
         let maxRampVal = fVal;
         let maxRampIdx = i;
         let k = i + 1;
+        let firstMoveTime = null;
 
         while (k < sorted.length) {
           const nextPt = sorted[k];
@@ -344,9 +345,17 @@ function processVehicleFuelHistory(points, vehicle) {
           const nextTime = new Date(nextPt.device_time).getTime();
 
           if ((nextTime - tStart) > 25 * 60 * 1000) break;
-          if (nextSpd > 6.0) break;
 
           const nextF = filteredFuels[k];
+
+          // Vehicle moved: allow up to 3 minutes of post-departure settling
+          // while the fuel curve is still rising (catches foam/EMA lag after leaving pump).
+          if (nextSpd > 6.0) {
+            if (firstMoveTime === null) firstMoveTime = nextTime;
+            if ((nextTime - firstMoveTime) > 3 * 60 * 1000) break;
+            if (nextF == null || nextF <= maxRampVal) break;
+          }
+
           if (nextF != null && nextF > maxRampVal) {
             maxRampVal = nextF;
             maxRampIdx = k;
