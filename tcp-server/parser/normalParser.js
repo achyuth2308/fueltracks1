@@ -59,6 +59,20 @@ function parseNormalPacket(raw) {
   let parsedAin = parseFloat(ain) || 0;
   let parsedFuel = parseFloat(fuel) || 0;
   let parsedVoltage = parseFloat(voltage) || parsedAin || 0;
+  const parsedSats = parseInt(satellites) || 0;
+
+  // BSTPL $10 heuristic: some units send gpsValid='V' despite locked satellites (>=4)
+  // and valid India coordinates (6-38N, 65-100E). Promote to 'A' so location/fuel telemetry isn't dropped.
+  let finalGpsValid = gpsValid;
+  if (
+    finalGpsValid === 'V' &&
+    parsedSats >= 4 &&
+    lat != null && lng != null &&
+    lat >= 6.0 && lat <= 38.0 &&
+    lng >= 65.0 && lng <= 100.0
+  ) {
+    finalGpsValid = 'A';
+  }
 
   // BSTPL Protocol support for Analog Fuel:
   // If digital serial fuel (field 20) is 0 and analog input (field 19 AIN) has a positive sensor voltage,
@@ -68,13 +82,13 @@ function parseNormalPacket(raw) {
   return {
     packetType: '$10',
     imei,
-    gpsValid,
+    gpsValid: finalGpsValid,
     lat,
     lng,
     speed: parseInt(speed) || 0,
     odometer: parseInt(odometer) || 0,
     direction: parseInt(direction) || 0,
-    satellites: parseInt(satellites) || 0,
+    satellites: parsedSats,
     gsmSignal: parseInt(gsmSignal) || 0,
     battery: parsedBattery,
     ignition: ignition === '1',

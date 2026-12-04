@@ -633,8 +633,15 @@ async function start(io) {
       }
 
       // 2c. Compute Fuel in Liters (Auto, Manual, or Direct Calibration)
-      let finalFuelLiters = fuel; // Default to raw if no calibration exists
-      if (vehicle.metadata) {
+      // IMPORTANT: Heartbeat packets never carry fresh fuel sensor telemetry — preserve
+      // prevState's already-calibrated fuel without re-running calibration (prevents litres
+      // from being fed back into ADC/voltage calibration tables and clamping to 100% tankSize).
+      let finalFuelLiters = data.isHeartbeat
+        ? (prevState?.raw_fuel ?? prevState?.fuel ?? null)
+        : fuel; // Default to raw if no calibration exists
+      if (data.isHeartbeat) {
+        data.tanksTelemetry = prevState?.tanks ?? prevState?.tanksTelemetry ?? null;
+      } else if (vehicle.metadata) {
         const fuelCal = vehicle.metadata.fuelCalibration || vehicle.metadata.fuel || {};
         const tanksMap = (fuelCal.tanks && typeof fuelCal.tanks === 'object' && Object.keys(fuelCal.tanks).length > 0)
           ? fuelCal.tanks
@@ -892,8 +899,10 @@ async function start(io) {
        }
 
        // 2e. Speed-Adaptive Anti-Slosh Filter for Live Tracking & Mobile App
-       let liveFilteredFuel = finalFuelLiters;
-       if (finalFuelLiters != null && !isNaN(finalFuelLiters)) {
+       let liveFilteredFuel = data.isHeartbeat
+         ? (prevState?.filteredFuel ?? prevState?.fuel ?? finalFuelLiters)
+         : finalFuelLiters;
+       if (!data.isHeartbeat && finalFuelLiters != null && !isNaN(finalFuelLiters)) {
          const prevFilt = (prevState && prevState.filteredFuel != null && !isNaN(prevState.filteredFuel))
            ? parseFloat(prevState.filteredFuel)
            : (prevState && prevState.fuel != null && !isNaN(prevState.fuel) ? parseFloat(prevState.fuel) : finalFuelLiters);
@@ -939,13 +948,13 @@ async function start(io) {
          if (vehicleTankCapacity > 0) {
            liveFilteredFuel = Math.max(0, Math.min(vehicleTankCapacity, liveFilteredFuel));
          }
-       } else if (prevState && prevState.filteredFuel != null && !isNaN(parseFloat(prevState.filteredFuel))) {
+       } else if (!data.isHeartbeat && prevState && prevState.filteredFuel != null && !isNaN(parseFloat(prevState.filteredFuel))) {
          // Sensor disconnected or offline: hold previous valid filtered fuel so live tracking doesn't plummet to 0!
          liveFilteredFuel = parseFloat(prevState.filteredFuel);
        }
 
        // 2d. Fuel Alerts (Theft & Refill)
-       if (isLive && prevState && prevState.fuel != null && finalFuelLiters != null && !isNaN(parseFloat(prevState.fuel)) && !isNaN(parseFloat(finalFuelLiters))) {
+       if (!data.isHeartbeat && isLive && prevState && prevState.fuel != null && finalFuelLiters != null && !isNaN(parseFloat(prevState.fuel)) && !isNaN(parseFloat(finalFuelLiters))) {
          const prevFuel = parseFloat(prevState.fuel);
          const currFuel = parseFloat(finalFuelLiters);
          const capacity = vehicleTankCapacity || parseFloat(vehicle.metadata?.tankSize) || 100;

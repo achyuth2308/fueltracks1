@@ -164,9 +164,15 @@ async function publishHeartbeat(imei, battery, gsmSignal, ignition, deviceTime, 
   try {
     const prevStateRaw = await publisher.get(`vehicle:state:${imei}`);
     const prevState = prevStateRaw ? JSON.parse(prevStateRaw) : {};
-    
+    // Strip converted fuel fields so subscriber never double-calibrates litres as raw ADC/voltage
+    const {
+      fuel: _f, raw_fuel: _rf, filteredFuel: _ff, tanks: _t, tanksTelemetry: _tt,
+      ain: _ain, fuel2: _f2, fuel_2: _f2u, ble_fuel_2: _bf2, lls2: _l2, totalFuelLitres: _tfl,
+      ...prevNonFuelState
+    } = prevState;
+
     const payload = JSON.stringify({
-      ...prevState,
+      ...prevNonFuelState,
       imei: imei,
       battery: battery !== undefined ? battery : prevState.battery,
       gsmSignal: gsmSignal !== undefined ? gsmSignal : prevState.gsmSignal,
