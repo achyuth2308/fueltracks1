@@ -561,9 +561,13 @@ class ReportService {
       const liveConsumed = (effectiveStartFuel != null && effectiveEndFuel != null && !v.is_dispenser)
         ? Math.max(0, Math.round((effectiveStartFuel + liveRefill - effectiveEndFuel - liveTheft) * 100) / 100)
         : (filteredFuel ? filteredFuel.consumption : finalConsumed);
-      const liveDist = filteredFuel && filteredFuel.distance_travelled > 0 ? filteredFuel.distance_travelled : roundedDist;
+      const liveDist = skipLiveScan
+        ? 0
+        : (filteredFuel && filteredFuel.distance_travelled > 0 ? filteredFuel.distance_travelled : roundedDist);
 
       // Merge pre-aggregated past days (vehicle_daily_summary) with today's live metrics
+      // When skipLiveScan is true and fuel points were fetched for fuel metrics only, do NOT
+      // add liveRefill/liveTheft/liveConsumed on top of past summary fuel columns (avoids 2x double count!).
       const mergedRunningSec = runningSec + (past ? past.moving_time_sec : 0);
       const mergedIdleSec = idleSec + (past ? past.idle_time_sec : 0);
       const mergedStoppedSec = stoppedSec + (past ? past.parked_time_sec : 0);
@@ -574,9 +578,16 @@ class ReportService {
         ? (liveAvg > 0 ? Math.round((past.avg_speed + liveAvg) / 2) : Math.round(past.avg_speed))
         : Math.round(liveAvg);
 
-      const mergedRefill = Math.round((liveRefill + (past ? past.fuel_refill_litres : 0)) * 10) / 10;
-      const mergedTheft = Math.round((liveTheft + (past ? past.fuel_drain_litres : 0)) * 10) / 10;
-      const mergedConsumed = Math.round((liveConsumed + (past ? past.fuel_consumed_litres : 0)) * 100) / 100;
+      const useFuelPointsOnly = skipLiveScan && filteredFuel != null;
+      const mergedRefill = useFuelPointsOnly
+        ? Math.round(liveRefill * 10) / 10
+        : Math.round((liveRefill + (past ? past.fuel_refill_litres : 0)) * 10) / 10;
+      const mergedTheft = useFuelPointsOnly
+        ? Math.round(liveTheft * 10) / 10
+        : Math.round((liveTheft + (past ? past.fuel_drain_litres : 0)) * 10) / 10;
+      const mergedConsumed = useFuelPointsOnly
+        ? Math.round(liveConsumed * 100) / 100
+        : Math.round((liveConsumed + (past ? past.fuel_consumed_litres : 0)) * 100) / 100;
       const effectiveEngineSec = mergedRunningSec + mergedIdleSec;
       const mergedEngineHours = effectiveEngineSec / 3600;
 
