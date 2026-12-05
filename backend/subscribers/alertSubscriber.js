@@ -244,14 +244,15 @@ async function start(io) {
 
       // 3b. Alert Deduplication / Rate Limiting (Prevents multi-packet storms & duplicate spam)
       const isFuelEvent = finalAlertType === 'fuel_theft' || finalAlertType === 'fuel_refill' || finalAlertType === 'fuel_refill_final';
-      const cooldownSec = (isFuelEvent || isIgnitionEvent) ? 300 : 60;
+      const isSosEvent = finalAlertType === 'sos' || finalAlertType === 'panic';
+      const cooldownSec = (isFuelEvent || isIgnitionEvent || isSosEvent) ? 300 : 60;
       const alertDedupKey = `alert_cooldown:${vehicleId}:${finalAlertType}`;
       try {
-        const isDuplicate = await redis.get(alertDedupKey);
-        if (isDuplicate) {
+        // 2026-12-04: atomic SET NX — only the first packet acquires the cooldown; concurrent duplicates are dropped
+        const acquired = await redis.set(alertDedupKey, '1', 'EX', cooldownSec, 'NX');
+        if (acquired !== 'OK') {
           return; // Drop duplicate alert within cooldown period
         }
-        await redis.set(alertDedupKey, '1', 'EX', cooldownSec);
       } catch (rErr) {
         console.warn('[SUBSCRIBER] Alert dedup warning:', rErr.message);
       }

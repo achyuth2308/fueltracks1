@@ -12,6 +12,7 @@ const { redis } = require('../config/redis');
 
 const SESSION_TTL_SEC = 1800; // 30 minutes
 const THEFT_COOLDOWN_SEC = 600; // 10 minutes
+const REFILL_COOLDOWN_SEC = 600; // 10 minutes between refill sessions per vehicle
 
 // Hot-path in-memory set to eliminate 99.9% of redundant Redis GETs
 const activeSessionVehicles = new Set();
@@ -41,6 +42,16 @@ const FuelEventAggregator = {
     }
 
     const vehicleId = vehicle.id;
+
+    // 2026-12-04: previous reading ~0 = sensor dropout recovery, NOT a refill (caused fake "0L to 360L" alerts).
+    // Also discard any open session that started from ~0.
+    if (prevFuel <= 1.0) {
+      if (activeSessionVehicles.has(vehicleId)) {
+        activeSessionVehicles.delete(vehicleId);
+        try { await redis.del(`refill:session:${vehicleId}`); } catch (_) {}
+      }
+      return null;
+    }
     const capacity = parseFloat(vehicle.metadata?.tankSize) || 100;
     const fuelCfg = vehicle.metadata?.fuelConfig || {};
 
@@ -74,6 +85,9 @@ const FuelEventAggregator = {
       if (!session) {
         const rise = currFuel - prevFuel;
         if (isStationary && rise >= startDelta) {
+          // 2026-12-04: quiet period after a session ends/aborts (noisy sensors re-open sessions every ~5 min)
+          const cdOk = await redis.set(`refill:cooldown:${vehicleId}`, '1', 'EX', REFILL_COOLDOWN_SEC, 'NX');
+          if (cdOk !== 'OK') return null;
           session = {
             vehicleId,
             imei: vehicle.imei,
@@ -86,15 +100,15 @@ const FuelEventAggregator = {
             lng
           };
           await redis.set(sessionKey, JSON.stringify(session), 'EX', SESSION_TTL_SEC); activeSessionVehicles.add(vehicleId);
-          await redis.publish('alerts', JSON.stringify({
-            imei: vehicle.imei,
-            alertType: 'fuel_refill',
-            alertText: `Fuel refilling detected (unconfirmed): +${(Math.round(rise * 10) / 10).toFixed(1)}L.`,
-            lat,
-            lng,
-            deviceTime
-          }));
+          // 2026-12-04: unconfirmed "refilling detected" alert removed (was noise for aborted sessions).
+          // Only the confirmed fuel_refill_final alert is published (below).
         }
+        return null;
+      }
+
+      // Guard (2026-12-04): sessions that began from ~0L are sensor-dropout artifacts — discard
+      if (session.startLevel <= 1.0) {
+        await redis.del(sessionKey); activeSessionVehicles.delete(vehicleId);
         return null;
       }
 

@@ -13,7 +13,7 @@ import { formatVoltage } from '../../utils/formatUtils';
 import { formatLocalDate } from '../../utils/dateUtils';
 import AddressText from '../../components/ui/AddressText';
 import { exportToExcel, exportToPDF } from '../../utils/exportUtils';
-import { hasAnyFuelVehicle } from '../../utils/licenseUtils';
+import { hasAnyFuelVehicle, hasVehicleFuelCapability } from '../../utils/licenseUtils';
 
 const formatDateTimeLines = (isoString) => {
   if (!isoString) return { time: '-', date: '-' };
@@ -279,7 +279,7 @@ const ReportsAdminPage = () => {
         'A/C': ignition ? 'ON' : 'OFF',
       };
       if (hasFuelFeature) {
-        row['Fuel (Ltrs)'] = v.current_fuel !== undefined ? Number(v.current_fuel).toFixed(1) : (v.fuel_level !== undefined ? Number(v.fuel_level).toFixed(1) : '0');
+        row['Fuel (Ltrs)'] = !hasVehicleFuelCapability(v) ? '-' : (v.current_fuel !== undefined ? Number(v.current_fuel).toFixed(1) : (v.fuel_level !== undefined ? Number(v.fuel_level).toFixed(1) : '0'));
       }
       row['Celsius'] = v.temperature !== undefined ? `${v.temperature}` : '0';
       row['Nearest Location'] = v.address || '-';
@@ -700,7 +700,7 @@ const ReportsAdminPage = () => {
                           </td>
                           {hasFuelFeature && (
                             <td style={{ padding: '6px 8px', borderBottom: '1px solid #E2E8F0', borderRight: '1px solid #F1F5F9', color: '#0F172A', fontSize: '11px', textAlign: 'right', whiteSpace: 'nowrap', fontWeight: 600 }}>
-                              {v.current_fuel !== undefined ? Number(v.current_fuel).toFixed(1) : (v.fuel_level !== undefined ? Number(v.fuel_level).toFixed(1) : '0')}
+                              {!hasVehicleFuelCapability(v) ? '-' : (v.current_fuel !== undefined ? Number(v.current_fuel).toFixed(1) : (v.fuel_level !== undefined ? Number(v.fuel_level).toFixed(1) : '0'))}
                             </td>
                           )}
                           <td style={{ padding: '6px 8px', borderBottom: '1px solid #E2E8F0', borderRight: '1px solid #F1F5F9', color: '#334155', fontSize: '11px', textAlign: 'center', whiteSpace: 'nowrap' }}>

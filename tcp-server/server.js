@@ -1665,7 +1665,7 @@ function startFmb920Server(port) {
               rawFuel1 = null; // Do not log 0 ADC as valid fuel when BLE sensor is offline
             }
             const fuel1 = rawFuel1;
-            const fuel2 = record.ioMap[85] ?? record.ioMap[271] ?? (record.ioMap[10] !== undefined ? (record.ioMap[10] / 1000) : null);
+            const fuel2 = record.ioMap[85] ?? record.ioMap[273] ?? record.ioMap[271] ?? (record.ioMap[10] !== undefined ? (record.ioMap[10] / 1000) : null);
 
             const payload = {
               imei: sessionImei,

@@ -350,8 +350,8 @@ export default function FuelAnalyticsPage() {
           setVehicles(list);
           if (list.length > 0 && !selectedVehicle) {
             const fuelOnly = list.filter(v => hasVehicleFuelCapability(v));
-            const initialV = fuelOnly.length > 0 ? fuelOnly[0] : list[0];
-            setSelectedVehicle(initialV);
+            // Only sensor vehicles are valid here; never fall back to non-fuel vehicles.
+            if (fuelOnly.length > 0) setSelectedVehicle(fuelOnly[0]);
           }
         }
 
@@ -525,8 +525,7 @@ export default function FuelAnalyticsPage() {
 
   // Only fuel-capable vehicles are relevant for Fuel Analytics
   const fuelCapableVehicles = useMemo(() => {
-    const list = vehicles.filter(v => hasVehicleFuelCapability(v));
-    return list.length > 0 ? list : vehicles;
+    return vehicles.filter(v => hasVehicleFuelCapability(v));
   }, [vehicles]);
 
   // Vehicles belonging to the selected group

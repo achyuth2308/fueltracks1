@@ -1534,8 +1534,31 @@ const GpsModel = {
       }
     }
 
+    // --- Push preference resolution (2026-12-04) ---
+    // App stores engine_on/engine_off/excessive_idle/main_battery_*; legacy keys also honoured.
+    // Explicit false on ANY mapped key = opt-out. Routine events push only if explicitly enabled.
+    const typeLc = (alertType || '').toLowerCase();
+    const KEY_MAP = {
+      ignition_on: ['engine_on', 'ignition'],
+      ignition_off: ['engine_off', 'ignition'],
+      excessive_idle: ['excessive_idle', 'idle'],
+      idle: ['excessive_idle', 'idle'],
+      stopped: ['excessive_idle', 'idle'],
+      parking: ['parking'],
+      moving: ['moving'],
+      start_moving: ['moving'],
+      trip_started: ['trip_started'],
+      trip_ended: ['trip_ended', 'trip_started'],
+      main_battery_disconnected: ['main_battery_disconnected', 'power_cut'],
+      main_battery_connected: ['main_battery_connected', 'power_cut']
+    };
+    const prefKeys = KEY_MAP[typeLc] || [prefKey];
+    const ROUTINE = new Set(['ignition_on', 'ignition_off', 'moving', 'start_moving', 'parking',
+      'excessive_idle', 'idle', 'stopped', 'trip_started', 'trip_ended']);
+    const isRoutine = ROUTINE.has(typeLc);
+
     const result = await db.query(
-      `SELECT t.fcm_token, p.preferences
+      `SELECT t.fcm_token, p.preferences, u.role
        FROM user_fcm_tokens t
        JOIN users u ON t.user_id = u.id
        LEFT JOIN user_alert_preferences p ON p.user_id = u.id
@@ -1578,8 +1601,13 @@ const GpsModel = {
     }).format(new Date());
 
     for (const row of result.rows) {
+      if (isRoutine) {
+        if (row.role === 'superadmin') continue; // no operational push spam to superadmins
+        const rp = row.preferences;
+        if (!rp || !prefKeys.some(k => rp[k] === true)) continue; // routine events default OFF
+      }
       if (row.preferences) {
-        if (row.preferences[prefKey] === false) continue;
+        if (prefKeys.some(k => row.preferences[k] === false)) continue;
 
         // Timing window check (e.g. customer set alert should only come between 09:00 and 18:00)
         const timing = row.preferences?.timings?.[prefKey] || row.preferences?.timings?.[alertType.toLowerCase()];

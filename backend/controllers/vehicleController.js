@@ -1318,7 +1318,12 @@ const VehicleController = {
         directUnit: directUnit !== undefined ? directUnit : (fuelCal.directUnit || 'Litres'),
         directMultiplier: directMultiplier !== undefined ? directMultiplier : (fuelCal.directMultiplier ?? 1.0),
         directOffset: directOffset !== undefined ? directOffset : (fuelCal.directOffset ?? 0.0),
-        noOfSensor: noOfSensor !== undefined ? Number(noOfSensor) : (fuelCal.noOfSensor ?? 1),
+        // 2026-12-04: use THIS tank's own sensor count when the page sends it (tanks[n].noOfSensor).
+        // The top-level noOfSensor is the vehicle TOTAL across tanks and must not overwrite a single tank's count.
+        // Falls back to previous behaviour when the per-tank value is absent (single-tank / older clients).
+        noOfSensor: (tanks && typeof tanks === 'object' && tanks[thisTankNo] && tanks[thisTankNo].noOfSensor !== undefined && tanks[thisTankNo].noOfSensor !== null && tanks[thisTankNo].noOfSensor !== '')
+          ? Number(tanks[thisTankNo].noOfSensor)
+          : (noOfSensor !== undefined ? Number(noOfSensor) : (fuelCal.noOfSensor ?? 1)),
         sensorFormula: sensorFormula !== undefined ? sensorFormula : (fuelCal.sensorFormula || 'Average'),
         sensors: sensors !== undefined ? sensors : (fuelCal.tanks?.[thisTankNo]?.sensors || fuelCal.sensors || {}),
         updatedAt: new Date().toISOString()
