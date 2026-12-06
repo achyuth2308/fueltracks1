@@ -148,19 +148,21 @@ const BillingAdminPage = () => {
       if (!l.licenceExpiryDate) return false;
       if (l.status === 'Expiring') return true;
       if (l.diffDays !== null && l.diffDays !== undefined) {
-        return l.diffDays >= 0 && l.diffDays <= 30;
+        const threshold = l.thresholdDays || (l.durationMonths <= 1 ? 7 : 30);
+        return l.diffDays >= 0 && l.diffDays <= threshold;
       }
       return false;
     });
   }, [licenses]);
 
-  // 3. Pre-Renewed (Active licenses with valid expiry date and >30 days remaining)
+  // 3. Pre-Renewed (Active licenses with valid expiry date and beyond alert threshold)
   const preRenewedLicensesList = useMemo(() => {
     return licenses.filter(l => {
       if (!l.licenceExpiryDate) return false;
       if (l.status === 'Active') {
         if (l.diffDays !== null && l.diffDays !== undefined) {
-          return l.diffDays > 30;
+          const threshold = l.thresholdDays || (l.durationMonths <= 1 ? 7 : 30);
+          return l.diffDays > threshold;
         }
         return true;
       }
@@ -263,7 +265,7 @@ const BillingAdminPage = () => {
   };
 
   const activeCount = licenses.filter(l => l.status === 'Active').length;
-  const expiringCount = licenses.filter(l => l.status === 'Expiring' || (l.licenceExpiryDate && l.diffDays !== null && l.diffDays >= 0 && l.diffDays <= 30)).length;
+  const expiringCount = licenses.filter(l => l.status === 'Expiring' || (l.licenceExpiryDate && l.diffDays !== null && l.diffDays >= 0 && l.diffDays <= (l.thresholdDays || (l.durationMonths <= 1 ? 7 : 30)))).length;
   const expiredCount = licenses.filter(l => l.status === 'Expired' || (l.licenceExpiryDate && l.diffDays !== null && l.diffDays < 0)).length;
 
   const handleExportExcel = (filterType = 'all') => {
@@ -274,7 +276,7 @@ const BillingAdminPage = () => {
       exportList = licenses.filter(l => l.status === 'Active');
       typeName = 'Active';
     } else if (filterType === 'Expiring') {
-      exportList = licenses.filter(l => l.status === 'Expiring' || (l.licenceExpiryDate && l.diffDays !== null && l.diffDays >= 0 && l.diffDays <= 30));
+      exportList = licenses.filter(l => l.status === 'Expiring' || (l.licenceExpiryDate && l.diffDays !== null && l.diffDays >= 0 && l.diffDays <= (l.thresholdDays || (l.durationMonths <= 1 ? 7 : 30))));
       typeName = 'Expiring';
     } else if (filterType === 'Expired') {
       exportList = licenses.filter(l => l.status === 'Expired' || (l.licenceExpiryDate && l.diffDays !== null && l.diffDays < 0));
@@ -317,7 +319,7 @@ const BillingAdminPage = () => {
         'Status': item.status || '-',
         'Days Status': daysStatus,
         'Plan Duration': item.durationMonths ? `${item.durationMonths} Month(s)` : '-',
-        'Alert Threshold (Days)': item.thresholdDays || 7,
+        'Alert Threshold (Days)': item.thresholdDays || 30,
         'Renewal Price (₹)': item.renewalPrice !== null && item.renewalPrice !== undefined ? item.renewalPrice : '-',
         'Discount Price (₹)': item.discountPrice !== null && item.discountPrice !== undefined ? item.discountPrice : '-'
       };
@@ -847,12 +849,13 @@ const BillingAdminPage = () => {
                 ) : paginatedLicenses.map((l, index) => {
                   const hasExpiry = Boolean(l.licenceExpiryDate);
                   const isExp = hasExpiry && (l.status === 'Expired' || (l.diffDays !== null && l.diffDays < 0));
-                  const isExpiring = hasExpiry && (l.status === 'Expiring' || (l.diffDays !== null && l.diffDays >= 0 && l.diffDays <= 30));
-                  const planLabel = l.durationMonths === 12
-                    ? `1 Year Plan (${l.thresholdDays || 7}d alert)`
+                  const threshold = l.thresholdDays || (l.durationMonths <= 1 ? 7 : 30);
+                  const isExpiring = hasExpiry && (l.status === 'Expiring' || (l.diffDays !== null && l.diffDays >= 0 && l.diffDays <= threshold));
+                  const planLabel = l.durationMonths >= 11
+                    ? `1 Year Plan (${threshold}d alert)`
                     : (l.durationMonths === 1
-                      ? `1 Month Plan (${l.thresholdDays || 7}d alert)`
-                      : `${l.durationMonths || 1} Mo Plan (${l.thresholdDays || 7}d alert)`);
+                      ? `1 Month Plan (${threshold}d alert)`
+                      : `${l.durationMonths || 1} Mo Plan (${threshold}d alert)`);
 
                   return (
                     <tr

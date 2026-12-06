@@ -65,7 +65,7 @@ const SetRenewalAmountModal = ({ isOpen, onClose, vehicle, onSuccess }) => {
       return { isValid: false, message: 'Expiry date must be after Start date' };
     }
     const approxMonths = Math.max(1, Math.round(diffDays / 30.4));
-    const alertDays = diffDays >= 180 ? 30 : (diffDays >= 45 ? 15 : 7);
+    const alertDays = approxMonths > 1 ? 30 : 7;
     return {
       isValid: true,
       diffDays,

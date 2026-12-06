@@ -86,7 +86,7 @@ export const getNoDataDuration = (isoString) => {
 
 export const getVehicleExpiryStatus = (expireDateStr, issuedDateStr = null, metadata = null) => {
   if (!expireDateStr) {
-    return { type: 'unknown', text: 'Unknown', isExpiring: false, isExpired: false, diffDays: null, durationMonths: 12, thresholdDays: 7 };
+    return { type: 'unknown', text: 'Unknown', isExpiring: false, isExpired: false, diffDays: null, durationMonths: 12, thresholdDays: 30 };
   }
 
   try {
@@ -101,12 +101,15 @@ export const getVehicleExpiryStatus = (expireDateStr, issuedDateStr = null, meta
       durationMonths = parseInt(metadata.plan_duration_months, 10) || 12;
     } else if (issuedDateStr && expireDateStr) {
       const iss = new Date(issuedDateStr);
+      iss.setHours(0, 0, 0, 0);
       const totalDays = Math.round((exp - iss) / (1000 * 60 * 60 * 24));
-      durationMonths = totalDays >= 180 ? 12 : 1;
+      durationMonths = totalDays <= 45
+        ? 1
+        : (totalDays >= 330 ? 12 : Math.max(2, Math.round(totalDays / 30.4)));
     }
 
-    // Alerts go from 1 week (7 days) only
-    const thresholdDays = 7;
+    // 1-month plan -> 7-day alert; more than 1 month -> 1-month (30-day) alert
+    const thresholdDays = durationMonths <= 1 ? 7 : 30;
 
     if (diffDays < 0) {
       return {
@@ -121,7 +124,7 @@ export const getVehicleExpiryStatus = (expireDateStr, issuedDateStr = null, meta
     } else if (diffDays <= thresholdDays) {
       return {
         type: 'expiring',
-        text: `Expiring in ${diffDays} day${diffDays === 1 ? '' : 's'}`,
+        text: diffDays === 0 ? 'Expires today' : `Expires within ${diffDays} day${diffDays === 1 ? '' : 's'}`,
         isExpired: false,
         isExpiring: true,
         diffDays,
@@ -140,8 +143,23 @@ export const getVehicleExpiryStatus = (expireDateStr, issuedDateStr = null, meta
       };
     }
   } catch (err) {
-    return { type: 'unknown', text: 'Unknown', isExpiring: false, isExpired: false, diffDays: null, durationMonths: 12, thresholdDays: 7 };
+    return { type: 'unknown', text: 'Unknown', isExpiring: false, isExpired: false, diffDays: null, durationMonths: 12, thresholdDays: 30 };
   }
+};
+
+export const formatVehicleExpiryAlertMessage = (vehicleName, status) => {
+  if (!status) return '';
+  const nameLabel = vehicleName ? `"${vehicleName}"` : 'this vehicle';
+  if (status.isExpired) {
+    return `Your licence for ${nameLabel} has expired`;
+  }
+  if (status.isExpiring) {
+    if (status.diffDays === 0) {
+      return `Your licence for ${nameLabel} expires today`;
+    }
+    return `Your licence for ${nameLabel} is expiring within ${status.diffDays} day${status.diffDays === 1 ? '' : 's'}`;
+  }
+  return '';
 };
 
 // Converts Date to local YYYY-MM-DD

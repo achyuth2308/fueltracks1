@@ -6,7 +6,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { useVehicles } from '../../hooks/useVehicles';
 import FleetMap from '../../components/map/FleetMap';
 import { formatSpeed, formatFuel, formatVoltage, formatOdometer, formatDirection } from '../../utils/formatUtils';
-import { getRelativeTime, getVehicleExpiryStatus, formatLocalDate } from '../../utils/dateUtils';
+import { getRelativeTime, getVehicleExpiryStatus, formatLocalDate, formatVehicleExpiryAlertMessage } from '../../utils/dateUtils';
 import { getAddressFromCoordinates } from '../../utils/geocodeUtils';
 import { getDistance } from '../../utils/mapUtils';
 import { getVehicleStatus, getNoDataThresholdHours } from '../../utils/markerUtils';
@@ -28,9 +28,9 @@ const getExpiryWarning = (vehicle) => {
   );
 
   if (status.isExpired) {
-    return { type: 'expired', text: `License Expired` };
+    return { type: 'expired', text: formatVehicleExpiryAlertMessage(vehicle?.name, status) };
   } else if (status.isExpiring) {
-    return { type: 'expiring', text: `Your license is going to expire in ${status.diffDays} day${status.diffDays === 1 ? '' : 's'}` };
+    return { type: 'expiring', text: formatVehicleExpiryAlertMessage(vehicle?.name, status) };
   }
   return null;
 };

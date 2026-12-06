@@ -1353,12 +1353,16 @@ const AdminController = {
         } else if (row.licence_issued_date && row.licence_expire_date) {
           const exp = new Date(row.licence_expire_date);
           const iss = new Date(row.licence_issued_date);
+          exp.setHours(0, 0, 0, 0);
+          iss.setHours(0, 0, 0, 0);
           const totalDays = Math.round((exp - iss) / (1000 * 60 * 60 * 24));
-          durationMonths = totalDays >= 180 ? 12 : 1;
+          durationMonths = totalDays <= 45
+            ? 1
+            : (totalDays >= 330 ? 12 : Math.max(2, Math.round(totalDays / 30.4)));
         }
 
-        // User requirement: "alerts should go from one week only"
-        const thresholdDays = 7;
+        // 1-month plan -> 7-day alert; more than 1 month -> 1-month (30-day) alert
+        const thresholdDays = durationMonths <= 1 ? 7 : 30;
         let status = 'Active';
         let diffDays = null;
 

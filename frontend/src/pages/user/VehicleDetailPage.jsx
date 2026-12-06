@@ -596,8 +596,10 @@ const VehicleDetailPage = () => {
                 </div>
                 <div style={{ fontSize: '12px', color: isExpired ? '#B91C1C' : '#D97706', marginTop: '2px' }}>
                   {status.type === 'expired' 
-                    ? `Your license has expired on ${formatLocalDate(vehicle.licence_expire_date)}.` 
-                    : `Your license is going to expire in ${status.diffDays} day${status.diffDays === 1 ? '' : 's'} on ${formatLocalDate(vehicle.licence_expire_date)}.`}
+                    ? `Your licence for "${vehicle.name}" expired on ${formatLocalDate(vehicle.licence_expire_date)}.` 
+                    : status.diffDays === 0
+                      ? `Your licence for "${vehicle.name}" expires today (${formatLocalDate(vehicle.licence_expire_date)}).`
+                      : `Your licence for "${vehicle.name}" is expiring within ${status.diffDays} day${status.diffDays === 1 ? '' : 's'} (${formatLocalDate(vehicle.licence_expire_date)}).`}
                   {(() => {
                     const ren = vehicle.metadata?.renewal_price;
                     const disc = vehicle.metadata?.discount_price;

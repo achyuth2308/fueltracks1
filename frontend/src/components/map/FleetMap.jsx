@@ -8,7 +8,7 @@ import 'leaflet.markercluster/dist/MarkerCluster.Default.css';
 import L from 'leaflet';
 import { Truck, User, Compass } from 'lucide-react';
 import { formatSpeed, formatVoltage, formatDirection, formatOdometer, formatFuel, getBatteryStatus } from '../../utils/formatUtils';
-import { formatLocalTime, getNoDataDuration } from '../../utils/dateUtils';
+import { formatLocalTime, getNoDataDuration, getVehicleExpiryStatus, formatVehicleExpiryAlertMessage } from '../../utils/dateUtils';
 import LocationDisplay from '../ui/LocationDisplay';
 import VehicleLiveGaugesOverlay from '../ui/VehicleLiveGaugesOverlay';
 import { useProfile } from '../../modules/profile/hooks/useProfile';
@@ -19,17 +19,21 @@ import { getVehicleTanksInfo } from '../../utils/tankUtils';
 
 import { getVehicleRoute } from '../../api/vehicleApi';
 
-const getExpiryWarning = (expireDateStr) => {
+const getExpiryWarning = (vehicle) => {
+  if (!vehicle) return null;
+  const expireDateStr = typeof vehicle === 'string' ? vehicle : vehicle.licence_expire_date;
   if (!expireDateStr) return null;
-  const exp = new Date(expireDateStr);
-  const now = new Date();
-  const diffTime = exp.getTime() - now.getTime();
-  const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
 
-  if (diffDays < 0) {
-    return { type: 'expired', text: `Licence Expired` };
-  } else if (diffDays <= 4) {
-    return { type: 'expiring', text: `Licence Expiring in ${diffDays}d` };
+  const status = getVehicleExpiryStatus(
+    expireDateStr,
+    typeof vehicle === 'object' ? vehicle.licence_issued_date : null,
+    typeof vehicle === 'object' ? vehicle.metadata : null
+  );
+
+  if (status.isExpired) {
+    return { type: 'expired', text: formatVehicleExpiryAlertMessage(vehicle?.name, status) };
+  } else if (status.isExpiring) {
+    return { type: 'expiring', text: formatVehicleExpiryAlertMessage(vehicle?.name, status) };
   }
   return null;
 };
@@ -349,7 +353,7 @@ const VehicleMarker = ({ vehicle, isSelected, onMarkerClick, zIndexOffset = 0, l
   const noGps = !!vehicle._noGps;
   const newLat = parseFloat(vehicle.lat);
   const newLng = parseFloat(vehicle.lng);
-  const warning = getExpiryWarning(vehicle.licence_expire_date);
+  const warning = getExpiryWarning(vehicle);
   // Paywall: hide expired vehicle marker completely from live map
   if (warning && warning.type === 'expired') {
     return null;
@@ -706,7 +710,7 @@ const VehicleMarkersLayer = ({ vehicles, allSelected, onMarkerClick, liveRouteMe
 
   // Step 1: resolve / validate every vehicle's coordinates
   const resolved = vehicles.filter(v => {
-    const w = getExpiryWarning(v.licence_expire_date);
+    const w = getExpiryWarning(v);
     return !(w && w.type === 'expired');
   }).map((vehicle, idx) => {
     let finalLat = parseFloat(vehicle.lat);

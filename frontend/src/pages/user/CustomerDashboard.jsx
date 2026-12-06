@@ -11,7 +11,7 @@ import { useAuth } from '../../hooks/useAuth';
 import FleetMap from '../../components/map/FleetMap';
 import DummyRazorpayModal from '../../components/modals/DummyRazorpayModal';
 import { formatSpeed, formatVoltage, formatDirection, formatFuel } from '../../utils/formatUtils';
-import { getRelativeTime, getVehicleExpiryStatus, formatLocalDate } from '../../utils/dateUtils';
+import { getRelativeTime, getVehicleExpiryStatus, formatLocalDate, formatVehicleExpiryAlertMessage } from '../../utils/dateUtils';
 import { getAddressFromCoordinates } from '../../utils/geocodeUtils';
 import { getDistance } from '../../utils/mapUtils';
 import { getVehicleStatus, getVehicleType, getNoDataThresholdHours, setNoDataThresholdHours, NO_DATA_OPTIONS } from '../../utils/markerUtils';
@@ -24,11 +24,11 @@ const getExpiryWarning = (vehicle) => {
   if (!vehicle || !vehicle.licence_expire_date) return null;
   const status = getVehicleExpiryStatus(vehicle.licence_expire_date, vehicle.licence_issued_date, vehicle.metadata);
   if (status.isExpired) {
-    return { type: 'expired', text: 'License Expired', diffDays: status.diffDays };
+    return { type: 'expired', text: formatVehicleExpiryAlertMessage(vehicle.name, status), diffDays: status.diffDays };
   } else if (status.isExpiring) {
     return {
       type: 'expiring',
-      text: `Your license is going to expire in ${status.diffDays} day${status.diffDays === 1 ? '' : 's'}`,
+      text: formatVehicleExpiryAlertMessage(vehicle.name, status),
       diffDays: status.diffDays
     };
   }
@@ -718,7 +718,7 @@ const CustomerDashboard = ({ setAppVehicles }) => {
                 {warning.type === 'expired' ? 'License Expired!' : 'License Expiring Soon!'}
               </div>
               <div style={{ fontWeight: 600, fontSize: '14px', color: warning.type === 'expired' ? '#B91C1C' : '#D97706', marginTop: '2px' }}>
-                {warning.text} for vehicle <span style={{ fontWeight: 800 }}>{currentSelected.name}</span>.
+                {warning.text}.
                 {(() => {
                   const ren = currentSelected.metadata?.renewal_price;
                   const disc = currentSelected.metadata?.discount_price;
@@ -780,8 +780,10 @@ const CustomerDashboard = ({ setAppVehicles }) => {
               <AlertTriangle size={18} color={isExp ? '#DC2626' : '#D97706'} style={{ flexShrink: 0 }} />
               <span style={{ fontSize: '13px', fontWeight: 700, color: isExp ? '#991B1B' : '#B45309' }}>
                 {isExp
-                  ? `Your license has expired for vehicle ${expiringAlertVehicle.name} (${expiringAlertVehicle.plate || expiringAlertVehicle.imei})!`
-                  : `Your license is going to expire in ${w.diffDays} day${w.diffDays === 1 ? '' : 's'} for vehicle ${expiringAlertVehicle.name} (${expiringAlertVehicle.plate || expiringAlertVehicle.imei})!`}
+                  ? `Your licence for "${expiringAlertVehicle.name}" (${expiringAlertVehicle.plate || expiringAlertVehicle.imei}) has expired!`
+                  : w.diffDays === 0
+                    ? `Your licence for "${expiringAlertVehicle.name}" (${expiringAlertVehicle.plate || expiringAlertVehicle.imei}) expires today!`
+                    : `Your licence for "${expiringAlertVehicle.name}" (${expiringAlertVehicle.plate || expiringAlertVehicle.imei}) is expiring within ${w.diffDays} day${w.diffDays === 1 ? '' : 's'}!`}
               </span>
               {hasDiscount && (
                 <span style={{ fontSize: '12px', fontWeight: 800, color: '#047857', background: '#D1FAE5', border: '1px solid #A7F3D0', padding: '2px 8px', borderRadius: '4px' }}>

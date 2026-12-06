@@ -234,128 +234,130 @@ const Sidebar = ({ isOpen, toggleMobileSidebar, vehicles = [] }) => {
     return false;
   }, [vehicles, user]);
 
-  const navGroups = useMemo(() => [
-    {
-      label: '',
-      items: [
-        {
-          name: 'Dashboard',
-          path: '/dashboard',
-          icon: LayoutDashboard,
-          color: '#2563EB',
-          roles: ['superadmin', 'dealer', 'customer'],
-          ...(!isSuperAdminOrDealer ? {
-            subItems: [
-              { name: 'Live Dashboard', path: '/dashboard' },
-              { name: 'Fleet Dashboard', path: '/admin/reports/dashboard' },
-            ]
-          } : {})
-        },
-        { name: 'Device Inventory', path: '/admin/devices', icon: Cpu, color: '#0284C7', roles: ['superadmin', 'dealer'] },
-        { name: 'Billing', path: '/admin/billing', icon: FileText, color: '#059669', roles: ['superadmin', 'dealer'] },
-        { name: 'Vehicles', path: '/admin/vehicles', icon: Truck, color: '#DB2777', roles: ['superadmin', 'dealer'] },
-        { name: 'Users', path: '/admin/users', icon: Users, color: '#7C3AED', roles: ['superadmin', 'dealer'] },
-        { name: 'Groups', path: '/admin/groups', icon: Users, color: '#4F46E5', roles: ['superadmin', 'dealer'] },
-        { name: 'Organization', path: '/admin/organizations', icon: Briefcase, color: '#D97706', roles: ['superadmin', 'dealer'] },
-        { name: 'Dealers', path: '/admin/dealers', icon: Building2, color: '#9333EA', roles: ['superadmin'] },
-        { name: 'Terminal', path: '/admin/terminal', icon: Terminal, color: '#0D9488', roles: ['superadmin', 'dealer'] },
-        { name: 'OBD Terminal', path: '/admin/obd-terminal', icon: Cpu, color: '#2563EB', roles: ['superadmin', 'dealer'] },
-        { name: 'Audit', path: '/admin/audit-logs', icon: ClipboardList, color: '#EA580C', roles: ['superadmin', 'dealer'] },
-        { name: 'Archived Audit', path: '/admin/audit-logs?archived=true', icon: Archive, color: '#475569', roles: ['superadmin', 'dealer'] },
-        {
-          name: 'Non-Sensor Fuel',
-          path: '/fuel-overview',
-          icon: Gauge,
-          color: '#EA580C',
-          roles: ['superadmin', 'dealer', 'customer'],
-          subItems: [
-            { name: 'Fuel Overview', path: '/fuel-overview' },
-            { name: 'Fuel Graph', path: '/fuel-graph' },
-            { name: 'Fuel Entry', path: '/fuel-entry' },
-            { name: 'Fuel Report', path: '/fuel-report' }
-          ]
-        },
-        ...(hasFuelFeature ? [{
-          name: 'Fuel Analytics',
-          path: '/fuel-analytics',
-          icon: Fuel,
-          color: '#F97316',
-          roles: ['superadmin', 'dealer', 'customer'],
-          subItems: [
-            { name: 'Analytics Chart', path: '/fuel-analytics' },
-            { name: 'Fuel Raw Data', path: '/fuel-raw-data' }
-          ]
-        }] : []),
-        { name: 'Fuel Watcher', path: '/admin/fuel-watcher', icon: Droplets, color: '#0284C7', roles: ['superadmin', 'dealer'] },
-        { name: 'Organisation Profile', path: '/admin/profile', icon: Settings, color: '#64748B', roles: ['superadmin', 'dealer'] },
-        { name: 'Dealer White-Label', path: '/admin/dealer-profile', icon: Sparkles, color: '#F59E0B', roles: ['superadmin', 'dealer'] },
-        {
-          name: 'Track',
-          path: '/tracking',
-          icon: Navigation,
-          color: '#10B981',
-          roles: ['customer'],
-          subItems: [
-            { name: 'Live Tracking', path: '/tracking' },
-            { name: 'History Tracking', path: '/history' },
-            { name: 'Multi Tracking', path: '/tracking?mode=multi' },
-          ],
-        },
-        {
-          name: 'Trips',
-          path: '/trips',
-          icon: RouteIcon,
-          color: '#0284C7',
-          roles: ['customer'],
-          subItems: [
-            { name: 'Total Trip', path: '/trips?type=total', type: 'total' },
-            { name: 'Automated Trips', path: '/trips?type=automated', type: 'automated' },
-            { name: 'Manual Trips', path: '/trips?type=manual', type: 'manual' },
-          ],
-        },
-        {
-          name: 'Device Data',
-          path: '/device-data',
-          icon: Cpu,
-          color: '#0EA5E9',
-          roles: ['customer'],
-        },
-        {
-          name: 'Reports',
-          path: '/admin/reports/distance',
-          icon: FileText,
-          color: '#7C3AED',
-          roles: ['customer'],
-          subItems: [
-            { name: 'Daily Distance', path: '/admin/reports/distance' },
-            { name: 'Engine ON', path: '/admin/reports/ignition' },
-            { name: 'Overspeeding', path: '/admin/reports/overspeeding' },
-            { name: 'Stoppage', path: '/admin/reports/stoppage' },
-            { name: 'Individual', path: '/admin/reports/individual' },
-            { name: 'Vehicle Consolidated', path: '/admin/reports/consolidated' },
-            { name: 'Non-Sensor Fuel Report', path: '/fuel-report' }
-          ],
-        },
-        ...(hasFuelFeature ? [{
-          name: 'Fuel Reports',
-          path: '/admin/reports/fuel-consumption',
-          icon: Fuel,
-          color: '#F97316',
-          roles: ['customer'],
-          subItems: [
-            { name: 'Fuel Consolidated', path: '/admin/reports/fuel-consolidated' },
-            { name: 'Fuel Refill Report', path: '/admin/reports/fuel-refill' },
-            { name: 'Fuel Consumption', path: '/admin/reports/fuel-consumption' },
-            { name: 'Fuel Theft Report', path: '/admin/reports/fuel-theft' },
-            { name: 'KMPL Mileage Report', path: '/admin/reports/kmpl-mileage' },
-            { name: 'LPH Engine Burn Rate', path: '/admin/reports/lph-burn-rate' }
-          ]
-        }] : []),
-        { name: 'Renewals', path: '/renewals', icon: RefreshCw, color: '#0D9488', roles: ['customer'] },
-        { name: 'Alerts', path: '/alerts', icon: Bell, color: '#EF4444', roles: ['customer'] },
-      ],
-    },
-  ], [hasFuelFeature, isSuperAdminOrDealer, vehicles]);
+  const navGroups = useMemo(() => {
+    const dashboardItem = {
+      name: 'Dashboard',
+      path: '/dashboard',
+      icon: LayoutDashboard,
+      color: '#2563EB',
+      roles: ['superadmin', 'dealer', 'customer'],
+      ...(!isSuperAdminOrDealer ? {
+        subItems: [
+          { name: 'Live Dashboard', path: '/dashboard' },
+          { name: 'Fleet Dashboard', path: '/admin/reports/dashboard' },
+        ]
+      } : {})
+    };
+
+    const nonSensorFuelItem = {
+      name: 'Non-Sensor Fuel',
+      path: '/fuel-overview',
+      icon: Gauge,
+      color: '#D97706',
+      roles: ['superadmin', 'dealer', 'customer'],
+      subItems: [
+        { name: 'Fuel Overview', path: '/fuel-overview' },
+        { name: 'Fuel Graph', path: '/fuel-graph' },
+        { name: 'Fuel Entry', path: '/fuel-entry' },
+        { name: 'Fuel Report', path: '/fuel-report' }
+      ]
+    };
+
+    const fuelAnalyticsItem = {
+      name: 'Fuel Analytics',
+      path: '/fuel-analytics',
+      icon: Fuel,
+      color: '#DB2777',
+      roles: ['superadmin', 'dealer', 'customer'],
+      subItems: [
+        { name: 'Analytics Chart', path: '/fuel-analytics' },
+        { name: 'Fuel Raw Data', path: '/fuel-raw-data' }
+      ]
+    };
+
+    const items = isSuperAdminOrDealer ? [
+      dashboardItem,
+      { name: 'Device Inventory', path: '/admin/devices', icon: Cpu, color: '#0284C7', roles: ['superadmin', 'dealer'] },
+      { name: 'Billing', path: '/admin/billing', icon: FileText, color: '#059669', roles: ['superadmin', 'dealer'] },
+      { name: 'Vehicles', path: '/admin/vehicles', icon: Truck, color: '#DB2777', roles: ['superadmin', 'dealer'] },
+      { name: 'Users', path: '/admin/users', icon: Users, color: '#7C3AED', roles: ['superadmin', 'dealer'] },
+      { name: 'Groups', path: '/admin/groups', icon: Users, color: '#4F46E5', roles: ['superadmin', 'dealer'] },
+      { name: 'Organization', path: '/admin/organizations', icon: Briefcase, color: '#D97706', roles: ['superadmin', 'dealer'] },
+      { name: 'Dealers', path: '/admin/dealers', icon: Building2, color: '#9333EA', roles: ['superadmin'] },
+      { name: 'Terminal', path: '/admin/terminal', icon: Terminal, color: '#0D9488', roles: ['superadmin', 'dealer'] },
+      { name: 'OBD Terminal', path: '/admin/obd-terminal', icon: Cpu, color: '#2563EB', roles: ['superadmin', 'dealer'] },
+      { name: 'Audit', path: '/admin/audit-logs', icon: ClipboardList, color: '#EA580C', roles: ['superadmin', 'dealer'] },
+      { name: 'Archived Audit', path: '/admin/audit-logs?archived=true', icon: Archive, color: '#475569', roles: ['superadmin', 'dealer'] },
+      nonSensorFuelItem,
+      ...(hasFuelFeature ? [fuelAnalyticsItem] : []),
+      { name: 'Fuel Watcher', path: '/admin/fuel-watcher', icon: Droplets, color: '#0284C7', roles: ['superadmin', 'dealer'] },
+      { name: 'Organisation Profile', path: '/admin/profile', icon: Settings, color: '#64748B', roles: ['superadmin', 'dealer'] },
+      { name: 'Dealer White-Label', path: '/admin/dealer-profile', icon: Sparkles, color: '#F59E0B', roles: ['superadmin', 'dealer'] },
+    ] : [
+      dashboardItem,
+      {
+        name: 'Track',
+        path: '/tracking',
+        icon: Navigation,
+        color: '#10B981',
+        roles: ['customer'],
+        subItems: [
+          { name: 'Live Tracking', path: '/tracking' },
+          { name: 'History Tracking', path: '/history' },
+          { name: 'Multi Tracking', path: '/tracking?mode=multi' },
+        ],
+      },
+      {
+        name: 'Reports',
+        path: '/admin/reports/distance',
+        icon: FileText,
+        color: '#7C3AED',
+        roles: ['customer'],
+        subItems: [
+          { name: 'Daily Distance', path: '/admin/reports/distance' },
+          { name: 'Engine ON', path: '/admin/reports/ignition' },
+          { name: 'Overspeeding', path: '/admin/reports/overspeeding' },
+          { name: 'Stoppage', path: '/admin/reports/stoppage' },
+          { name: 'Individual', path: '/admin/reports/individual' },
+          { name: 'Vehicle Consolidated', path: '/admin/reports/consolidated' },
+          { name: 'Non-Sensor Fuel Report', path: '/fuel-report' }
+        ],
+      },
+      ...(hasFuelFeature ? [{
+        name: 'Fuel Reports',
+        path: '/admin/reports/fuel-consumption',
+        icon: Fuel,
+        color: '#F97316',
+        roles: ['customer'],
+        subItems: [
+          { name: 'Fuel Consolidated', path: '/admin/reports/fuel-consolidated' },
+          { name: 'Fuel Refill Report', path: '/admin/reports/fuel-refill' },
+          { name: 'Fuel Consumption', path: '/admin/reports/fuel-consumption' },
+          { name: 'Fuel Theft Report', path: '/admin/reports/fuel-theft' },
+          { name: 'KMPL Mileage Report', path: '/admin/reports/kmpl-mileage' },
+          { name: 'LPH Engine Burn Rate', path: '/admin/reports/lph-burn-rate' }
+        ]
+      }] : []),
+      ...(hasFuelFeature ? [fuelAnalyticsItem] : []),
+      {
+        name: 'Trips',
+        path: '/trips',
+        icon: RouteIcon,
+        color: '#0284C7',
+        roles: ['customer'],
+        subItems: [
+          { name: 'Total Trip', path: '/trips?type=total', type: 'total' },
+          { name: 'Automated Trips', path: '/trips?type=automated', type: 'automated' },
+          { name: 'Manual Trips', path: '/trips?type=manual', type: 'manual' },
+        ],
+      },
+      nonSensorFuelItem,
+      { name: 'Renewals', path: '/renewals', icon: RefreshCw, color: '#0D9488', roles: ['customer'] },
+      { name: 'Alerts', path: '/alerts', icon: Bell, color: '#EF4444', roles: ['customer'] },
+    ];
+
+    return [{ label: '', items }];
+  }, [hasFuelFeature, isSuperAdminOrDealer]);
 
   const handleRestoreAdmin = async (e) => {
     if (e) e.preventDefault();
@@ -395,6 +397,33 @@ const Sidebar = ({ isOpen, toggleMobileSidebar, vehicles = [] }) => {
   const supportEmail = isDealerCustomer
     ? (brandProfile?.dealer_email || brandProfile?.support_email || 'info@fueltracks.in').toLowerCase()
     : 'info@fueltracks.in';
+
+  const renderNavIconBox = (IconComponent, itemColor, isActive) => {
+    const color = itemColor || currentTheme.primary || '#EA580C';
+    return (
+      <div
+        style={{
+          width: '32px',
+          height: '32px',
+          borderRadius: '8px',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          background: isActive ? color : `${color}1A`,
+          border: isActive ? `1px solid ${color}` : `1px solid ${color}38`,
+          boxShadow: isActive ? `0 3px 8px ${color}40` : 'none',
+          flexShrink: 0,
+          transition: 'all 0.18s ease'
+        }}
+      >
+        <IconComponent
+          size={16}
+          color={isActive ? '#FFFFFF' : color}
+          strokeWidth={2.4}
+        />
+      </div>
+    );
+  };
 
   return (
     <>
@@ -576,32 +605,13 @@ const Sidebar = ({ isOpen, toggleMobileSidebar, vehicles = [] }) => {
                             }
                           }}
                         >
-                          <div
-                            style={{
-                              width: '32px',
-                              height: '32px',
-                              borderRadius: '8px',
-                              display: 'flex',
-                              alignItems: 'center',
-                              justifyContent: 'center',
-                              background: isParentActive ? (currentTheme.primary || '#EA580C') : '#F1F5F9',
-                              border: isParentActive ? 'none' : '1px solid #E2E8F0',
-                              flexShrink: 0,
-                              transition: 'all 0.18s ease'
-                            }}
-                          >
-                            <Icon
-                              size={14}
-                              color={isParentActive ? '#FFFFFF' : '#64748B'}
-                              strokeWidth={2.4}
-                            />
-                          </div>
+                          {renderNavIconBox(Icon, item.color, isParentActive)}
                           {!collapsed && (
                             <>
                               <span style={{ flex: 1, letterSpacing: '0.01em', fontWeight: isParentActive ? 800 : 700 }}>{item.name}</span>
                               <ChevronDown
                                 size={14}
-                                color={isParentActive ? '#FFFFFF' : '#94A3B8'}
+                                color={isParentActive ? (currentTheme.primary || '#EA580C') : '#64748B'}
                                 style={{
                                   transform: tripsExpanded ? 'rotate(180deg)' : 'rotate(0deg)',
                                   transition: 'transform 0.2s ease',
@@ -904,33 +914,14 @@ const Sidebar = ({ isOpen, toggleMobileSidebar, vehicles = [] }) => {
                           }
                         }}
                       >
-                        <div
-                          style={{
-                            width: '32px',
-                            height: '32px',
-                            borderRadius: '8px',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            background: customIsActive ? (currentTheme.primary || '#EA580C') : '#F1F5F9',
-                            border: customIsActive ? 'none' : '1px solid #E2E8F0',
-                            flexShrink: 0,
-                            transition: 'all 0.18s ease'
-                          }}
-                        >
-                          <Icon
-                            size={16}
-                            color={customIsActive ? '#FFFFFF' : '#64748B'}
-                            strokeWidth={2.3}
-                          />
-                        </div>
+                        {renderNavIconBox(Icon, item.color, customIsActive)}
                         {!collapsed && (
                           <>
                             <span style={{ flex: 1, letterSpacing: '0.01em', fontWeight: customIsActive ? 800 : 700 }}>{item.name}</span>
                             {hasSubItems && (
                               <ChevronDown
                                 size={14}
-                                color={customIsActive ? '#FFFFFF' : '#64748B'}
+                                color={customIsActive ? (currentTheme.primary || '#EA580C') : '#64748B'}
                                 style={{
                                   transform: isSubMenuOpen ? 'rotate(180deg)' : 'rotate(0deg)',
                                   transition: 'transform 0.2s ease',
@@ -1351,8 +1342,9 @@ const Sidebar = ({ isOpen, toggleMobileSidebar, vehicles = [] }) => {
                 width: '26px',
                 height: '26px',
                 borderRadius: '7px',
-                background: `${currentTheme.primary || '#EA580C'}14`,
-                color: currentTheme.primary || '#EA580C',
+                background: `${activeFlyoutItem.color || currentTheme.primary || '#EA580C'}1A`,
+                color: activeFlyoutItem.color || currentTheme.primary || '#EA580C',
+                border: `1px solid ${activeFlyoutItem.color || currentTheme.primary || '#EA580C'}35`,
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center'

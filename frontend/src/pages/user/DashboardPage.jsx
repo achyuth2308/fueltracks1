@@ -334,7 +334,7 @@ const DashboardPage = ({ setAppVehicles }) => {
   const advancedStats = getTierStats('Advanced');
   const premiumStats = getTierStats('Premium');
 
-  // Compute expiring/expired licenses within threshold (7 days / 1 week alert window)
+  // Compute expiring/expired licenses within threshold (30 days / 1 month alert window)
   const expiringVehicles = vehicles.filter(v => {
     if (!v.licence_expire_date) return false;
     const status = getVehicleExpiryStatus(v.licence_expire_date, v.licence_issued_date, v.metadata);

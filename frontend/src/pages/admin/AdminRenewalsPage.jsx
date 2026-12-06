@@ -153,7 +153,7 @@ const AdminRenewalsPage = () => {
             Renewal License Management
           </h1>
           <p style={{ fontSize: '14px', color: '#6B7280', marginTop: '4px' }}>
-            Configure default and targeted pricing plans. Thresholds: 1-Year Plan (30 days alert) & 1-Month Plan (7 days alert).
+            Configure default and targeted pricing plans. Thresholds: More than 1 Month Plan (30 days alert) & 1-Month Plan (7 days alert).
           </p>
         </div>
 
