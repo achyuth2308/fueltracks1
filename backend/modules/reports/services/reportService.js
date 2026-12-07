@@ -510,16 +510,15 @@ class ReportService {
     const liveConsumed = (effectiveStartFuel != null && effectiveEndFuel != null && !v.is_dispenser)
       ? Math.max(0, Math.round((effectiveStartFuel + liveRefill - effectiveEndFuel - liveTheft) * 100) / 100)
       : (filteredFuel ? filteredFuel.consumption : finalConsumed);
-    const liveDist = (filteredFuel && filteredFuel.distance_travelled > 0)
-      ? filteredFuel.distance_travelled
-      : roundedDist;
+    const fullResDist = roundedDist + (past ? past.total_km : 0);
+    const liveDist = fullResDist > 0
+      ? fullResDist
+      : (filteredFuel && filteredFuel.distance_travelled > 0 ? filteredFuel.distance_travelled : 0);
 
     const mergedRunningSec = runningSec + (past ? past.moving_time_sec : 0);
     const mergedIdleSec = idleSec + (past ? past.idle_time_sec : 0);
     const mergedStoppedSec = stoppedSec + (past ? past.parked_time_sec : 0);
-    const mergedDist = Math.round(((past && !(filteredFuel && filteredFuel.distance_travelled > 0))
-      ? (roundedDist + past.total_km)
-      : liveDist) * 100) / 100;
+    const mergedDist = Math.round(liveDist * 100) / 100;
     const mergedMaxSpd = Math.round(Math.max(maxSpd, past ? past.max_speed : 0));
     const liveAvg = movingCount > 0 ? (speedSum / movingCount) : 0;
     const mergedAvgSpd = past && past.avg_speed > 0
@@ -547,8 +546,8 @@ class ReportService {
       ...v,
       start_fuel: effectiveStartFuel,
       end_fuel: effectiveEndFuel,
-      start_odometer: firstOdo != null ? firstOdo : (past?.start_odometer || v.start_odometer || 0),
-      end_odometer: lastOdo != null ? lastOdo : (past?.end_odometer || v.end_odometer || 0),
+      start_odometer: (past?.start_odometer > 0 ? past.start_odometer : null) ?? firstOdo ?? (v.start_odometer || 0),
+      end_odometer: (past?.end_odometer > 0 ? past.end_odometer : null) ?? lastOdo ?? (v.end_odometer || 0),
       running_seconds: mergedRunningSec,
       idle_seconds: mergedIdleSec,
       stopped_seconds: mergedStoppedSec,
