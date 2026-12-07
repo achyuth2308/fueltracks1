@@ -12,6 +12,7 @@ import { exportToExcel, exportToCSV, exportToPDF } from '../../utils/exportUtils
 import { getLocalDateString } from '../../utils/dateUtils';
 import { hasVehicleFuelCapability } from '../../utils/licenseUtils';
 import { useSocket } from '../../hooks/useSocket';
+import ReportGroupVehicleSidebar from '../../components/reports/ReportGroupVehicleSidebar';
 
 const formatDateTime = (iso) => {
   if (!iso) return '—';
@@ -48,8 +49,10 @@ const FuelRefillReportPage = () => {
   const [startDate, setStartDate] = useState(getDefaultStartDate);
   const [endDate, setEndDate] = useState(() => getLocalDateString(new Date()));
   const [selectedVehicle, setSelectedVehicle] = useState('ALL');
+  const [selectedGroup, setSelectedGroup] = useState('All');
   const [locationFilter, setLocationFilter] = useState('');
   const [vehicles, setVehicles] = useState([]);
+  const [groups, setGroups] = useState([]);
   const [events, setEvents] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -64,9 +67,14 @@ const FuelRefillReportPage = () => {
   useEffect(() => {
     const loadVehicles = async () => {
       try {
-        const res = await vehicleApi.getVehicles();
-        const list = res?.data?.data || res?.data || res || [];
+        const [vRes, gRes] = await Promise.all([
+          vehicleApi.getVehicles(),
+          axiosInstance.get('/api/admin/groups').catch(() => ({ data: { data: [] } })),
+        ]);
+        const list = vRes?.data?.data || vRes?.data || vRes || [];
         setVehicles(Array.isArray(list) ? list : []);
+        const gList = gRes?.data?.data || gRes?.data || [];
+        setGroups(Array.isArray(gList) ? gList : []);
       } catch (err) {
         console.error('Failed to load vehicles:', err);
       }
@@ -89,6 +97,9 @@ const FuelRefillReportPage = () => {
       });
       if (selectedVehicle && selectedVehicle !== 'ALL') {
         params.append('vehicleId', selectedVehicle);
+      } else if (selectedGroup && selectedGroup !== 'All') {
+        const grp = groups.find((g) => g.name === selectedGroup || String(g.id) === String(selectedGroup));
+        if (grp?.id) params.append('groupId', grp.id);
       }
       const res = await axiosInstance.get(`/api/reports/fuel-refill?${params.toString()}`);
       const rows = res?.data?.data || [];
@@ -100,7 +111,7 @@ const FuelRefillReportPage = () => {
     } finally {
       setLoading(false);
     }
-  }, [startDate, endDate, selectedVehicle]);
+  }, [startDate, endDate, selectedVehicle, selectedGroup, groups]);
 
   const { socket } = useSocket();
 
@@ -258,7 +269,24 @@ const FuelRefillReportPage = () => {
   };
 
   return (
-    <div className="p-4 space-y-3.5 bg-slate-50 h-full overflow-y-auto">
+    <div className="flex h-full overflow-hidden bg-slate-50">
+      <ReportGroupVehicleSidebar
+        vehicles={fuelVehicles}
+        groups={groups}
+        selectedVehicleId={selectedVehicle}
+        selectedGroupId={selectedGroup}
+        showAllOption={true}
+        onSelectVehicle={(id, meta) => {
+          if (meta?.isAllInGroup) {
+            setSelectedGroup(meta.groupName || 'All');
+            setSelectedVehicle('ALL');
+          } else {
+            setSelectedGroup('All');
+            setSelectedVehicle(id || 'ALL');
+          }
+        }}
+      />
+      <div className="flex-1 p-4 space-y-3.5 overflow-y-auto">
       {/* Header */}
       <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-2">
         <div>
@@ -533,6 +561,7 @@ const FuelRefillReportPage = () => {
             </tbody>
           </table>
         </div>
+      </div>
       </div>
     </div>
   );

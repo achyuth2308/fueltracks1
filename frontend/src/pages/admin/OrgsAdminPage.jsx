@@ -262,16 +262,18 @@ const OrgsAdminPage = () => {
         {/* Search Bar */}
         <div style={{ padding: '16px 20px', borderBottom: '1px solid #E2E8F0', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px' }}>
           <div style={{ position: 'relative', width: '100%', maxWidth: '340px' }}>
-            <Search style={{ position: 'absolute', left: '14px', top: '50%', transform: 'translateY(-50%)', color: '#94A3B8' }} size={16} />
+            <style>{`.orgs-search-input::placeholder { color: #000000; opacity: 1; font-weight: 700; }`}</style>
+            <Search style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: '#000000' }} size={16} strokeWidth={2.5} />
             <input
               type="text"
+              className="orgs-search-input"
               placeholder="Search organizations..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               style={{
-                width: '100%', padding: '10px 14px 10px 38px',
-                borderRadius: '10px', border: '1px solid #CBD5E1',
-                fontSize: '14px', outline: 'none', color: '#111827', boxSizing: 'border-box'
+                width: '100%', padding: '8px 14px 8px 36px',
+                borderRadius: '8px', border: '1.5px solid #000000',
+                fontSize: '13px', fontWeight: '700', outline: 'none', color: '#000000', caretColor: '#000000', boxSizing: 'border-box'
               }}
             />
             {searchQuery && (

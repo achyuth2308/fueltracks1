@@ -51,6 +51,9 @@ import ConsolidatedReportPage from './pages/reports/ConsolidatedReportPage';
 import FuelReportsPage from './pages/reports/FuelReportsPage';
 import FuelRefillReportPage from './pages/reports/FuelRefillReportPage';
 import FuelTheftReportPage from './pages/reports/FuelTheftReportPage';
+import FuelConsumptionReportPage from './pages/reports/FuelConsumptionReportPage';
+import KmplMileageReportPage from './pages/reports/KmplMileageReportPage';
+import LphBurnRateReportPage from './pages/reports/LphBurnRateReportPage';
 import IndividualReportPage from './pages/reports/IndividualReportPage';
 import ManualTripsReportPage from './pages/reports/ManualTripsReportPage';
 import IgnitionReportPage from './pages/reports/IgnitionReportPage';
@@ -193,11 +196,11 @@ function App() {
                     <Route path="idle" element={<IdleReportPage />} />
                     <Route path="consolidated" element={<ConsolidatedReportPage defaultMode="vehicle" />} />
                     <Route path="fuel-refill" element={<FuelRefillReportPage />} />
-                    <Route path="fuel-consumption" element={<FuelReportsPage type="consumption" />} />
+                    <Route path="fuel-consumption" element={<FuelConsumptionReportPage />} />
                     <Route path="fuel-theft" element={<FuelTheftReportPage />} />
                     <Route path="fuel-consolidated" element={<FuelReportsPage type="consolidated" />} />
-                    <Route path="kmpl-mileage" element={<FuelReportsPage type="kmpl" />} />
-                    <Route path="lph-burn-rate" element={<FuelReportsPage type="lph" />} />
+                    <Route path="kmpl-mileage" element={<KmplMileageReportPage />} />
+                    <Route path="lph-burn-rate" element={<LphBurnRateReportPage />} />
                     <Route path="individual" element={<IndividualReportPage />} />
                     <Route path="manual-trips" element={<ManualTripsReportPage />} />
                     <Route path="non-sensor-fuel" element={<NonSensorFuelReportPage />} />

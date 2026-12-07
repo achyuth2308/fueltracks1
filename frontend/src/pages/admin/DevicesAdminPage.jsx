@@ -235,18 +235,18 @@ const DevicesAdminPage = () => {
         display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '12px',
       }}>
         {/* Search Input */}
-        <div style={{ position: 'relative', width: '100%', maxWidth: '580px' }}>
-          <style>{`.devices-search-input::placeholder { color: #000000; opacity: 1; font-weight: 700; }`}</style>
-          <Search style={{ position: 'absolute', left: '16px', top: '50%', transform: 'translateY(-50%)', color: '#000000' }} size={20} />
+        <div style={{ position: 'relative', width: '100%', maxWidth: '420px' }}>
+          <style>{`.devices-search-input::placeholder { color: #000000; opacity: 1; font-weight: 600; }`}</style>
+          <Search style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: '#000000' }} size={16} />
           <input
             type="text"
             className="devices-search-input"
-            placeholder="Search IMEI, Vehicle, or Model..."
+            placeholder="Search IMEI, vehicle, model..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             style={{
-              width: '100%', padding: '14px 16px 14px 48px',
-              borderRadius: '10px', border: '2px solid #000000',
+              width: '100%', padding: '8px 14px 8px 36px',
+              borderRadius: '8px', border: '1.5px solid #000000',
               background: '#ffffff',
               fontSize: '17px', fontWeight: 700, outline: 'none', color: '#000000', boxSizing: 'border-box',
               transition: 'all 0.2s'

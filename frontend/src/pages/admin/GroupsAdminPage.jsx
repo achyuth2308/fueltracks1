@@ -193,18 +193,18 @@ const GroupsAdminPage = () => {
       {/* Search Bar */}
       <style>{`.groups-search-input::placeholder { color: #000000; opacity: 1; }`}</style>
       <div style={{ background: '#FFFFFF', padding: '12px 16px', borderRadius: '10px', border: '1px solid #E2E8F0', marginBottom: '8px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '10px' }}>
-        <div style={{ position: 'relative', width: '100%' }}>
-          <Search style={{ position: 'absolute', left: '14px', top: '50%', transform: 'translateY(-50%)', color: '#000000' }} size={20} strokeWidth={2.5} />
+        <div style={{ position: 'relative', width: '100%', maxWidth: '420px', marginLeft: 'auto' }}>
+          <Search style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: '#000000' }} size={16} strokeWidth={2.5} />
           <input
             type="text"
             className="groups-search-input"
-            placeholder="Search by group name or vehicle number / plate..."
+            placeholder="Search group or vehicle..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             style={{
-              width: '100%', padding: '12px 38px 12px 44px',
-              borderRadius: '8px', border: '3px solid #000000',
-              fontSize: '18px', fontWeight: '700', outline: 'none', color: '#000000', caretColor: '#000000', boxSizing: 'border-box'
+              width: '100%', padding: '8px 32px 8px 36px',
+              borderRadius: '8px', border: '1.5px solid #000000',
+              fontSize: '13px', fontWeight: '600', outline: 'none', color: '#000000', caretColor: '#000000', boxSizing: 'border-box'
             }}
           />
           {searchQuery && (

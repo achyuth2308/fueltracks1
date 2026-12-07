@@ -659,17 +659,17 @@ const VehiclesAdminPage = () => {
         </div>
 
         {/* Full-width prominent Search Bar (Below Filters) */}
-        <div style={{ position: 'relative', width: '100%' }}>
-          <Search size={20} color="#000000" style={{ position: 'absolute', left: '16px', top: '50%', transform: 'translateY(-50%)' }} />
+        <div style={{ position: 'relative', width: '100%', maxWidth: '420px', marginLeft: 'auto' }}>
+          <Search size={16} color="#000000" style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)' }} />
           <input
             type="text"
             className="vehicles-search-input"
-            placeholder="Search by Vehicle Name, Plate, IMEI, Owner, Group, SIM..."
+            placeholder="Search vehicle, plate, IMEI..."
             value={searchQuery}
             onChange={e => handleSearchChange(e.target.value)}
             style={{
               width: '100%',
-              height: '52px',
+              height: '36px',
               padding: searchQuery ? '0 44px 0 48px' : '0 16px 0 48px',
               borderRadius: '10px',
               border: '2px solid #000000',

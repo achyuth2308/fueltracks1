@@ -548,16 +548,16 @@ const BillingAdminPage = () => {
             {/* Search Input */}
             <div style={{ position: 'relative', flex: '1', minWidth: '220px' }}>
               <style>{`.billing-search-input::placeholder { color: #000000; opacity: 1; font-weight: 700; }`}</style>
-              <Search style={{ position: 'absolute', left: '16px', top: '50%', transform: 'translateY(-50%)', color: '#000000' }} size={20} />
+              <Search style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: '#000000' }} size={16} />
               <input
                 type="text"
                 className="billing-search-input"
-                placeholder={activeTab === 'transactions' ? "Search transaction ID, vehicle, user..." : "Search by licence, vehicle, IMEI, SIM, org..."}
+                placeholder={activeTab === 'transactions' ? "Search transaction, vehicle..." : "Search licence, vehicle, IMEI..."}
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 style={{
                   width: '100%',
-                  padding: '14px 36px 14px 48px',
+                  padding: '8px 32px 8px 36px',
                   borderRadius: '10px',
                   border: '2px solid #000000',
                   fontSize: '17px',
