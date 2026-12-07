@@ -124,7 +124,7 @@ async function publishLocation(parsed) {
     satellites,
     gsmSignal,
     battery,
-    rpm: parsed.obd?.engineRpm || parsed.rpm || null,
+    rpm: parsed.obd?.engineRpm ?? parsed.rpm ?? null,
     temperature: parsed.obd?.coolantTempCelsius !== undefined ? parsed.obd.coolantTempCelsius : (parsed.temperature !== undefined ? parsed.temperature : null),
     coolantTemp: parsed.obd?.coolantTempCelsius !== undefined ? parsed.obd.coolantTempCelsius : null,
     throttle: parsed.obd?.throttlePercent !== undefined ? parsed.obd.throttlePercent : null,

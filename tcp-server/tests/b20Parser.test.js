@@ -77,4 +77,36 @@ assert.strictEqual(frames.length, 2, 'Must extract exactly 2 complete frames fro
 assert.strictEqual(remainder.length, 3, 'Remainder must hold partial 3 bytes');
 console.log('✅ Test 4: Stream extraction and boundary splitting passed.');
 
+// ── Test 5: Real Live Tag 0xF3 Packet (OBD_TG07U0911 Moving & OBD_TS07FL4958 Idle) ──
+const tg07MovingHex = '7E020000E901522290016501CD00000000000C000300FE61E004B2E5ED012D0057010B261205173038010400003258020200322504000000002A0200002B040000000030011F31011CE3060064055A0000F3A300020200000003020357000402358A00050400003258000602001600070200160008011D000902007F000B020061000C02004E000D020296000E0100000F010001000201C001010400003258010202003201030400000032010402006F010D02033E010E020F2A010F020083011002385D011202000001130200060116020001005011000000000000000000000000000000000000510000520400000076010C02014AD67E';
+const tg07Parsed = parseB20Frame(Buffer.from(tg07MovingHex, 'hex'));
+assert(tg07Parsed !== null, 'Live TG07U0911 packet must parse');
+assert.strictEqual(tg07Parsed.fuel ?? null, null, 'B20 0xF3 must not treat MAF/burned fuel as tank level');
+assert.strictEqual(tg07Parsed.obd.engineRpm, 855);
+assert.strictEqual(tg07Parsed.obd.coolantTempCelsius, 87);
+assert.strictEqual(tg07Parsed.obd.throttlePercent, 29);
+assert.strictEqual(tg07Parsed.obd.manifoldPressureKpa, 97);
+assert.strictEqual(tg07Parsed.obd.intakeAirTempCelsius, 38);
+assert.strictEqual(tg07Parsed.obd.massAirFlowGps, 6.62);
+assert.strictEqual(tg07Parsed.obd.tripDistanceKm, 44.8);
+assert.strictEqual(tg07Parsed.obd.tripFuelLitres, 5.0);
+assert.strictEqual(tg07Parsed.obd.totalFuelLitres, 5.0);
+assert.strictEqual(tg07Parsed.obd.totalOdometerKm, 1288.8);
+assert.strictEqual(tg07Parsed.obd.fuelRemainingLitres, undefined);
+console.log('✅ Test 5: Real live Tag 0xF3 telemetry (MAF/TripFuel/MAP/Coolant/Odo) passed.');
+
+const ts07MovingHex = '7E020000E9015222900135289100000000000C00030108A7E304ADF259022000590167261205174159010400002A06020200012504000000002A0200002B040000000030011F310116E3060064054F0000F3A3000202005A000302032D000402351700050400002A06000602005000070200500008013A0009020081000B02002F000C02005B000D0200DB000E012B000F0175010002001501010400002A060102020001010304000000010104020043010D0201AE010E020956010F0200820110023667011202000001130200000116020000005011000000000000000000000000000000000000510000520400000064010C0200B48A7E';
+const ts07Parsed = parseB20Frame(Buffer.from(ts07MovingHex, 'hex'));
+assert(ts07Parsed !== null, 'Live TS07FL4958 packet must parse');
+assert.strictEqual(ts07Parsed.obd.obdSpeed, 9.0);
+assert.strictEqual(ts07Parsed.obd.engineRpm, 813);
+assert.strictEqual(ts07Parsed.obd.massAirFlowGps, 2.19);
+assert.strictEqual(ts07Parsed.obd.tripDistanceKm, 2.1);
+assert.strictEqual(ts07Parsed.obd.tripFuelLitres, 0.1);
+assert.strictEqual(ts07Parsed.obd.manifoldPressureKpa, 47);
+assert.strictEqual(ts07Parsed.obd.calculatedEngineLoadPct, 43);
+assert.strictEqual(ts07Parsed.obd.fuelLevelPercent, undefined);
+assert.strictEqual(ts07Parsed.fuel ?? null, null);
+console.log('✅ Test 6: TS07FL4958 real live packet decoding passed.');
+
 console.log('\n🎉 ALL B20 PARSER UNIT TESTS PASSED WITH 100% SUCCESS!');

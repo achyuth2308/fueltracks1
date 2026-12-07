@@ -217,38 +217,7 @@ export default function ObdTerminalPage() {
           let parsed = null;
           if (rawHex) parsed = parseObdPacket(rawHex);
 
-          const obdData = item.obd_data || item.parsed_data?.obdData || item.obdData || {};
-          const parsedData = typeof item.parsed_data === 'object' ? item.parsed_data : {};
-
-          const fallbackData = {
-            ...item,
-            ...parsedData,
-            fuelRemainingL: obdData.fuelRemainingLitres ?? item.fuel ?? parsedData.fuel ?? null,
-            totalFuelL: obdData.totalFuelLitres ?? null,
-            tripFuelL: obdData.tripFuelLitres ?? null,
-            instantFuelL100km: obdData.instantFuelL100km ?? null,
-            avgFuelL100km: obdData.averageFuelL100km ?? null,
-            auxFuelL: item.fuel ?? parsedData.fuel ?? null,
-            fuelRailPressureKpa: obdData.fuelRailPressureKpa ?? null,
-            engineRpm: item.rpm ?? parsedData.rpm ?? obdData.engineRpm ?? null,
-            coolantTempC: item.coolant_temp ?? parsedData.coolantTemp ?? obdData.coolantTempCelsius ?? null,
-            throttlePct: item.throttle ?? parsedData.throttle ?? obdData.throttlePercent ?? null,
-            engineLoadPct: obdData.calculatedEngineLoadPct ?? null,
-            intakeAirTempC: obdData.intakeAirTempCelsius ?? null,
-            manifoldPressureKpa: obdData.manifoldPressureKpa ?? null,
-            mafGps: obdData.massAirFlowGps ?? null,
-            batteryVoltageV: item.voltage ?? parsedData.voltage ?? null,
-            obdVoltageV: obdData.obdVoltageVolts ?? item.voltage ?? null,
-            backupBatteryPct: obdData.backupBatteryPercent ?? null,
-            gpsSpeedKmh: item.speed ?? parsedData.speed ?? null,
-            clusterOdometerKm: obdData.totalOdometerKm ?? (item.odometer ? item.odometer / 10 : null) ?? null,
-            ecuWheelSpeedKmh: obdData.obdSpeed ?? null,
-            ignition: item.ignition ?? parsedData.ignition ?? false,
-            satellites: item.satellites ?? parsedData.satellites ?? null,
-            gsmSignal: item.gsm_signal ?? parsedData.gsmSignal ?? null,
-            lat: item.lat ?? parsedData.lat ?? null,
-            lng: item.lng ?? parsedData.lng ?? null
-          };
+          const fallbackData = mapFallbackObdItem(item);
 
           const packetTime = item.device_time ? new Date(item.device_time) : (item.received_at ? new Date(item.received_at) : new Date());
           return {
@@ -355,39 +324,7 @@ export default function ObdTerminalPage() {
             parsed = parseObdPacket(rawHex);
           }
 
-          // Unpack obd_data and fallback fields from gps_points when raw_hex is not present
-          const obdData = item.obd_data || item.parsed_data?.obdData || item.obdData || {};
-          const parsedData = typeof item.parsed_data === 'object' ? item.parsed_data : {};
-
-          const fallbackData = {
-            ...item,
-            ...parsedData,
-            fuelRemainingL: obdData.fuelRemainingLitres ?? item.fuel ?? parsedData.fuel ?? null,
-            totalFuelL: obdData.totalFuelLitres ?? null,
-            tripFuelL: obdData.tripFuelLitres ?? null,
-            instantFuelL100km: obdData.instantFuelL100km ?? null,
-            avgFuelL100km: obdData.averageFuelL100km ?? null,
-            auxFuelL: item.fuel ?? parsedData.fuel ?? null,
-            fuelRailPressureKpa: obdData.fuelRailPressureKpa ?? null,
-            engineRpm: item.rpm ?? parsedData.rpm ?? obdData.engineRpm ?? null,
-            coolantTempC: item.coolant_temp ?? parsedData.coolantTemp ?? obdData.coolantTempCelsius ?? null,
-            throttlePct: item.throttle ?? parsedData.throttle ?? obdData.throttlePercent ?? null,
-            engineLoadPct: obdData.calculatedEngineLoadPct ?? null,
-            intakeAirTempC: obdData.intakeAirTempCelsius ?? null,
-            manifoldPressureKpa: obdData.manifoldPressureKpa ?? null,
-            mafGps: obdData.massAirFlowGps ?? null,
-            batteryVoltageV: item.voltage ?? parsedData.voltage ?? null,
-            obdVoltageV: obdData.obdVoltageVolts ?? item.voltage ?? null,
-            backupBatteryPct: obdData.backupBatteryPercent ?? null,
-            gpsSpeedKmh: item.speed ?? parsedData.speed ?? null,
-            clusterOdometerKm: obdData.totalOdometerKm ?? (item.odometer ? item.odometer / 10 : null) ?? null,
-            ecuWheelSpeedKmh: obdData.obdSpeed ?? null,
-            ignition: item.ignition ?? parsedData.ignition ?? false,
-            satellites: item.satellites ?? parsedData.satellites ?? null,
-            gsmSignal: item.gsm_signal ?? parsedData.gsmSignal ?? null,
-            lat: item.lat ?? parsedData.lat ?? null,
-            lng: item.lng ?? parsedData.lng ?? null
-          };
+          const fallbackData = mapFallbackObdItem(item);
 
           const packetTime = item.device_time ? new Date(item.device_time) : (item.received_at ? new Date(item.received_at) : new Date());
           return {
@@ -456,17 +393,33 @@ export default function ObdTerminalPage() {
   const currentTelemetry = activePacket?.data || null;
 
   // Fuel & Engine State Analysis
-  const vehicleTankCapacity = Number(selectedVehicle?.tank_capacity || selectedVehicle?.tank_size || 0);
+  const vehicleTankCapacity = Number(
+    selectedVehicle?.tank_capacity ||
+    selectedVehicle?.tank_size ||
+    selectedVehicle?.metadata?.tankSize ||
+    selectedVehicle?.metadata?.manualTankCapacity ||
+    selectedVehicle?.metadata?.fuelCalibration?.tankSize ||
+    0
+  );
   const rawRemainingL = currentTelemetry?.fuelRemainingL;
+  const trackedManualFuelL = (selectedVehicle?.current_fuel !== undefined && selectedVehicle?.current_fuel !== null && !isNaN(Number(selectedVehicle.current_fuel)))
+    ? Number(selectedVehicle.current_fuel)
+    : null;
   const isIgnitionOn = currentTelemetry?.ignition === true;
   const isEcuSleeping = !isIgnitionOn && (currentTelemetry?.engineRpm === 0 || currentTelemetry?.engineRpm == null);
 
   let effectivePct = null;
-  if (currentTelemetry?.fuelLevelPct !== null && currentTelemetry?.fuelLevelPct !== undefined && currentTelemetry.fuelLevelPct > 0) {
+  if (currentTelemetry?.fuelLevelPct !== null && currentTelemetry?.fuelLevelPct !== undefined && currentTelemetry.fuelLevelPct > 0 && currentTelemetry.fuelLevelPct <= 100) {
     effectivePct = currentTelemetry.fuelLevelPct;
   } else if (rawRemainingL > 0 && vehicleTankCapacity > 0) {
     effectivePct = Math.min(100, Math.round((rawRemainingL / vehicleTankCapacity) * 100));
+  } else if (trackedManualFuelL !== null && vehicleTankCapacity > 0) {
+    effectivePct = Math.min(100, Math.round((trackedManualFuelL / vehicleTankCapacity) * 100));
   }
+
+  const effectiveRemainingL = (rawRemainingL !== undefined && rawRemainingL !== null)
+    ? rawRemainingL
+    : trackedManualFuelL;
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-800 p-4 md:p-6 pb-24">
@@ -820,7 +773,13 @@ export default function ObdTerminalPage() {
           title="Fuel Intelligence"
           icon={<Fuel className="w-3.5 h-3.5 text-emerald-600" />}
           accentColor="emerald"
-          badge={rawRemainingL !== undefined && rawRemainingL !== null ? `${rawRemainingL} L in Tank` : 'Live ECU'}
+          badge={
+            effectiveRemainingL !== undefined && effectiveRemainingL !== null
+              ? `${effectiveRemainingL} L in Tank`
+              : (currentTelemetry?.tripFuelL !== undefined && currentTelemetry?.tripFuelL !== null
+                  ? `${currentTelemetry.tripFuelL} L Burned`
+                  : 'CAN ECU')
+          }
         >
           {/* Section A: Tank Volume & Gauge */}
           <div className="pb-1.5 mb-1.5 border-b border-slate-100">
@@ -833,12 +792,18 @@ export default function ObdTerminalPage() {
             
             <DataRow 
               label="Current Fuel in Tank (Remaining)" 
-              value={formatNum(rawRemainingL, 'Litres')} 
+              value={
+                effectiveRemainingL !== undefined && effectiveRemainingL !== null
+                  ? formatNum(effectiveRemainingL, 'Litres')
+                  : 'Not reported by ECU'
+              } 
               highlight 
               badge={
-                rawRemainingL === 0 && isEcuSleeping 
-                  ? 'bg-slate-100 text-slate-600 font-normal' 
-                  : (rawRemainingL > 0 ? 'bg-emerald-50 text-emerald-700 font-semibold border border-emerald-200/50' : null)
+                effectiveRemainingL === null || effectiveRemainingL === undefined
+                  ? 'bg-slate-100 text-slate-600 font-medium'
+                  : (effectiveRemainingL === 0 && isEcuSleeping
+                      ? 'bg-slate-100 text-slate-600 font-normal'
+                      : (effectiveRemainingL > 0 ? 'bg-emerald-50 text-emerald-700 font-semibold border border-emerald-200/50' : null))
               }
             />
 
@@ -871,9 +836,9 @@ export default function ObdTerminalPage() {
               value={
                 effectivePct !== null 
                   ? `${effectivePct} %` 
-                  : (currentTelemetry?.fuelLevelPct != null && currentTelemetry?.fuelLevelPct > 0 
+                  : (currentTelemetry?.fuelLevelPct != null && currentTelemetry?.fuelLevelPct > 0 && currentTelemetry?.fuelLevelPct <= 100
                       ? `${currentTelemetry.fuelLevelPct} %` 
-                      : (rawRemainingL !== null && rawRemainingL !== undefined ? `${rawRemainingL} L` : '—'))
+                      : 'Not reported by ECU')
               } 
               badge={
                 effectivePct !== null
@@ -883,24 +848,24 @@ export default function ObdTerminalPage() {
             />
           </div>
 
-          {/* Section B: Engine Consumption (Cumulative Burned) */}
+          {/* Section B: Engine Consumption (Burned) */}
           <div className="pb-1.5 mb-1.5 border-b border-slate-100">
             <div className="flex items-center justify-between text-[9.5px] font-bold tracking-wider uppercase text-amber-700 mb-1">
               <span>🔥 Engine Consumption (Burned Fuel)</span>
               <span className="px-1.5 py-0.2 rounded text-[9.5px] font-semibold bg-amber-50 text-amber-700 border border-amber-200/70">
-                Odometer
+                ECU / Trip
               </span>
             </div>
 
             <DataRow 
               label="Trip Fuel Burned (Current Trip)" 
               value={formatNum(currentTelemetry?.tripFuelL, 'Litres')} 
+              highlight
+              badge={currentTelemetry?.tripFuelL != null ? 'bg-amber-50 text-amber-800 font-semibold border border-amber-200/60' : null}
             />
             <DataRow 
-              label="Lifetime Fuel Burned (Engine Total)" 
+              label="Cumulative Fuel Counter" 
               value={formatNum(currentTelemetry?.totalFuelL, 'Litres')} 
-              highlight 
-              badge="bg-amber-50 text-amber-800 font-semibold border border-amber-200/60"
             />
           </div>
 
@@ -908,7 +873,6 @@ export default function ObdTerminalPage() {
           <div>
             <DataRow label="Instant Fuel Burn" value={formatNum(currentTelemetry?.instantFuelL100km, 'L/100km')} />
             <DataRow label="Average Fuel Economy" value={formatNum(currentTelemetry?.avgFuelL100km, 'L/100km')} />
-            <DataRow label="Auxiliary Tank (Tag 02)" value={formatNum(currentTelemetry?.auxFuelL, 'Litres')} />
             <DataRow label="Fuel Rail Pressure" value={formatNum(currentTelemetry?.fuelRailPressureKpa, 'kPa')} />
           </div>
         </DiagnosticCard>
@@ -1041,8 +1005,8 @@ export default function ObdTerminalPage() {
                   <th className="py-3 px-4">GPS Speed</th>
                   <th className="py-3 px-4">ODO</th>
                   <th className="py-3 px-4">Voltage</th>
-                  <th className="py-3 px-4">In Tank (L)</th>
-                  <th className="py-3 px-4">Lifetime Burned (L)</th>
+                  <th className="py-3 px-4">In Tank / %</th>
+                  <th className="py-3 px-4">Trip Burned (L)</th>
                   <th className="py-3 px-4">Coolant</th>
                   <th className="py-3 px-4">Satellites</th>
                   <th className="py-3 px-4 text-right">Inspect Hex</th>
@@ -1104,10 +1068,16 @@ export default function ObdTerminalPage() {
                         {d.batteryVoltageV ? `${d.batteryVoltageV} V` : (d.voltage ? `${d.voltage} V` : '—')}
                       </td>
                       <td className="py-2.5 px-4 font-mono font-semibold text-emerald-700">
-                        {d.fuelRemainingL !== undefined && d.fuelRemainingL !== null ? `${d.fuelRemainingL} L` : (d.fuel ? `${d.fuel} L` : '—')}
+                        {d.fuelRemainingL !== undefined && d.fuelRemainingL !== null
+                          ? `${d.fuelRemainingL} L`
+                          : (d.fuelLevelPct !== undefined && d.fuelLevelPct !== null && d.fuelLevelPct > 0 && d.fuelLevelPct <= 100
+                              ? `${d.fuelLevelPct}%`
+                              : '—')}
                       </td>
-                      <td className="py-2.5 px-4 font-mono font-semibold text-indigo-700">
-                        {d.totalFuelL !== undefined && d.totalFuelL !== null ? `${d.totalFuelL} L` : '—'}
+                      <td className="py-2.5 px-4 font-mono font-semibold text-amber-700">
+                        {d.tripFuelL !== undefined && d.tripFuelL !== null
+                          ? `${d.tripFuelL} L`
+                          : (d.totalFuelL !== undefined && d.totalFuelL !== null ? `${d.totalFuelL} L` : '—')}
                       </td>
                       <td className="py-2.5 px-4 font-mono text-slate-700">
                         {d.coolantTempC !== null && d.coolantTempC !== undefined ? `${d.coolantTempC} °C` : '—'}
@@ -1266,4 +1236,43 @@ function formatSeconds(sec) {
   if (hrs > 0) return `${hrs}h ${mins}m ${s}s`;
   if (mins > 0) return `${mins}m ${s}s`;
   return `${s}s`;
+}
+
+/**
+ * Normalizes DB/API packet rows (when rawHex is absent) into the unified OBD telemetry shape.
+ */
+function mapFallbackObdItem(item) {
+  const obdData = item.obd_data || item.parsed_data?.obdData || item.obdData || {};
+  const parsedData = typeof item.parsed_data === 'object' && item.parsed_data !== null ? item.parsed_data : {};
+
+  return {
+    ...item,
+    ...parsedData,
+    fuelRemainingL: obdData.fuelRemainingLitres ?? null,
+    fuelLevelPct: (obdData.fuelLevelPercent > 0 && obdData.fuelLevelPercent <= 100) ? obdData.fuelLevelPercent : null,
+    totalFuelL: obdData.totalFuelLitres ?? null,
+    tripFuelL: obdData.tripFuelLitres ?? null,
+    instantFuelL100km: obdData.instantFuelL100km ?? null,
+    avgFuelL100km: obdData.averageFuelL100km ?? null,
+    fuelRailPressureKpa: obdData.fuelRailPressureKpa ?? null,
+    engineRpm: item.rpm ?? parsedData.rpm ?? obdData.engineRpm ?? null,
+    coolantTempC: item.coolant_temp ?? parsedData.coolantTemp ?? obdData.coolantTempCelsius ?? null,
+    throttlePct: item.throttle ?? parsedData.throttle ?? obdData.throttlePercent ?? null,
+    engineLoadPct: obdData.calculatedEngineLoadPct ?? null,
+    intakeAirTempC: obdData.intakeAirTempCelsius ?? null,
+    manifoldPressureKpa: obdData.manifoldPressureKpa ?? null,
+    mafGps: obdData.massAirFlowGps ?? null,
+    batteryVoltageV: item.voltage ?? parsedData.voltage ?? null,
+    obdVoltageV: obdData.obdVoltageVolts ?? item.voltage ?? null,
+    backupBatteryPct: obdData.backupBatteryPercent ?? null,
+    gpsSpeedKmh: item.speed ?? parsedData.speed ?? null,
+    tripDistanceKm: obdData.tripDistanceKm ?? null,
+    clusterOdometerKm: obdData.totalOdometerKm ?? item.odometer ?? null,
+    ecuWheelSpeedKmh: obdData.obdSpeed ?? null,
+    ignition: item.ignition ?? parsedData.ignition ?? false,
+    satellites: item.satellites ?? parsedData.satellites ?? null,
+    gsmSignal: item.gsm_signal ?? parsedData.gsmSignal ?? null,
+    lat: item.lat ?? parsedData.lat ?? null,
+    lng: item.lng ?? parsedData.lng ?? null
+  };
 }

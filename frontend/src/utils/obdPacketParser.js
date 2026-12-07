@@ -207,11 +207,12 @@ export function parseObdPacket(rawHex) {
 
       // Tag 0x01: Total Mileage / Odometer (0.1 km)
       if (tag === 0x01 && len >= 4) {
-        result.gpsOdometerKm = Number((readUInt32BE(val, 0) / 10).toFixed(2));
+        result.gpsOdometerKm = Number((readUInt32BE(val, 0) / 10).toFixed(1));
       }
-      // Tag 0x02: Fuel Level (0.1 Litres)
+      // Tag 0x02: Trip Fuel Burned (0.1 Litres, mirrors 0xF3 -> 0x0102/0x0103)
       else if (tag === 0x02 && len >= 2) {
-        result.auxFuelL = Number((readUInt16BE(val, 0) / 10).toFixed(1));
+        const tripFuelL = Number((readUInt16BE(val, 0) / 10).toFixed(1));
+        if (result.tripFuelL == null) result.tripFuelL = tripFuelL;
       }
       // Tag 0x30: GSM Signal RSSI (0-31)
       else if (tag === 0x30 && len >= 1) {
@@ -277,7 +278,7 @@ function parseF3SubTags(val, result) {
         break;
 
       case 0x0005: // Cluster Odometer (0.1 km)
-        if (len >= 4) result.clusterOdometerKm = Number((readUInt32BE(subVal, 0) / 10).toFixed(2));
+        if (len >= 4) result.clusterOdometerKm = Number((readUInt32BE(subVal, 0) / 10).toFixed(1));
         break;
 
       case 0x0006: // Instant Fuel Consumption (0.1 L/100km)
@@ -288,52 +289,53 @@ function parseF3SubTags(val, result) {
         if (len >= 2) result.avgFuelL100km = Number((readUInt16BE(subVal, 0) / 10).toFixed(1));
         break;
 
-      case 0x0008: // Engine Coolant Temp (°C)
-        if (len >= 1) result.coolantTempC = subVal[0];
+      case 0x0008: // Throttle / Engine Load (%)
+        if (len >= 1) result.throttlePct = subVal[0];
         break;
 
-      case 0x0009: // Throttle Position (0.1%)
-        if (len >= 2) result.throttlePct = Number((readUInt16BE(subVal, 0) / 10).toFixed(1));
+      case 0x0009: // Engine Coolant Temp (°C, offset -40)
+        if (len >= 2) result.coolantTempC = readUInt16BE(subVal, 0) - 40;
         break;
 
-      case 0x000B: // Engine Load (0.1%)
-        if (len >= 2) result.engineLoadPct = Number((readUInt16BE(subVal, 0) / 10).toFixed(1));
-        break;
-
-      case 0x000C: // Intake Air Temperature (°C)
-        if (len >= 2) result.intakeAirTempC = readUInt16BE(subVal, 0);
-        break;
-
-      case 0x000D: // Fuel Tank Remaining (0.01 Litres)
-        if (len >= 2) result.fuelRemainingL = Number((readUInt16BE(subVal, 0) / 100).toFixed(2));
-        break;
-
-      case 0x000E: // Fuel Tank Level (%)
-        if (len >= 1) result.fuelLevelPct = subVal[0];
-        break;
-
-      case 0x0100: // Intake Manifold Pressure (kPa)
+      case 0x000B: // Intake Manifold Absolute Pressure (MAP, kPa)
         if (len >= 2) result.manifoldPressureKpa = readUInt16BE(subVal, 0);
         break;
 
-      case 0x0101: // Trip Distance (0.1 km)
-        if (len >= 4) result.tripDistanceKm = Number((readUInt32BE(subVal, 0) / 10).toFixed(2));
+      case 0x000C: // Intake Air Temperature (°C, offset -40)
+        if (len >= 2) result.intakeAirTempC = readUInt16BE(subVal, 0) - 40;
         break;
 
-      case 0x0102: // Trip Fuel Consumed (0.01 Litres)
-        if (len >= 2) result.tripFuelL = Number((readUInt16BE(subVal, 0) / 100).toFixed(2));
+      case 0x000D: // Mass Air Flow Rate (MAF, 0.01 g/s) — NOT tank fuel remaining
+        if (len >= 2) result.mafGps = Number((readUInt16BE(subVal, 0) / 100).toFixed(2));
         break;
 
-      case 0x0103: // Total Lifetime Fuel Consumed (1 Litre)
-        if (len >= 4) result.totalFuelL = readUInt32BE(subVal, 0);
+      case 0x000E: // Engine Load (%) — NOT fuel tank level (correlates with throttle/MAP load)
+        if (len >= 1 && subVal[0] > 0) {
+          result.engineLoadPct = subVal[0];
+        }
+        break;
+
+      case 0x0100: // Current Trip Distance (0.1 km)
+        if (len >= 2) result.tripDistanceKm = Number((readUInt16BE(subVal, 0) / 10).toFixed(1));
+        break;
+
+      case 0x0101: // Total Mileage / Odometer (0.1 km)
+        if (len >= 4) {
+          const odo = Number((readUInt32BE(subVal, 0) / 10).toFixed(1));
+          if (odo > 0 && result.clusterOdometerKm == null) result.clusterOdometerKm = odo;
+        }
+        break;
+
+      case 0x0102: // Trip Fuel Consumed (0.1 Litres)
+        if (len >= 2) result.tripFuelL = Number((readUInt16BE(subVal, 0) / 10).toFixed(1));
+        break;
+
+      case 0x0103: // Total / Cumulative Fuel Consumed (0.1 Litres)
+        if (len >= 4) result.totalFuelL = Number((readUInt32BE(subVal, 0) / 10).toFixed(1));
         break;
 
       case 0x0104: // Tracker Internal Backup Battery (%)
         if (len >= 2) result.backupBatteryPct = Number((readUInt16BE(subVal, 0) / 10).toFixed(1));
-        break;
-
-      case 0x010C: // Mass Air Flow (MAF, 0.01 g/s)
-        if (len >= 2) result.mafGps = Number((readUInt16BE(subVal, 0) / 100).toFixed(2));
         break;
 
       case 0x010D: // Engine Idle Time (Seconds)

@@ -1153,6 +1153,7 @@ async function start(io) {
           data.fuel2 != null || data.fuel_2 != null || data.ble_fuel_2 != null || data.lls2 != null
         )
       );
+      const resolvedRpm = data.rpm ?? data.obd?.engineRpm ?? prevState?.rpm ?? null;
       const persistedObdData = (baseObdData || hasMultiFuelTelemetry)
         ? {
             ...(baseObdData && typeof baseObdData === 'object' ? baseObdData : {}),
@@ -1165,7 +1166,7 @@ async function start(io) {
           vehicleId, lat, lng, speed, direction, odometer: finalOdometer, fuel: finalFuelLiters,
           ignition: finalIgnition, satellites, gsmSignal, battery,
           voltage, isLive, deviceTime,
-          rpm: data.rpm || data.obd?.engineRpm || (prevState && prevState.rpm) || null,
+          rpm: resolvedRpm,
           coolantTemp: data.coolantTemp !== undefined && data.coolantTemp !== null ? data.coolantTemp : (data.obd?.coolantTempCelsius !== undefined ? data.obd.coolantTempCelsius : (prevState && prevState.temperature !== undefined ? prevState.temperature : null)),
           throttle: data.throttle !== undefined && data.throttle !== null ? data.throttle : (data.obd?.throttlePercent !== undefined ? data.obd.throttlePercent : (prevState && prevState.throttle !== undefined ? prevState.throttle : null)),
           obdData: persistedObdData
@@ -1198,7 +1199,7 @@ async function start(io) {
             satellites: satellites != null ? Math.round(satellites) : null,
             gsmSignal: gsmSignal != null ? Math.round(gsmSignal) : null,
             battery: battery != null ? Math.round(battery) : null,
-            rpm: data.rpm || data.obd?.engineRpm || (prevState && prevState.rpm) || null,
+            rpm: resolvedRpm,
             coolantTemp: data.coolantTemp !== undefined && data.coolantTemp !== null ? data.coolantTemp : (data.obd?.coolantTempCelsius !== undefined ? data.obd.coolantTempCelsius : (prevState && prevState.temperature !== undefined ? prevState.temperature : null)),
             throttle: data.throttle !== undefined && data.throttle !== null ? data.throttle : (data.obd?.throttlePercent !== undefined ? data.obd.throttlePercent : (prevState && prevState.throttle !== undefined ? prevState.throttle : null)),
             obdData: persistedObdData
@@ -1785,7 +1786,7 @@ async function start(io) {
           satellites, gsmSignal, battery, deviceTime, isOnline: true,
           // today_distance included so the mobile app can display live covered distance
           today_distance: todayDistanceKm ?? 0,
-          rpm: data.rpm || data.obd?.engineRpm || (prevState && prevState.rpm) || null,
+          rpm: resolvedRpm,
           temperature: data.temperature !== undefined && data.temperature !== null ? data.temperature : (data.obd?.coolantTempCelsius !== undefined ? data.obd.coolantTempCelsius : (prevState && prevState.temperature !== undefined ? prevState.temperature : null)),
           coolant_temp: data.coolantTemp !== undefined && data.coolantTemp !== null ? data.coolantTemp : (data.obd?.coolantTempCelsius !== undefined ? data.obd.coolantTempCelsius : null),
           throttle: data.throttle !== undefined && data.throttle !== null ? data.throttle : (data.obd?.throttlePercent !== undefined ? data.obd.throttlePercent : null),

@@ -305,11 +305,12 @@ function parseB20Frame(frame) {
 
         // Tag 0x01: Car Meter Mileage in 0.1 KM
         if (tag === 0x01 && len >= 4) {
-          parsed.odometer = Number((val.readUInt32BE(0) / 10).toFixed(2));
+          parsed.odometer = Number((val.readUInt32BE(0) / 10).toFixed(1));
         }
-        // Tag 0x02: Fuel Level in 0.1 Litres
+        // Tag 0x02: Trip Fuel Burned in 0.1 Litres (mirrors 0xF3 -> 0x0102/0x0103; NOT remaining tank fuel)
         else if (tag === 0x02 && len >= 2) {
-          parsed.fuel = Number((val.readUInt16BE(0) / 10).toFixed(1));
+          const tripFuelL = Number((val.readUInt16BE(0) / 10).toFixed(1));
+          if (obd.tripFuelLitres == null) obd.tripFuelLitres = tripFuelL;
         }
         // Tag 0x30: GSM Signal Strength
         else if (tag === 0x30 && len >= 1) {
@@ -337,7 +338,7 @@ function parseB20Frame(frame) {
             const subVal = val.subarray(subOff, subOff + subLen);
             subOff += subLen;
 
-            // Sub-tag 0x0002: Speed
+            // Sub-tag 0x0002: ECU Speed (0.1 km/h)
             if (subTag === 0x0002 && subLen >= 2) {
               obd.obdSpeed = Number((subVal.readUInt16BE(0) / 10).toFixed(1));
             }
@@ -346,9 +347,15 @@ function parseB20Frame(frame) {
               obd.engineRpm = subVal.readUInt16BE(0);
               if (obd.engineRpm > 300) parsed.ignition = true;
             }
+            // Sub-tag 0x0004: OBD Port Voltage (mV -> V)
+            else if (subTag === 0x0004 && subLen >= 2) {
+              const obdV = Number((subVal.readUInt16BE(0) / 1000).toFixed(2));
+              obd.obdVoltageVolts = obdV;
+              if (!parsed.voltage || parsed.voltage === 0) parsed.voltage = obdV;
+            }
             // Sub-tag 0x0005: Total Mileage / Odometer (0.1 km)
             else if (subTag === 0x0005 && subLen >= 4) {
-              const odo = Number((subVal.readUInt32BE(0) / 10).toFixed(2));
+              const odo = Number((subVal.readUInt32BE(0) / 10).toFixed(1));
               if (odo > 0) parsed.odometer = odo;
               obd.totalOdometerKm = odo;
             }
@@ -360,7 +367,7 @@ function parseB20Frame(frame) {
             else if (subTag === 0x0007 && subLen >= 2) {
               obd.averageFuelL100km = Number((subVal.readUInt16BE(0) / 10).toFixed(1));
             }
-            // Sub-tag 0x0008: Throttle %
+            // Sub-tag 0x0008: Throttle / Load (%)
             else if (subTag === 0x0008 && subLen >= 1) {
               obd.throttlePercent = subVal[0];
             }
@@ -368,26 +375,57 @@ function parseB20Frame(frame) {
             else if (subTag === 0x0009 && subLen >= 2) {
               obd.coolantTempCelsius = subVal.readUInt16BE(0) - 40;
             }
-            // Sub-tag 0x000D: Fuel Tank Remaining (0.01 Litres from CAN-bus ECU)
+            // Sub-tag 0x000B: Manifold Absolute Pressure (kPa)
+            else if (subTag === 0x000B && subLen >= 2) {
+              obd.manifoldPressureKpa = subVal.readUInt16BE(0);
+            }
+            // Sub-tag 0x000C: Intake Air Temperature (°C, offset -40)
+            else if (subTag === 0x000C && subLen >= 2) {
+              obd.intakeAirTempCelsius = subVal.readUInt16BE(0) - 40;
+            }
+            // Sub-tag 0x000D: Mass Air Flow Rate (0.01 g/s) — NOT tank fuel remaining
             else if (subTag === 0x000D && subLen >= 2) {
-              const remainingL = Number((subVal.readUInt16BE(0) / 100).toFixed(2));
-              obd.fuelRemainingLitres = remainingL;
-              if (remainingL > 0) {
-                parsed.fuel = remainingL; // Authoritative CAN fuel level
-              }
+              obd.massAirFlowGps = Number((subVal.readUInt16BE(0) / 100).toFixed(2));
             }
-            // Sub-tag 0x000E: Fuel Tank Level (%)
+            // Sub-tag 0x000E: Engine Load (%) — NOT fuel tank level (correlates with throttle/MAP load)
             else if (subTag === 0x000E && subLen >= 1) {
-              const fPct = subVal[0];
-              if (fPct > 0) obd.fuelLevelPercent = fPct;
+              const loadPct = subVal[0];
+              if (loadPct > 0) obd.calculatedEngineLoadPct = loadPct;
             }
-            // Sub-tag 0x0102: Trip Fuel Consumed (0.01 Litres)
+            // Sub-tag 0x0100: Current Trip Distance (0.1 km)
+            else if (subTag === 0x0100 && subLen >= 2) {
+              obd.tripDistanceKm = Number((subVal.readUInt16BE(0) / 10).toFixed(1));
+            }
+            // Sub-tag 0x0101: Total Mileage / Odometer (0.1 km)
+            else if (subTag === 0x0101 && subLen >= 4) {
+              const odo = Number((subVal.readUInt32BE(0) / 10).toFixed(1));
+              if (odo > 0 && !obd.totalOdometerKm) obd.totalOdometerKm = odo;
+            }
+            // Sub-tag 0x0102: Trip Fuel Consumed (0.1 Litres)
             else if (subTag === 0x0102 && subLen >= 2) {
-              obd.tripFuelLitres = Number((subVal.readUInt16BE(0) / 100).toFixed(2));
+              obd.tripFuelLitres = Number((subVal.readUInt16BE(0) / 10).toFixed(1));
             }
-            // Sub-tag 0x0103: Total Cumulative Lifetime Fuel Consumed (1 Litre)
+            // Sub-tag 0x0103: Total / Cumulative Fuel Consumed (0.1 Litres)
             else if (subTag === 0x0103 && subLen >= 4) {
-              obd.totalFuelLitres = subVal.readUInt32BE(0);
+              obd.totalFuelLitres = Number((subVal.readUInt32BE(0) / 10).toFixed(1));
+            }
+            // Sub-tag 0x0104: Tracker Backup Battery (%)
+            else if (subTag === 0x0104 && subLen >= 2) {
+              obd.backupBatteryPercent = Number((subVal.readUInt16BE(0) / 10).toFixed(1));
+            }
+            // Sub-tag 0x0112 / 0x0113 / 0x0116: Harsh Driving Counters
+            else if (subTag === 0x0112 && subLen >= 2) {
+              obd.rapidAccelerations = subVal.readUInt16BE(0);
+            }
+            else if (subTag === 0x0113 && subLen >= 2) {
+              obd.rapidDecelerations = subVal.readUInt16BE(0);
+            }
+            else if (subTag === 0x0116 && subLen >= 2) {
+              obd.harshCornering = subVal.readUInt16BE(0);
+            }
+            // Sub-tag 0x0052: MIL DTC Status
+            else if (subTag === 0x0052 && subLen >= 4) {
+              obd.dtcCount = subVal.readUInt32BE(0) & 0xFF;
             }
           }
         }
