@@ -985,24 +985,40 @@ class ReportRepository {
     `;
 
     const multiDayBucketQuery = `
+      WITH bounds AS (
+        SELECT ($2::timestamptz AT TIME ZONE 'UTC') AS s_ts,
+               ($3::timestamptz AT TIME ZONE 'UTC') AS e_ts
+      ),
+      grid AS (
+        SELECT gs
+        FROM bounds,
+             generate_series(bounds.s_ts, bounds.e_ts, ($4 || ' seconds')::interval) gs
+      ),
+      probed AS (
+        (SELECT p.vehicle_id, p.device_time, p.fuel, p.speed, p.ignition, p.lat, p.lng, p.odometer
+         FROM bounds, gps_points p
+         WHERE p.vehicle_id = $1 AND p.device_time >= bounds.s_ts AND p.device_time <= bounds.e_ts
+         ORDER BY p.device_time ASC LIMIT 1)
+        UNION
+        (SELECT p.vehicle_id, p.device_time, p.fuel, p.speed, p.ignition, p.lat, p.lng, p.odometer
+         FROM grid, bounds
+         CROSS JOIN LATERAL (
+           SELECT vehicle_id, device_time, fuel, speed, ignition, lat, lng, odometer
+           FROM gps_points
+           WHERE vehicle_id = $1
+             AND device_time >= grid.gs
+             AND device_time < LEAST(bounds.e_ts + interval '1 millisecond', grid.gs + ($4 || ' seconds')::interval)
+           ORDER BY device_time ASC
+           LIMIT 1
+         ) p)
+        UNION
+        (SELECT p.vehicle_id, p.device_time, p.fuel, p.speed, p.ignition, p.lat, p.lng, p.odometer
+         FROM bounds, gps_points p
+         WHERE p.vehicle_id = $1 AND p.device_time >= bounds.s_ts AND p.device_time <= bounds.e_ts
+         ORDER BY p.device_time DESC LIMIT 1)
+      )
       SELECT vehicle_id, device_time, fuel, speed, ignition, lat, lng, odometer
-      FROM (
-        (SELECT vehicle_id, device_time, fuel, speed, ignition, lat, lng, odometer
-         FROM gps_points
-         WHERE vehicle_id = $1 AND device_time BETWEEN $2 AND $3
-         ORDER BY device_time ASC LIMIT 1)
-        UNION ALL
-        (SELECT DISTINCT ON (floor(EXTRACT(EPOCH FROM device_time) / $4))
-                vehicle_id, device_time, fuel, speed, ignition, lat, lng, odometer
-         FROM gps_points
-         WHERE vehicle_id = $1 AND device_time BETWEEN $2 AND $3
-         ORDER BY floor(EXTRACT(EPOCH FROM device_time) / $4), device_time ASC)
-        UNION ALL
-        (SELECT vehicle_id, device_time, fuel, speed, ignition, lat, lng, odometer
-         FROM gps_points
-         WHERE vehicle_id = $1 AND device_time BETWEEN $2 AND $3
-         ORDER BY device_time DESC LIMIT 1)
-      ) sampled
+      FROM probed
       ORDER BY device_time ASC
     `;
 
@@ -1011,7 +1027,7 @@ class ReportRepository {
         ? await db.reportQuery(multiDayBucketQuery, [vId, startDate, endDate, bucketSec])
         : await db.reportQuery(shortRangeQuery, [vId, startDate, endDate, maxPoints]);
       return { vId, rows: res.rows };
-    }, 4);
+    }, useBucketSampling ? 8 : 4);
 
     for (const item of results) {
       if (item && item.rows && item.rows.length > 0) {
