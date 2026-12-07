@@ -49,6 +49,8 @@ import StoppageReportPage from './pages/reports/StoppageReportPage';
 import IdleReportPage from './pages/reports/IdleReportPage';
 import ConsolidatedReportPage from './pages/reports/ConsolidatedReportPage';
 import FuelReportsPage from './pages/reports/FuelReportsPage';
+import FuelRefillReportPage from './pages/reports/FuelRefillReportPage';
+import FuelTheftReportPage from './pages/reports/FuelTheftReportPage';
 import IndividualReportPage from './pages/reports/IndividualReportPage';
 import ManualTripsReportPage from './pages/reports/ManualTripsReportPage';
 import IgnitionReportPage from './pages/reports/IgnitionReportPage';
@@ -190,9 +192,9 @@ function App() {
                     <Route path="stoppage" element={<StoppageReportPage />} />
                     <Route path="idle" element={<IdleReportPage />} />
                     <Route path="consolidated" element={<ConsolidatedReportPage defaultMode="vehicle" />} />
-                    <Route path="fuel-refill" element={<FuelReportsPage type="refill" />} />
+                    <Route path="fuel-refill" element={<FuelRefillReportPage />} />
                     <Route path="fuel-consumption" element={<FuelReportsPage type="consumption" />} />
-                    <Route path="fuel-theft" element={<FuelReportsPage type="theft" />} />
+                    <Route path="fuel-theft" element={<FuelTheftReportPage />} />
                     <Route path="fuel-consolidated" element={<FuelReportsPage type="consolidated" />} />
                     <Route path="kmpl-mileage" element={<FuelReportsPage type="kmpl" />} />
                     <Route path="lph-burn-rate" element={<FuelReportsPage type="lph" />} />

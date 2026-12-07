@@ -398,6 +398,8 @@ function processVehicleFuelHistory(points, vehicle) {
             const endPt = sorted[maxRampIdx];
             const latVal = endPt.lat || startPt.lat || null;
             const lngVal = endPt.lng || startPt.lng || null;
+            const odometerVal = endPt.odometer ?? startPt.odometer ?? null;
+            const engineOnVal = Boolean(startPt.ignition === 1 || startPt.ignition === true || endPt.ignition === 1 || endPt.ignition === true);
 
             refuelEvents.push({
               id: refuelEvents.length + 1,
@@ -410,7 +412,9 @@ function processVehicleFuelHistory(points, vehicle) {
               liters: refuelLiters,
               durationMin: durMin,
               lat: latVal,
-              lng: lngVal
+              lng: lngVal,
+              odometer: odometerVal,
+              engineOn: engineOnVal
             });
 
             for (let fillIdx = i; fillIdx <= maxRampIdx; fillIdx++) {
@@ -503,7 +507,9 @@ function processVehicleFuelHistory(points, vehicle) {
               liters: dropLiters,
               durationMin: durMin,
               lat: latValTheft,
-              lng: lngValTheft
+              lng: lngValTheft,
+              odometer: endPtTheft.odometer ?? startPtTheft.odometer ?? null,
+              engineOn: Boolean(startPtTheft.ignition === 1 || startPtTheft.ignition === true || endPtTheft.ignition === 1 || endPtTheft.ignition === true)
             });
 
             for (let fillIdx = i; fillIdx <= minRampIdx; fillIdx++) {

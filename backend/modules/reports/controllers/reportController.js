@@ -156,6 +156,46 @@ class ReportController {
     }
   }
 
+  async getFuelRefillReport(req, res, next) {
+    try {
+      const { start, end } = this.parseDates(req);
+      const orgId = req.query.orgId || req.user?.orgId;
+      if (!orgId && req.user?.role !== 'customer' && req.user?.role !== 'superadmin') {
+        throw new Error('orgId is required for Fuel Refill Report');
+      }
+
+      const role = req.user?.role;
+      const userId = req.user?.userId;
+      const vehicleId = req.query.vehicleId || null;
+      const groupId = req.query.groupId || null;
+
+      const data = await reportService.getFuelRefillEventsReport(orgId, role, userId, start, end, vehicleId, groupId);
+      res.json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  async getFuelTheftReport(req, res, next) {
+    try {
+      const { start, end } = this.parseDates(req);
+      const orgId = req.query.orgId || req.user?.orgId;
+      if (!orgId && req.user?.role !== 'customer' && req.user?.role !== 'superadmin') {
+        throw new Error('orgId is required for Fuel Theft Report');
+      }
+
+      const role = req.user?.role;
+      const userId = req.user?.userId;
+      const vehicleId = req.query.vehicleId || null;
+      const groupId = req.query.groupId || null;
+
+      const data = await reportService.getFuelTheftEventsReport(orgId, role, userId, start, end, vehicleId, groupId);
+      res.json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  }
+
   async getIndividualReport(req, res, next) {
     try {
       const { start, end } = this.parseDates(req);
