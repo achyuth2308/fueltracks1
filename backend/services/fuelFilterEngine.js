@@ -33,7 +33,7 @@ function resolveTankCapacity(vehicle) {
     const sumCap = tVals.reduce((sum, t) => sum + (parseFloat(t.tankSize) || 0), 0);
     if (sumCap > 0) return sumCap;
   }
-  return parseFloat(cal.tankSize || meta.tankSize || meta.tankCapacity || meta.fuelCapacity) || 200;
+  return parseFloat(cal.tankSize || meta.tankSize || meta.tankCapacity || meta.fuelCapacity) || 400;
 }
 
 /**
@@ -196,16 +196,9 @@ function processVehicleFuelHistory(points, vehicle) {
     }
   }
 
-  // Configured thresholds: strictly enforce 5.0L minimum
-  const configuredMinRefill = parseFloat(fuelCfg.minFilling);
-  const refuelThreshold = (!isNaN(configuredMinRefill) && configuredMinRefill > 0)
-    ? Math.max(5.0, configuredMinRefill)
-    : Math.max(5.0, Math.min(30.0, tankCapacity * 0.05));
-
-  const configuredMinTheft = parseFloat(fuelCfg.minTheft);
-  const theftThreshold = (!isNaN(configuredMinTheft) && configuredMinTheft > 0)
-    ? Math.max(5.0, configuredMinTheft)
-    : Math.max(5.0, Math.min(25.0, tankCapacity * 0.04));
+  // Thresholds matching FuelAnalyticsPage.jsx: fuelCalibration.minFilling || 9.0 & minTheft || 5.0
+  const refuelThreshold = parseFloat(cal.minFilling) || 9.0;
+  const theftThreshold = parseFloat(cal.minTheft) || 5.0;
 
   // Sort chronologically
   const sorted = [...points].sort((a, b) => new Date(a.device_time) - new Date(b.device_time));
@@ -237,12 +230,11 @@ function processVehicleFuelHistory(points, vehicle) {
         lastEma = median;
       } else if (spd <= 6.0) {
         // Stationary at bunk or parked: no road slosh waves.
-        // Disconnect cliff drop guard:
-        // A stationary vehicle CANNOT drop > 35% of tank capacity in one step straight down to the calibration floor (<= minCalibratedLtr + 5).
-        // If median suddenly collapses while previous fuel was high, it is a disconnected sensor! Hold lastEma!
+        // Disconnect cliff & clamping spike guards (parity with FuelAnalyticsPage.jsx):
         const isSuddenCollapse = (lastEma - median) > (tankCapacity * 0.35) && median <= (minCalibratedLtr + 5);
-        if (isSuddenCollapse) {
-          // Sensor disconnect artifact: hold lastEma
+        const isGlitchSpike = tankCapacity > 0 && lastEma < (tankCapacity * 0.70) && median >= (tankCapacity * 0.98);
+        if (isSuddenCollapse || isGlitchSpike) {
+          // Sensor disconnect or clamp glitch artifact: hold lastEma
         } else if (Math.abs(median - lastEma) >= 3.0) {
           lastEma = median;
         } else {
