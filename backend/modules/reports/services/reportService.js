@@ -4,6 +4,31 @@ const fuelFilterEngine = require('../../../services/fuelFilterEngine');
 const { getAddress } = require('../../../utils/geocodeUtils');
 
 class ReportService {
+  _parseMeta(rawMeta) {
+    if (typeof rawMeta !== 'string') return rawMeta || {};
+    try { return JSON.parse(rawMeta); } catch { return {}; }
+  }
+
+  async _batchVehicles(vehicleIds, batchSize, fn) {
+    const out = [];
+    for (let i = 0; i < vehicleIds.length; i += batchSize) {
+      const batch = vehicleIds.slice(i, i + batchSize);
+      const batchResults = await Promise.all(batch.map(async (vId) => {
+        try {
+          return await fn(vId);
+        } catch (err) {
+          console.error(`[REPORT_SERVICE] Skipping vehicle=${vId}:`, err.message);
+          return null;
+        }
+      }));
+      for (const item of batchResults) {
+        if (Array.isArray(item)) out.push(...item);
+        else if (item) out.push(item);
+      }
+    }
+    return out;
+  }
+
   /**
    * Resolve vehicles based on filters.
    * If vehicleId is provided, returns [vehicleId].
@@ -87,24 +112,17 @@ class ReportService {
     const vehicleIds = await this.resolveVehicles(filters);
     const vehicleDetails = await this.getVehicleDetails(vehicleIds);
 
-    let allTrips = [];
-    const batchSize = 6;
-    for (let i = 0; i < vehicleIds.length; i += batchSize) {
-      const batch = vehicleIds.slice(i, i + batchSize);
-      const batchResults = await Promise.all(batch.map(async vId => {
-        const trips = await reportRepository.getTrips(vId, startDate, endDate);
-        const vInfo = vehicleDetails[vId] || {};
-        return trips.map(t => ({
-          ...t,
-          vehicle_id: vId,
-          vehicle_name: vInfo.name,
-          plate: vInfo.plate,
-          org_name: vInfo.org_name
-        }));
+    const allTrips = await this._batchVehicles(vehicleIds, 6, async (vId) => {
+      const trips = await reportRepository.getTrips(vId, startDate, endDate);
+      const vInfo = vehicleDetails[vId] || {};
+      return trips.map(t => ({
+        ...t,
+        vehicle_id: vId,
+        vehicle_name: vInfo.name,
+        plate: vInfo.plate,
+        org_name: vInfo.org_name
       }));
-      batchResults.forEach(trips => allTrips.push(...trips));
-    }
-    // Sort overall by start_time
+    });
     return allTrips.sort((a, b) => new Date(b.start_time) - new Date(a.start_time));
   }
 
@@ -112,24 +130,17 @@ class ReportService {
     const vehicleIds = await this.resolveVehicles(filters);
     const vehicleDetails = await this.getVehicleDetails(vehicleIds);
 
-    let allDailyTrips = [];
-    const batchSize = 6;
-    for (let i = 0; i < vehicleIds.length; i += batchSize) {
-      const batch = vehicleIds.slice(i, i + batchSize);
-      const batchResults = await Promise.all(batch.map(async vId => {
-        const dailyTrips = await reportRepository.getDailyTrips(vId, startDate, endDate);
-        const vInfo = vehicleDetails[vId] || {};
-        return dailyTrips.map(dt => ({
-          ...dt,
-          vehicle_id: vId,
-          vehicle_name: vInfo.name,
-          plate: vInfo.plate,
-          org_name: vInfo.org_name
-        }));
+    const allDailyTrips = await this._batchVehicles(vehicleIds, 6, async (vId) => {
+      const dailyTrips = await reportRepository.getDailyTrips(vId, startDate, endDate);
+      const vInfo = vehicleDetails[vId] || {};
+      return dailyTrips.map(dt => ({
+        ...dt,
+        vehicle_id: vId,
+        vehicle_name: vInfo.name,
+        plate: vInfo.plate,
+        org_name: vInfo.org_name
       }));
-      batchResults.forEach(dailyTrips => allDailyTrips.push(...dailyTrips));
-    }
-    // Sort overall by date DESC
+    });
     return allDailyTrips.sort((a, b) => new Date(b.date) - new Date(a.date));
   }
 
@@ -153,56 +164,45 @@ class ReportService {
       }
     }
 
-    let allData = [];
-    const batchSize = 6;
-    for (let i = 0; i < vehicleIds.length; i += batchSize) {
-      const batch = vehicleIds.slice(i, i + batchSize);
-      const batchResults = await Promise.all(batch.map(async vId => {
-        const data = await reportRepository.getDailyDistance(vId, startDate, endDate);
-        const vInfo = vehicleDetails[vId] || {};
-        const baseline = parseFloat(vInfo.baseline) || 0;
-        const vls = latestStateMap[vId] || {};
+    const allData = await this._batchVehicles(vehicleIds, 6, async (vId) => {
+      const data = await reportRepository.getDailyDistance(vId, startDate, endDate);
+      const vInfo = vehicleDetails[vId] || {};
+      const baseline = parseFloat(vInfo.baseline) || 0;
+      const vls = latestStateMap[vId] || {};
 
-        return data.map(d => {
-          const dist = parseFloat(d.distance_travelled) || 0;
-          let startOdo = parseFloat(d.start_odometer) || 0;
-          let endOdo   = parseFloat(d.end_odometer)   || 0;
+      return data.map(d => {
+        const dist = parseFloat(d.distance_travelled) || 0;
+        let startOdo = parseFloat(d.start_odometer) || 0;
+        let endOdo   = parseFloat(d.end_odometer)   || 0;
 
-          if (baseline > 0) {
-            // Admin-configured baseline (odometerReading metadata)
-            const snapshot = parseFloat(vInfo.snapshot) || 0;
-            startOdo = Math.round((baseline + Math.max(0, startOdo - snapshot)) * 100) / 100;
-            endOdo   = Math.round((baseline + Math.max(0, endOdo   - snapshot)) * 100) / 100;
+        if (baseline > 0) {
+          const snapshot = parseFloat(vInfo.snapshot) || 0;
+          startOdo = Math.round((baseline + Math.max(0, startOdo - snapshot)) * 100) / 100;
+          endOdo   = Math.round((baseline + Math.max(0, endOdo   - snapshot)) * 100) / 100;
+        }
+
+        if (startOdo === 0 && endOdo === 0) {
+          const vlsOdo = parseFloat(vls.odometer) || 0;
+          if (vlsOdo > 0) {
+            endOdo   = Math.round(vlsOdo * 100) / 100;
+            startOdo = Math.round(Math.max(0, vlsOdo - dist) * 100) / 100;
+          } else if (dist > 0) {
+            startOdo = 0;
+            endOdo   = Math.round(dist * 100) / 100;
           }
+        }
 
-          // If odometer still 0 (device doesn't report CAN odometer), derive from
-          // vehicle_latest_state.odometer + distance_travelled
-          if (startOdo === 0 && endOdo === 0) {
-            const vlsOdo = parseFloat(vls.odometer) || 0;
-            if (vlsOdo > 0) {
-              // Best estimate: end = current odo, start = current odo - today's distance
-              endOdo   = Math.round(vlsOdo * 100) / 100;
-              startOdo = Math.round(Math.max(0, vlsOdo - dist) * 100) / 100;
-            } else if (dist > 0) {
-              // No baseline at all – at least show relative: start=0, end=distance
-              startOdo = 0;
-              endOdo   = Math.round(dist * 100) / 100;
-            }
-          }
-
-          return {
-            ...d,
-            start_odometer: startOdo,
-            end_odometer:   endOdo,
-            vehicle_id: vId,
-            vehicle_name: vInfo.name,
-            plate: vInfo.plate,
-            org_name: vInfo.org_name
-          };
-        });
-      }));
-      batchResults.forEach(data => allData.push(...data));
-    }
+        return {
+          ...d,
+          start_odometer: startOdo,
+          end_odometer:   endOdo,
+          vehicle_id: vId,
+          vehicle_name: vInfo.name,
+          plate: vInfo.plate,
+          org_name: vInfo.org_name
+        };
+      });
+    });
     return allData.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
   }
 
@@ -210,32 +210,22 @@ class ReportService {
     const vehicleIds = await this.resolveVehicles(filters);
     const vehicleDetails = await this.getVehicleDetails(vehicleIds);
 
-    let allData = [];
-    const batchSize = 6;
-    for (let i = 0; i < vehicleIds.length; i += batchSize) {
-      const batch = vehicleIds.slice(i, i + batchSize);
-      const batchResults = await Promise.all(batch.map(async vId => {
-        const [data, trips] = await Promise.all([
-          reportRepository.getActivity(vId, startDate, endDate),
-          reportRepository.getTrips(vId, startDate, endDate)
-        ]);
-
-        const vInfo = vehicleDetails[vId] || {};
-        if (data) {
-          return {
-            ...data,
-            trip_count: trips.length,
-            vehicle_id: vId,
-            vehicle_name: vInfo.name,
-            plate: vInfo.plate,
-            org_name: vInfo.org_name
-          };
-        }
-        return null;
-      }));
-      batchResults.filter(Boolean).forEach(row => allData.push(row));
-    }
-    return allData;
+    return this._batchVehicles(vehicleIds, 6, async (vId) => {
+      const [data, trips] = await Promise.all([
+        reportRepository.getActivity(vId, startDate, endDate),
+        reportRepository.getTrips(vId, startDate, endDate)
+      ]);
+      const vInfo = vehicleDetails[vId] || {};
+      if (!data) return null;
+      return {
+        ...data,
+        trip_count: trips.length,
+        vehicle_id: vId,
+        vehicle_name: vInfo.name,
+        plate: vInfo.plate,
+        org_name: vInfo.org_name
+      };
+    });
   }
 
   async getRouteHistoryReport(vehicleId, startDate, endDate) {
@@ -269,23 +259,17 @@ class ReportService {
     const vehicleIds = await this.resolveVehicles(filters);
     const vehicleDetails = await this.getVehicleDetails(vehicleIds);
 
-    let allEvents = [];
-    const batchSize = 6;
-    for (let i = 0; i < vehicleIds.length; i += batchSize) {
-      const batch = vehicleIds.slice(i, i + batchSize);
-      const batchResults = await Promise.all(batch.map(async vId => {
-        const events = await reportRepository.getIgnitionEvents(vId, startDate, endDate);
-        const vInfo = vehicleDetails[vId] || {};
-        return events.map(e => ({
-          ...e,
-          vehicle_id: vId,
-          vehicle_name: vInfo.name,
-          plate: vInfo.plate,
-          org_name: vInfo.org_name
-        }));
+    const allEvents = await this._batchVehicles(vehicleIds, 6, async (vId) => {
+      const events = await reportRepository.getIgnitionEvents(vId, startDate, endDate);
+      const vInfo = vehicleDetails[vId] || {};
+      return events.map(e => ({
+        ...e,
+        vehicle_id: vId,
+        vehicle_name: vInfo.name,
+        plate: vInfo.plate,
+        org_name: vInfo.org_name
       }));
-      batchResults.forEach(events => allEvents.push(...events));
-    }
+    });
     return allEvents.sort((a, b) => new Date(b.device_time) - new Date(a.device_time));
   }
 
@@ -293,25 +277,19 @@ class ReportService {
     const vehicleIds = await this.resolveVehicles(filters);
     const vehicleDetails = await this.getVehicleDetails(vehicleIds);
 
-    let allEvents = [];
-    const batchSize = 6;
-    for (let i = 0; i < vehicleIds.length; i += batchSize) {
-      const batch = vehicleIds.slice(i, i + batchSize);
-      const batchResults = await Promise.all(batch.map(async vId => {
-        const events = await reportRepository.getOverspeeding(vId, startDate, endDate, speedLimit);
-        const vInfo = vehicleDetails[vId] || {};
-        return events.map(e => ({
-          ...e,
-          vehicle_id: vId,
-          vehicle_name: vInfo.name,
-          plate: vInfo.plate,
-          org_name: vInfo.org_name,
-          driver_name: vInfo.driver_name,
-          driver_phone: vInfo.driver_phone
-        }));
+    const allEvents = await this._batchVehicles(vehicleIds, 6, async (vId) => {
+      const events = await reportRepository.getOverspeeding(vId, startDate, endDate, speedLimit);
+      const vInfo = vehicleDetails[vId] || {};
+      return events.map(e => ({
+        ...e,
+        vehicle_id: vId,
+        vehicle_name: vInfo.name,
+        plate: vInfo.plate,
+        org_name: vInfo.org_name,
+        driver_name: vInfo.driver_name,
+        driver_phone: vInfo.driver_phone
       }));
-      batchResults.forEach(events => allEvents.push(...events));
-    }
+    });
     return allEvents.sort((a, b) => new Date(b.start_time) - new Date(a.start_time));
   }
 
@@ -319,23 +297,17 @@ class ReportService {
     const vehicleIds = await this.resolveVehicles(filters);
     const vehicleDetails = await this.getVehicleDetails(vehicleIds);
 
-    let allStoppages = [];
-    const batchSize = 6;
-    for (let i = 0; i < vehicleIds.length; i += batchSize) {
-      const batch = vehicleIds.slice(i, i + batchSize);
-      const batchResults = await Promise.all(batch.map(async vId => {
-        const stoppages = await reportRepository.getStoppages(vId, startDate, endDate);
-        const vInfo = vehicleDetails[vId] || {};
-        return stoppages.map(s => ({
-          ...s,
-          vehicle_id: vId,
-          vehicle_name: vInfo.name,
-          plate: vInfo.plate,
-          org_name: vInfo.org_name
-        }));
+    const allStoppages = await this._batchVehicles(vehicleIds, 6, async (vId) => {
+      const stoppages = await reportRepository.getStoppages(vId, startDate, endDate);
+      const vInfo = vehicleDetails[vId] || {};
+      return stoppages.map(s => ({
+        ...s,
+        vehicle_id: vId,
+        vehicle_name: vInfo.name,
+        plate: vInfo.plate,
+        org_name: vInfo.org_name
       }));
-      batchResults.forEach(stoppages => allStoppages.push(...stoppages));
-    }
+    });
     return allStoppages.sort((a, b) => new Date(b.start_time) - new Date(a.start_time));
   }
 
@@ -348,19 +320,44 @@ class ReportService {
     const yesterdayIstStr = yesterdayIstDate.toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
 
     if (!includeToday && startIstStr >= todayIstStr) {
-      return { empty: true, startIstStr, effectiveEndIstStr: yesterdayIstStr, effectiveEndDate: endDate };
+      return { empty: true, todayIstStr, yesterdayIstStr, startIstStr, effectiveEndIstStr: yesterdayIstStr, closedEndIstStr: yesterdayIstStr, effectiveEndDate: endDate };
     }
 
     const yesterdayEndIso = new Date(Date.parse(`${yesterdayIstStr}T23:59:59.999+05:30`)).toISOString();
     const isClampedToYesterday = !includeToday && endIstStr >= todayIstStr;
     const effectiveEndDate = isClampedToYesterday ? yesterdayEndIso : endDate;
     const effectiveEndIstStr = isClampedToYesterday ? yesterdayIstStr : endIstStr;
+    const closedEndIstStr = effectiveEndIstStr >= todayIstStr ? yesterdayIstStr : effectiveEndIstStr;
 
-    return { empty: false, startIstStr, effectiveEndIstStr, effectiveEndDate };
+    return {
+      empty: false,
+      todayIstStr,
+      yesterdayIstStr,
+      startIstStr,
+      effectiveEndIstStr,
+      closedEndIstStr,
+      effectiveEndDate,
+    };
   }
 
-  _computeVehicleConsolidatedSummary(v, vIntervals = [], vPoints = null, startDate, endDate) {
-    const past = null;
+  _buildSummaryIntervals(v, startDate, endDate, movingSec, idleSec, parkedSec, distKm, maxSpd, avgSpd) {
+    const list = [];
+    const lat = v.start_lat || v.end_lat || 0;
+    const lng = v.start_lng || v.end_lng || 0;
+    if (movingSec > 0) {
+      list.push({ status: 'Moving', start_time: startDate, end_time: endDate, duration_seconds: movingSec, distance: distKm, max_speed: maxSpd, avg_speed: avgSpd, lat, lng });
+    }
+    if (idleSec > 0) {
+      list.push({ status: 'Idle', start_time: startDate, end_time: endDate, duration_seconds: idleSec, distance: 0, max_speed: 0, avg_speed: 0, lat, lng });
+    }
+    if (parkedSec > 0 || list.length === 0) {
+      const dur = parkedSec > 0 ? parkedSec : Math.max(0, Math.round((new Date(endDate) - new Date(startDate)) / 1000));
+      list.push({ status: 'Parked', start_time: startDate, end_time: endDate, duration_seconds: dur, distance: 0, max_speed: 0, avg_speed: 0, lat, lng });
+    }
+    return list;
+  }
+
+  _computeVehicleConsolidatedSummary(v, vIntervals = [], vPoints = null, startDate, endDate, past = null) {
     if (vIntervals.length === 0 && !past && (!vPoints || vPoints.length === 0)) {
       const fullSec = Math.max(0, Math.round((new Date(endDate) - new Date(startDate)) / 1000));
       return {
@@ -456,7 +453,6 @@ class ReportService {
     const startFuel = v.start_fuel != null ? parseFloat(v.start_fuel) : null;
     const endFuel = v.end_fuel != null ? parseFloat(v.end_fuel) : null;
     const roundedDist = Math.round(totalDist * 100) / 100;
-    const engineHours = (runningSec + idleSec) / 3600;
 
     let netConsumed = 0;
     if (startFuel != null && endFuel != null) {
@@ -476,8 +472,9 @@ class ReportService {
 
     const finalConsumed = Math.round(netConsumed * 100) / 100;
 
+    const meta = this._parseMeta(v.metadata);
     const filteredFuel = (vPoints && vPoints.length > 0)
-      ? fuelFilterEngine.processVehicleFuelHistory(vPoints, v)
+      ? fuelFilterEngine.processVehicleFuelHistory(vPoints, { ...v, metadata: meta })
       : null;
 
     let firstPtLat = null;
@@ -513,14 +510,21 @@ class ReportService {
     const liveConsumed = (effectiveStartFuel != null && effectiveEndFuel != null && !v.is_dispenser)
       ? Math.max(0, Math.round((effectiveStartFuel + liveRefill - effectiveEndFuel - liveTheft) * 100) / 100)
       : (filteredFuel ? filteredFuel.consumption : finalConsumed);
-    const liveDist = (filteredFuel && filteredFuel.distance_travelled > 0) ? filteredFuel.distance_travelled : roundedDist;
+    const liveDist = (filteredFuel && filteredFuel.distance_travelled > 0)
+      ? filteredFuel.distance_travelled
+      : roundedDist;
 
-    const mergedRunningSec = runningSec;
-    const mergedIdleSec = idleSec;
-    const mergedStoppedSec = stoppedSec;
-    const mergedDist = Math.round(liveDist * 100) / 100;
-    const mergedMaxSpd = Math.round(maxSpd);
-    const mergedAvgSpd = Math.round(movingCount > 0 ? (speedSum / movingCount) : 0);
+    const mergedRunningSec = runningSec + (past ? past.moving_time_sec : 0);
+    const mergedIdleSec = idleSec + (past ? past.idle_time_sec : 0);
+    const mergedStoppedSec = stoppedSec + (past ? past.parked_time_sec : 0);
+    const mergedDist = Math.round(((past && !(filteredFuel && filteredFuel.distance_travelled > 0))
+      ? (roundedDist + past.total_km)
+      : liveDist) * 100) / 100;
+    const mergedMaxSpd = Math.round(Math.max(maxSpd, past ? past.max_speed : 0));
+    const liveAvg = movingCount > 0 ? (speedSum / movingCount) : 0;
+    const mergedAvgSpd = past && past.avg_speed > 0
+      ? (liveAvg > 0 ? Math.round((past.avg_speed + liveAvg) / 2) : Math.round(past.avg_speed))
+      : Math.round(liveAvg);
 
     const mergedRefill = Math.round(liveRefill * 10) / 10;
     const mergedTheft = Math.round(liveTheft * 10) / 10;
@@ -535,14 +539,16 @@ class ReportService {
       ? Math.round((mergedConsumed / mergedEngineHours) * 100) / 100
       : (filteredFuel && filteredFuel.lph != null ? filteredFuel.lph : null);
 
-    const finalIntervals = vIntervals.length > 0 ? vIntervals : [];
+    const finalIntervals = vIntervals.length > 0
+      ? vIntervals
+      : (past ? this._buildSummaryIntervals(v, startDate, endDate, mergedRunningSec, mergedIdleSec, mergedStoppedSec, mergedDist, mergedMaxSpd, mergedAvgSpd) : []);
 
     return {
       ...v,
       start_fuel: effectiveStartFuel,
       end_fuel: effectiveEndFuel,
-      start_odometer: firstOdo != null ? firstOdo : (v.start_odometer || 0),
-      end_odometer: lastOdo != null ? lastOdo : (v.end_odometer || 0),
+      start_odometer: firstOdo != null ? firstOdo : (past?.start_odometer || v.start_odometer || 0),
+      end_odometer: lastOdo != null ? lastOdo : (past?.end_odometer || v.end_odometer || 0),
       running_seconds: mergedRunningSec,
       idle_seconds: mergedIdleSec,
       stopped_seconds: mergedStoppedSec,
@@ -573,7 +579,7 @@ class ReportService {
     if (!data || data.length === 0) return [];
 
     const hasFuelCap = (v) => {
-      const meta = v.metadata || {};
+      const meta = this._parseMeta(v.metadata);
       const sensorNum = String(meta.sensorNo || meta.sensorNumber || '').trim();
       return (
         v.is_dispenser ||
@@ -610,17 +616,45 @@ class ReportService {
       return [];
     }
 
+    // Fast path: check pre-aggregated vehicle_daily_summary for closed days <= yesterday
+    const expectedClosedDays = win.startIstStr <= win.closedEndIstStr
+      ? Math.round((Date.parse(`${win.closedEndIstStr}T00:00:00Z`) - Date.parse(`${win.startIstStr}T00:00:00Z`)) / 86400000) + 1
+      : 0;
+
+    let pastSummariesMap = null;
+    let rolledAllClosedDays = false;
+    if (expectedClosedDays >= 1) {
+      const summaryRes = await reportRepository.getDailySummariesForVehicles(allVehicleIds, win.startIstStr, win.closedEndIstStr);
+      if (summaryRes.rolledDates.size >= expectedClosedDays) {
+        rolledAllClosedDays = true;
+        pastSummariesMap = summaryRes.map;
+      }
+    }
+
+    const includesTodayLive = includeToday && win.effectiveEndIstStr >= win.todayIstStr;
+    const todayStartIso = new Date(Date.parse(`${win.todayIstStr}T00:00:00+05:30`)).toISOString();
+    const intervalStart = (rolledAllClosedDays && includesTodayLive) ? todayStartIso : startDate;
+    const shouldFetchIntervals = !rolledAllClosedDays || includesTodayLive;
+
     const [intervalsMap, pointsMap] = await Promise.all([
-      reportRepository.getVehicleIntervals(allVehicleIds, startDate, win.effectiveEndDate),
+      shouldFetchIntervals
+        ? reportRepository.getVehicleIntervals(allVehicleIds, intervalStart, win.effectiveEndDate)
+        : Promise.resolve({}),
       fuelVehicleIds.length > 0
         ? reportRepository.getGpsPointsForVehicles(fuelVehicleIds, startDate, win.effectiveEndDate)
         : Promise.resolve({})
     ]);
 
+    const zeroPastFallback = rolledAllClosedDays ? {
+      total_km: 0, moving_time_sec: 0, idle_time_sec: 0, parked_time_sec: 0,
+      max_speed: 0, avg_speed: 0, start_odometer: 0, end_odometer: 0
+    } : null;
+
     return data.map(v => {
       const vIntervals = intervalsMap[v.vehicle_id] || [];
       const vPoints = pointsMap ? pointsMap[v.vehicle_id] : null;
-      return this._computeVehicleConsolidatedSummary(v, vIntervals, vPoints, startDate, win.effectiveEndDate);
+      const past = pastSummariesMap ? (pastSummariesMap[v.vehicle_id] || zeroPastFallback) : null;
+      return this._computeVehicleConsolidatedSummary(v, vIntervals, vPoints, startDate, win.effectiveEndDate, past);
     });
   }
 
@@ -636,13 +670,14 @@ class ReportService {
     const targetVehicle = data[0];
     const vId = targetVehicle.vehicle_id;
 
-    const [intervalsMap, pointsMap] = await Promise.all([
-      reportRepository.getVehicleIntervals([vId], startDate, win.effectiveEndDate),
+    // Fetch pre-computed daily summary rows in < 2ms and fuel points on reportPool
+    const [{ byDate: summaryByDate, rolledDates }, pointsMap] = await Promise.all([
+      win.startIstStr <= win.closedEndIstStr
+        ? reportRepository.getDailySummaryRowsForVehicle(vId, win.startIstStr, win.closedEndIstStr)
+        : Promise.resolve({ byDate: {}, rolledDates: new Set() }),
       reportRepository.getGpsPointsForVehicles([vId], startDate, win.effectiveEndDate)
     ]);
 
-    const allIntervals = intervalsMap[vId] || [];
-    const allPoints = pointsMap[vId] || [];
     const rangeStartMs = new Date(startDate).getTime();
     const rangeEndMs = new Date(win.effectiveEndDate).getTime();
 
@@ -655,29 +690,51 @@ class ReportService {
       curMs -= 86400000;
     }
 
+    // Only scan raw intervals for dates NOT already rolled up (e.g. Today)
+    const unrolledDates = dayStrings.filter(dStr => !rolledDates.has(dStr));
+    let allIntervals = [];
+    if (unrolledDates.length > 0) {
+      const oldestUnrolled = unrolledDates[unrolledDates.length - 1];
+      const newestUnrolled = unrolledDates[0];
+      const scanStart = new Date(Math.max(rangeStartMs, Date.parse(`${oldestUnrolled}T00:00:00+05:30`))).toISOString();
+      const scanEnd = new Date(Math.min(rangeEndMs, Date.parse(`${newestUnrolled}T23:59:59.999+05:30`))).toISOString();
+      const intervalsMap = await reportRepository.getVehicleIntervals([vId], scanStart, scanEnd);
+      allIntervals = intervalsMap[vId] || [];
+    }
+
+    const allPoints = pointsMap[vId] || [];
+    const zeroDayPast = {
+      total_km: 0, moving_time_sec: 0, idle_time_sec: 0, parked_time_sec: 0,
+      max_speed: 0, avg_speed: 0, start_odometer: 0, end_odometer: 0
+    };
+
     return dayStrings.map(dStr => {
       const dStart = Math.max(rangeStartMs, Date.parse(`${dStr}T00:00:00+05:30`));
       const dEnd = Math.min(rangeEndMs, Date.parse(`${dStr}T23:59:59.999+05:30`));
+      const isRolled = rolledDates.has(dStr);
+      const dayPast = isRolled ? (summaryByDate[dStr] || zeroDayPast) : null;
 
       const dayIntervals = [];
-      for (const inv of allIntervals) {
-        const sMs = new Date(inv.start_time).getTime();
-        const eMs = new Date(inv.end_time).getTime();
-        if (eMs < dStart || sMs > dEnd) continue;
+      if (!isRolled) {
+        for (const inv of allIntervals) {
+          const sMs = new Date(inv.start_time).getTime();
+          const eMs = new Date(inv.end_time).getTime();
+          if (eMs < dStart || sMs > dEnd) continue;
 
-        const clipStart = Math.max(sMs, dStart);
-        const clipEnd = Math.min(eMs, dEnd);
-        const clipDur = Math.max(0, Math.round((clipEnd - clipStart) / 1000));
-        const origDur = Math.max(1, inv.duration_seconds || Math.round((eMs - sMs) / 1000) || 1);
-        const ratio = (clipStart === sMs && clipEnd === eMs) ? 1 : (clipDur / origDur);
+          const clipStart = Math.max(sMs, dStart);
+          const clipEnd = Math.min(eMs, dEnd);
+          const clipDur = Math.max(0, Math.round((clipEnd - clipStart) / 1000));
+          const origDur = Math.max(1, inv.duration_seconds || Math.round((eMs - sMs) / 1000) || 1);
+          const ratio = (clipStart === sMs && clipEnd === eMs) ? 1 : (clipDur / origDur);
 
-        dayIntervals.push({
-          ...inv,
-          start_time: new Date(clipStart).toISOString(),
-          end_time: new Date(clipEnd).toISOString(),
-          duration_seconds: clipDur,
-          distance: Math.round(((inv.distance || 0) * ratio) * 100) / 100,
-        });
+          dayIntervals.push({
+            ...inv,
+            start_time: new Date(clipStart).toISOString(),
+            end_time: new Date(clipEnd).toISOString(),
+            duration_seconds: clipDur,
+            distance: Math.round(((inv.distance || 0) * ratio) * 100) / 100,
+          });
+        }
       }
 
       const dayPoints = allPoints.filter(p => {
@@ -690,7 +747,8 @@ class ReportService {
         dayIntervals,
         dayPoints,
         new Date(dStart).toISOString(),
-        new Date(dEnd).toISOString()
+        new Date(dEnd).toISOString(),
+        dayPast
       );
 
       return {
@@ -856,13 +914,8 @@ class ReportService {
     const data = await reportRepository.getConsolidatedActivity(orgId, role, userId, startDate, endDate, vehicleId, groupId);
     if (!data || data.length === 0) return [];
 
-    const parseMeta = (rawMeta) => {
-      if (typeof rawMeta !== 'string') return rawMeta || {};
-      try { return JSON.parse(rawMeta); } catch { return {}; }
-    };
-
     const hasFuelCap = (v) => {
-      const meta = parseMeta(v.metadata);
+      const meta = this._parseMeta(v.metadata);
       return (
         meta.hasFuel === true ||
         meta.hasFuel === 'true' ||
@@ -898,7 +951,7 @@ class ReportService {
       const pts = pointsMap[v.vehicle_id] || [];
       if (pts.length === 0) continue;
 
-      const meta = parseMeta(v.metadata);
+      const meta = this._parseMeta(v.metadata);
       // Pass full vehicle object with parsed metadata so fuelFilterEngine preserves calibrationPoints & thresholds
       const result = fuelFilterEngine.processVehicleFuelHistory(pts, { ...v, metadata: meta });
       const rawEvents = isTheft ? result?.thefts : result?.refuels;

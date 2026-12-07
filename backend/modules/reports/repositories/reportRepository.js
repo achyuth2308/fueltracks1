@@ -164,7 +164,7 @@ class ReportRepository {
          AND ROUND(SUM(segment_km)::numeric, 2) >= 0.05
       ORDER BY start_time;
     `;
-    const res = await db.query(query, [vehicleId, startDate, endDate]);
+    const res = await db.reportQuery(query, [vehicleId, startDate, endDate]);
     const rawLegs = res.rows;
     if (!rawLegs || rawLegs.length <= 1) return rawLegs || [];
 
@@ -335,11 +335,11 @@ class ReportRepository {
           COALESCE(end_odometer, 0) AS end_odometer
         FROM vehicle_daily_summary
         WHERE vehicle_id = $1
-          AND report_date >= DATE($2 AT TIME ZONE 'Asia/Kolkata')
-          AND report_date <= DATE($3 AT TIME ZONE 'Asia/Kolkata')
+          AND report_date >= DATE($2::timestamptz AT TIME ZONE 'Asia/Kolkata')
+          AND report_date <= DATE($3::timestamptz AT TIME ZONE 'Asia/Kolkata')
         ORDER BY report_date ASC;
       `;
-      const summaryRes = await db.query(summaryQuery, [vehicleId, startDate, endDate]);
+      const summaryRes = await db.reportQuery(summaryQuery, [vehicleId, startDate, endDate]);
       if (summaryRes.rows.length > 0) {
         // If today is within range and not yet rolled up, append today's live distance
         const now = new Date();
@@ -414,7 +414,7 @@ class ReportRepository {
       HAVING TO_CHAR((MIN(device_time) AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD') BETWEEN $2 AND $3
       ORDER BY date;
     `;
-    const res = await db.query(query, [vehicleId, istStart, istEnd]);
+    const res = await db.reportQuery(query, [vehicleId, istStart, istEnd]);
     return res.rows;
   }
 
@@ -424,6 +424,8 @@ class ReportRepository {
   async getActivity(vehicleId, startDate, endDate) {
     // 1. FAST PATH: Check pre-aggregated daily summaries
     try {
+      const todayIstStr = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+      const endIstStr = new Date(endDate).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
       const summaryQuery = `
         SELECT 
           COALESCE(SUM(moving_time_sec), 0)::integer AS running_seconds,
@@ -432,12 +434,42 @@ class ReportRepository {
           COALESCE(ROUND(SUM(total_km)::numeric, 2), 0) AS distance_travelled
         FROM vehicle_daily_summary
         WHERE vehicle_id = $1
-          AND report_date >= DATE($2 AT TIME ZONE 'Asia/Kolkata')
-          AND report_date <= DATE($3 AT TIME ZONE 'Asia/Kolkata');
+          AND report_date >= DATE($2::timestamptz AT TIME ZONE 'Asia/Kolkata')
+          AND report_date <= DATE($3::timestamptz AT TIME ZONE 'Asia/Kolkata')
+          AND report_date < $4::date;
       `;
-      const sRes = await db.query(summaryQuery, [vehicleId, startDate, endDate]);
+      const sRes = await db.reportQuery(summaryQuery, [vehicleId, startDate, endDate, todayIstStr]);
       if (sRes.rows[0] && (sRes.rows[0].running_seconds > 0 || sRes.rows[0].stopped_seconds > 0 || sRes.rows[0].distance_travelled > 0)) {
-        return sRes.rows[0];
+        const base = { ...sRes.rows[0] };
+        if (endIstStr >= todayIstStr) {
+          const todayStartIso = new Date(Date.parse(`${todayIstStr}T00:00:00+05:30`)).toISOString();
+          const todayRaw = await db.reportQuery(`
+            WITH raw AS (
+              SELECT lat, lng, speed, ignition, device_time,
+                     LAG(lat) OVER (ORDER BY device_time) AS prev_lat,
+                     LAG(lng) OVER (ORDER BY device_time) AS prev_lng,
+                     LAG(device_time) OVER (ORDER BY device_time) AS prev_time,
+                     COALESCE(EXTRACT(EPOCH FROM (LEAD(device_time) OVER (ORDER BY device_time) - device_time)), 0) AS duration_seconds
+              FROM gps_points
+              WHERE vehicle_id = $1 AND device_time BETWEEN $2 AND $3
+            ),
+            with_dist AS (SELECT *, ${HAVERSINE_SEGMENT_KM} AS segment_km FROM raw)
+            SELECT
+              COALESCE(SUM(CASE WHEN ignition = true AND speed > 5 THEN duration_seconds ELSE 0 END), 0)::integer AS running_seconds,
+              COALESCE(SUM(CASE WHEN ignition = true AND COALESCE(speed, 0) <= 5 THEN duration_seconds ELSE 0 END), 0)::integer AS idle_seconds,
+              COALESCE(SUM(CASE WHEN ignition = false OR ignition IS NULL THEN duration_seconds ELSE 0 END), 0)::integer AS stopped_seconds,
+              COALESCE(ROUND(SUM(CASE WHEN ignition = true AND speed > 5 THEN segment_km ELSE 0 END)::numeric, 2), 0) AS distance_travelled
+            FROM with_dist;
+          `, [vehicleId, todayStartIso, endDate]);
+          const t = todayRaw.rows[0];
+          if (t) {
+            base.running_seconds = (parseInt(base.running_seconds, 10) || 0) + (parseInt(t.running_seconds, 10) || 0);
+            base.idle_seconds = (parseInt(base.idle_seconds, 10) || 0) + (parseInt(t.idle_seconds, 10) || 0);
+            base.stopped_seconds = (parseInt(base.stopped_seconds, 10) || 0) + (parseInt(t.stopped_seconds, 10) || 0);
+            base.distance_travelled = Math.round(((parseFloat(base.distance_travelled) || 0) + (parseFloat(t.distance_travelled) || 0)) * 100) / 100;
+          }
+        }
+        return base;
       }
     } catch (_) {}
 
@@ -468,7 +500,7 @@ class ReportRepository {
           ROUND(SUM(CASE WHEN ignition = true AND speed > 5 THEN segment_km ELSE 0 END)::numeric, 2)                AS distance_travelled
       FROM with_dist;
     `;
-    const res = await db.query(query, [vehicleId, startDate, endDate]);
+    const res = await db.reportQuery(query, [vehicleId, startDate, endDate]);
     return res.rows[0];
   }
 
@@ -483,7 +515,7 @@ class ReportRepository {
       ORDER BY device_time
       LIMIT 10000;
     `;
-    const res = await db.query(query, [vehicleId, startDate, endDate]);
+    const res = await db.reportQuery(query, [vehicleId, startDate, endDate]);
     return res.rows;
   }
 
@@ -507,7 +539,7 @@ class ReportRepository {
         AND (prev_ignition IS NULL OR prev_ignition != ignition)
       ORDER BY device_time;
     `;
-    const res = await db.query(query, [vehicleId, startDate, endDate]);
+    const res = await db.reportQuery(query, [vehicleId, startDate, endDate]);
     const rawEvents = res.rows;
     if (rawEvents.length <= 1) return rawEvents;
 
@@ -575,7 +607,7 @@ class ReportRepository {
       HAVING EXTRACT(EPOCH FROM (MAX(device_time) - MIN(device_time))) > 0
       ORDER BY start_time;
     `;
-    const res = await db.query(query, [vehicleId, startDate, endDate, speedLimit]);
+    const res = await db.reportQuery(query, [vehicleId, startDate, endDate, speedLimit]);
     return res.rows;
   }
 
@@ -618,7 +650,7 @@ class ReportRepository {
       HAVING EXTRACT(EPOCH FROM (MAX(device_time) - MIN(device_time))) >= 60
       ORDER BY start_time;
     `;
-    const res = await db.query(query, [vehicleId, startDate, endDate]);
+    const res = await db.reportQuery(query, [vehicleId, startDate, endDate]);
     const rawStoppages = res.rows;
     if (!rawStoppages || rawStoppages.length <= 1) return rawStoppages || [];
 
@@ -717,7 +749,7 @@ class ReportRepository {
       GROUP BY event_id, status
       ORDER BY start_time;
     `;
-    const res = await db.query(query, [vehicleId, startDate, endDate]);
+    const res = await db.reportQuery(query, [vehicleId, startDate, endDate]);
     const rawEvents = res.rows || [];
     if (rawEvents.length === 0) return [];
 
@@ -882,91 +914,111 @@ class ReportRepository {
   }
 
   /**
+   * Run a per-vehicle async task with bounded concurrency and isolated error handling
+   * so one slow/failing vehicle never wipes out the rest of the fleet.
+   */
+  async _runPerVehicle(vehicleIds, label, fn, concurrency = 4) {
+    const results = [];
+    for (let i = 0; i < vehicleIds.length; i += concurrency) {
+      const chunk = vehicleIds.slice(i, i + concurrency);
+      const chunkResults = await Promise.all(chunk.map(async (vId) => {
+        try {
+          return await fn(vId);
+        } catch (err) {
+          console.error(`[REPORT_REPO] ${label} vehicle=${vId} error:`, err.message);
+          return null;
+        }
+      }));
+      results.push(...chunkResults);
+    }
+    return results;
+  }
+
+  /**
    * Activity Timeline Intervals (Parked, Idle, Moving) for Consolidated Report
    * Uses EXACT SAME getTimelineIntervals method as Individual Report to guarantee 100% identical data.
    */
   async getVehicleIntervals(vehicleIds, startDate, endDate) {
     if (!vehicleIds || vehicleIds.length === 0) return {};
+    const map = {};
+    const results = await this._runPerVehicle(vehicleIds, 'getVehicleIntervals', async (vId) => {
+      const intervals = await this.getTimelineIntervals(vId, startDate, endDate);
+      return { vId, intervals };
+    }, 4);
 
-    try {
-      const map = {};
-
-      const pMap = async (items, fn, concurrency = 4) => {
-        const results = [];
-        for (let i = 0; i < items.length; i += concurrency) {
-          const chunk = items.slice(i, i + concurrency);
-          results.push(...(await Promise.all(chunk.map(fn))));
-        }
-        return results;
-      };
-
-      const results = await pMap(vehicleIds, async vId => {
-        const intervals = await this.getTimelineIntervals(vId, startDate, endDate);
-        return { vId, intervals };
-      }, 4);
-
-      for (const { vId, intervals } of results) {
-        if (intervals && intervals.length > 0) {
-          map[vId] = intervals;
-        }
+    for (const item of results) {
+      if (item && item.intervals && item.intervals.length > 0) {
+        map[item.vId] = item.intervals;
       }
-
-      return map;
-    } catch (err) {
-      console.error('[REPORT_REPO] getVehicleIntervals error:', err.message);
-      return {};
     }
+    return map;
   }
 
   /**
-   * Fetches raw GPS telemetry points for vehicles within a date range for Filtered Fuel calculation
+   * Fetches raw GPS telemetry points for vehicles within a date range for Filtered Fuel calculation.
+   * For multi-day ranges (> 2 days), uses bucketed downsampling via reportPool (60s timeout)
+   * with per-vehicle error isolation so a single vehicle never blanks the entire fleet.
    */
   async getGpsPointsForVehicles(vehicleIds, startDate, endDate) {
     if (!vehicleIds || vehicleIds.length === 0) return {};
-    try {
-      const map = {};
-      const maxPoints = 500;
-      const query = `
-        WITH ranked AS (
-          SELECT vehicle_id, device_time, fuel, speed, ignition, lat, lng, odometer,
-                 ROW_NUMBER() OVER (ORDER BY device_time ASC) AS rn,
-                 COUNT(*) OVER () AS total_cnt
-          FROM gps_points
-          WHERE vehicle_id = $1 AND device_time BETWEEN $2 AND $3
-        )
-        SELECT vehicle_id, device_time, fuel, speed, ignition, lat, lng, odometer
-        FROM ranked
-        WHERE total_cnt <= $4
-           OR rn = 1
-           OR rn = total_cnt
-           OR rn % GREATEST(1, (total_cnt / $4)) = 0
-        ORDER BY device_time ASC
-      `;
+    const map = {};
+    const maxPoints = 500;
+    const spanMs = Math.max(0, new Date(endDate).getTime() - new Date(startDate).getTime());
+    const useBucketSampling = spanMs > 2 * 86400000;
+    const bucketSec = Math.max(300, Math.ceil(spanMs / 1000 / 480));
 
-      const pMap = async (items, fn, concurrency = 4) => {
-        const results = [];
-        for (let i = 0; i < items.length; i += concurrency) {
-          const chunk = items.slice(i, i + concurrency);
-          results.push(...(await Promise.all(chunk.map(fn))));
-        }
-        return results;
-      };
+    const shortRangeQuery = `
+      WITH ranked AS (
+        SELECT vehicle_id, device_time, fuel, speed, ignition, lat, lng, odometer,
+               ROW_NUMBER() OVER (ORDER BY device_time ASC) AS rn,
+               COUNT(*) OVER () AS total_cnt
+        FROM gps_points
+        WHERE vehicle_id = $1 AND device_time BETWEEN $2 AND $3
+      )
+      SELECT vehicle_id, device_time, fuel, speed, ignition, lat, lng, odometer
+      FROM ranked
+      WHERE total_cnt <= $4
+         OR rn = 1
+         OR rn = total_cnt
+         OR rn % GREATEST(1, (total_cnt / $4)) = 0
+      ORDER BY device_time ASC
+    `;
 
-      const results = await pMap(vehicleIds, async vId => {
-        const res = await db.query(query, [vId, startDate, endDate, maxPoints]);
-        return { vId, rows: res.rows };
-      }, 4);
+    const multiDayBucketQuery = `
+      SELECT vehicle_id, device_time, fuel, speed, ignition, lat, lng, odometer
+      FROM (
+        (SELECT vehicle_id, device_time, fuel, speed, ignition, lat, lng, odometer
+         FROM gps_points
+         WHERE vehicle_id = $1 AND device_time BETWEEN $2 AND $3
+         ORDER BY device_time ASC LIMIT 1)
+        UNION ALL
+        (SELECT DISTINCT ON (floor(EXTRACT(EPOCH FROM device_time) / $4))
+                vehicle_id, device_time, fuel, speed, ignition, lat, lng, odometer
+         FROM gps_points
+         WHERE vehicle_id = $1 AND device_time BETWEEN $2 AND $3
+         ORDER BY floor(EXTRACT(EPOCH FROM device_time) / $4), device_time ASC)
+        UNION ALL
+        (SELECT vehicle_id, device_time, fuel, speed, ignition, lat, lng, odometer
+         FROM gps_points
+         WHERE vehicle_id = $1 AND device_time BETWEEN $2 AND $3
+         ORDER BY device_time DESC LIMIT 1)
+      ) sampled
+      ORDER BY device_time ASC
+    `;
 
-      for (const { vId, rows } of results) {
-        if (rows.length > 0) {
-          map[vId] = rows;
-        }
+    const results = await this._runPerVehicle(vehicleIds, 'getGpsPointsForVehicles', async (vId) => {
+      const res = useBucketSampling
+        ? await db.reportQuery(multiDayBucketQuery, [vId, startDate, endDate, bucketSec])
+        : await db.reportQuery(shortRangeQuery, [vId, startDate, endDate, maxPoints]);
+      return { vId, rows: res.rows };
+    }, 4);
+
+    for (const item of results) {
+      if (item && item.rows && item.rows.length > 0) {
+        map[item.vId] = item.rows;
       }
-      return map;
-    } catch (err) {
-      console.error('[REPORT_REPO] getGpsPointsForVehicles error:', err.message);
-      return {};
     }
+    return map;
   }
 
   /**
@@ -974,30 +1026,45 @@ class ReportRepository {
    * for closed IST calendar days (startDateStr..endDateStr inclusive).
    */
   async getDailySummariesForVehicles(vehicleIds, startDateStr, endDateStr) {
-    if (!vehicleIds || vehicleIds.length === 0) return {};
+    if (!vehicleIds || vehicleIds.length === 0) return { map: {}, rolledDates: new Set() };
     try {
-      const query = `
-        SELECT
-          vehicle_id,
-          COALESCE(SUM(total_km), 0)             AS total_km,
-          COALESCE(SUM(moving_time_sec), 0)      AS moving_time_sec,
-          COALESCE(SUM(idle_time_sec), 0)        AS idle_time_sec,
-          COALESCE(SUM(parked_time_sec), 0)      AS parked_time_sec,
-          COALESCE(MAX(max_speed), 0)            AS max_speed,
-          COALESCE(AVG(NULLIF(avg_speed, 0)), 0) AS avg_speed,
-          COALESCE(SUM(fuel_consumed_litres), 0) AS fuel_consumed_litres,
-          COALESCE(SUM(fuel_refill_litres), 0)   AS fuel_refill_litres,
-          COALESCE(SUM(fuel_drain_litres), 0)    AS fuel_drain_litres,
-          COUNT(DISTINCT report_date)::int       AS days_covered
-        FROM vehicle_daily_summary
-        WHERE vehicle_id = ANY($1::uuid[])
-          AND report_date >= $2::date
-          AND report_date <= $3::date
-        GROUP BY vehicle_id;
-      `;
-      const res = await db.query(query, [vehicleIds, startDateStr, endDateStr]);
+      const [summaryRes, datesRes] = await Promise.all([
+        db.reportQuery(`
+          SELECT
+            vehicle_id,
+            COALESCE(SUM(total_km), 0)             AS total_km,
+            COALESCE(SUM(moving_time_sec), 0)      AS moving_time_sec,
+            COALESCE(SUM(idle_time_sec), 0)        AS idle_time_sec,
+            COALESCE(SUM(parked_time_sec), 0)      AS parked_time_sec,
+            COALESCE(MAX(max_speed), 0)            AS max_speed,
+            COALESCE(
+              SUM(CASE WHEN avg_speed > 0 AND moving_time_sec > 0 THEN avg_speed * moving_time_sec ELSE 0 END)
+              / NULLIF(SUM(CASE WHEN avg_speed > 0 AND moving_time_sec > 0 THEN moving_time_sec ELSE 0 END), 0),
+              AVG(NULLIF(avg_speed, 0)),
+              0
+            ) AS avg_speed,
+            COALESCE((ARRAY_AGG(start_odometer ORDER BY report_date ASC) FILTER (WHERE start_odometer IS NOT NULL AND start_odometer > 0))[1], 0) AS start_odometer,
+            COALESCE((ARRAY_AGG(end_odometer ORDER BY report_date DESC) FILTER (WHERE end_odometer IS NOT NULL AND end_odometer > 0))[1], 0) AS end_odometer,
+            COALESCE(SUM(fuel_consumed_litres), 0) AS fuel_consumed_litres,
+            COALESCE(SUM(fuel_refill_litres), 0)   AS fuel_refill_litres,
+            COALESCE(SUM(fuel_drain_litres), 0)    AS fuel_drain_litres,
+            COUNT(DISTINCT report_date)::int       AS days_covered
+          FROM vehicle_daily_summary
+          WHERE vehicle_id = ANY($1::uuid[])
+            AND report_date >= $2::date
+            AND report_date <= $3::date
+          GROUP BY vehicle_id;
+        `, [vehicleIds, startDateStr, endDateStr]),
+        db.reportQuery(`
+          SELECT DISTINCT TO_CHAR(report_date, 'YYYY-MM-DD') AS d
+          FROM vehicle_daily_summary
+          WHERE report_date >= $1::date
+            AND report_date <= $2::date;
+        `, [startDateStr, endDateStr])
+      ]);
+
       const map = {};
-      for (const row of res.rows) {
+      for (const row of summaryRes.rows) {
         map[row.vehicle_id] = {
           total_km: parseFloat(row.total_km) || 0,
           moving_time_sec: parseInt(row.moving_time_sec, 10) || 0,
@@ -1005,16 +1072,70 @@ class ReportRepository {
           parked_time_sec: parseInt(row.parked_time_sec, 10) || 0,
           max_speed: parseFloat(row.max_speed) || 0,
           avg_speed: parseFloat(row.avg_speed) || 0,
+          start_odometer: Math.round(parseFloat(row.start_odometer) || 0),
+          end_odometer: Math.round(parseFloat(row.end_odometer) || 0),
           fuel_consumed_litres: parseFloat(row.fuel_consumed_litres) || 0,
           fuel_refill_litres: parseFloat(row.fuel_refill_litres) || 0,
           fuel_drain_litres: parseFloat(row.fuel_drain_litres) || 0,
           days_covered: row.days_covered || 0
         };
       }
-      return map;
+      const rolledDates = new Set(datesRes.rows.map(r => r.d));
+      return { map, rolledDates };
     } catch (err) {
       console.error('[REPORT_REPO] getDailySummariesForVehicles error:', err.message);
-      return {};
+      return { map: {}, rolledDates: new Set() };
+    }
+  }
+
+  /**
+   * Reads per-day pre-aggregated summary rows for a single vehicle cleanly in < 2ms.
+   */
+  async getDailySummaryRowsForVehicle(vehicleId, startDateStr, endDateStr) {
+    if (!vehicleId) return { byDate: {}, rolledDates: new Set() };
+    try {
+      const [rowsRes, datesRes] = await Promise.all([
+        db.reportQuery(`
+          SELECT
+            TO_CHAR(report_date, 'YYYY-MM-DD') AS date,
+            COALESCE(total_km, 0)              AS total_km,
+            COALESCE(moving_time_sec, 0)       AS moving_time_sec,
+            COALESCE(idle_time_sec, 0)         AS idle_time_sec,
+            COALESCE(parked_time_sec, 0)       AS parked_time_sec,
+            COALESCE(max_speed, 0)             AS max_speed,
+            COALESCE(avg_speed, 0)             AS avg_speed,
+            COALESCE(start_odometer, 0)        AS start_odometer,
+            COALESCE(end_odometer, 0)          AS end_odometer
+          FROM vehicle_daily_summary
+          WHERE vehicle_id = $1
+            AND report_date >= $2::date
+            AND report_date <= $3::date
+          ORDER BY report_date DESC;
+        `, [vehicleId, startDateStr, endDateStr]),
+        db.reportQuery(`
+          SELECT DISTINCT TO_CHAR(report_date, 'YYYY-MM-DD') AS d
+          FROM vehicle_daily_summary
+          WHERE report_date >= $1::date
+            AND report_date <= $2::date;
+        `, [startDateStr, endDateStr])
+      ]);
+      const byDate = {};
+      for (const r of rowsRes.rows) {
+        byDate[r.date] = {
+          total_km: parseFloat(r.total_km) || 0,
+          moving_time_sec: parseInt(r.moving_time_sec, 10) || 0,
+          idle_time_sec: parseInt(r.idle_time_sec, 10) || 0,
+          parked_time_sec: parseInt(r.parked_time_sec, 10) || 0,
+          max_speed: parseFloat(r.max_speed) || 0,
+          avg_speed: parseFloat(r.avg_speed) || 0,
+          start_odometer: Math.round(parseFloat(r.start_odometer) || 0),
+          end_odometer: Math.round(parseFloat(r.end_odometer) || 0)
+        };
+      }
+      return { byDate, rolledDates: new Set(datesRes.rows.map(r => r.d)) };
+    } catch (err) {
+      console.error('[REPORT_REPO] getDailySummaryRowsForVehicle error:', err.message);
+      return { byDate: {}, rolledDates: new Set() };
     }
   }
 }

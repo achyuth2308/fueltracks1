@@ -122,8 +122,7 @@ const VehicleRouteAndFit = ({ selectedVehicle, selectedVehicles = [], vehicles =
           const validPoints = res.data.filter(p => {
             const la = parseFloat(p.lat);
             const lo = parseFloat(p.lng);
-            const spd = parseFloat(p.speed) || 0;
-            return !isNaN(la) && !isNaN(lo) && la > 6.5 && la < 37.5 && lo > 68.0 && lo < 98.0 && spd >= 7;
+            return !isNaN(la) && !isNaN(lo) && la > 6.5 && la < 37.5 && lo > 68.0 && lo < 98.0;
           });
           setRoutePoints(validPoints);
           if (onRouteFetched) onRouteFetched(validPoints);
@@ -235,12 +234,6 @@ const VehicleRouteAndFit = ({ selectedVehicle, selectedVehicles = [], vehicles =
       const isNewVehicle = prevVehicleIdRef.current !== targetId;
       prevVehicleIdRef.current = targetId;
 
-      const liveStatus = getVehicleStatus(latestTarget);
-      const liveSpeed = (liveStatus === 'offline' || liveStatus === 'unreachable' || !latestTarget.is_online)
-        ? 0
-        : (parseFloat(latestTarget.current_speed ?? latestTarget.speed ?? 0) || 0);
-      const isMovingTrailSpeed = liveSpeed >= 7;
-
       // Only pan if it's an update to the SAME vehicle and the user hasn't manually moved the map
       if (!isNewVehicle && !userDraggedMapRef.current) {
         map.panTo([lat, lng], { animate: true, duration: 0.8 });
@@ -251,14 +244,7 @@ const VehicleRouteAndFit = ({ selectedVehicle, selectedVehicles = [], vehicles =
       const delay = isNewVehicle ? 0 : 800;
 
       timeoutId = setTimeout(() => {
-        if (!isMovingTrailSpeed) {
-          if (isNewVehicle) {
-            setLiveTrail([]);
-          }
-          return;
-        }
-
-        // Append the live point to the route trail only when vehicle speed >= 7 km/h
+        // Append the live point to the route trail
         setRoutePoints(prev => {
           const base = isNewVehicle ? [] : prev;
           const last = base[base.length - 1];
@@ -436,8 +422,8 @@ const VehicleMarker = ({ vehicle, isSelected, onMarkerClick, zIndexOffset = 0, l
         marker.setLatLng([lat, lng]);
       }
 
-      // Draw the "pouring" trail behind the vehicle while it animates (only when speed >= 7 km/h)
-      if (map && !isMultiMode && speed >= 7) {
+      // Draw the "pouring" trail behind the vehicle while it animates
+      if (map && !isMultiMode) {
         if (!pouringLine) {
           // Inner bright line
           pouringLine = L.polyline([[fromLat, fromLng], [lat, lng]], { color: "#38BDF8", weight: 3, opacity: 1 }).addTo(map);

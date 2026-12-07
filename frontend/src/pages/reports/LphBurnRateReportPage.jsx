@@ -1,15 +1,12 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useMemo } from 'react';
 import {
   FileSpreadsheet, FileText, FileCode, Loader2, Calendar,
-  Flame, Clock, Droplets
+  Flame, Clock, Droplets, Truck, ChevronRight, ChevronDown
 } from 'lucide-react';
-import axiosInstance from '../../api/axios';
-import * as vehicleApi from '../../api/vehicleApi';
 import TelematicsDatePicker from '../../components/ui/TelematicsDatePicker';
 import ReportGroupVehicleSidebar from '../../components/reports/ReportGroupVehicleSidebar';
 import { exportToExcel, exportToCSV, exportToPDF } from '../../utils/exportUtils';
-import { getLocalDateString } from '../../utils/dateUtils';
-import { hasVehicleFuelCapability } from '../../utils/licenseUtils';
+import { useFuelBreakdownReport, formatDisplayDate } from '../../hooks/useFuelBreakdownReport';
 
 const formatHMS = (seconds) => {
   if (!seconds || seconds <= 0 || isNaN(seconds)) return '00:00:00';
@@ -25,76 +22,28 @@ const formatEngineHours = (seconds) => {
   return `${(seconds / 3600).toFixed(2)} hrs`;
 };
 
-const getDefaultStartDate = () => {
-  const d = new Date();
-  d.setDate(d.getDate() - 7);
-  return getLocalDateString(d);
-};
-
 const LphBurnRateReportPage = () => {
-  const [startDate, setStartDate] = useState(getDefaultStartDate);
-  const [endDate, setEndDate] = useState(() => getLocalDateString(new Date()));
-  const [selectedVehicle, setSelectedVehicle] = useState('ALL');
-  const [selectedGroup, setSelectedGroup] = useState('All');
-  const [vehicles, setVehicles] = useState([]);
-  const [groups, setGroups] = useState([]);
-  const [rows, setRows] = useState([]);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState('');
-
-  useEffect(() => {
-    const loadVehicles = async () => {
-      try {
-        const [vRes, gRes] = await Promise.all([
-          vehicleApi.getVehicles(),
-          axiosInstance.get('/api/admin/groups').catch(() => ({ data: { data: [] } })),
-        ]);
-        const list = vRes?.data?.data || vRes?.data || vRes || [];
-        setVehicles(Array.isArray(list) ? list : []);
-        const gList = gRes?.data?.data || gRes?.data || [];
-        setGroups(Array.isArray(gList) ? gList : []);
-      } catch (err) {
-        console.error('Failed to load vehicles:', err);
-      }
-    };
-    loadVehicles();
-  }, []);
-
-  const fuelVehicles = useMemo(() => {
-    const filtered = vehicles.filter((v) => hasVehicleFuelCapability(v));
-    return filtered.length > 0 ? filtered : vehicles;
-  }, [vehicles]);
-
-  const fetchReport = useCallback(async () => {
-    setLoading(true);
-    setError('');
-    try {
-      const params = new URLSearchParams({
-        startDate: `${startDate}T00:00:00`,
-        endDate: `${endDate}T23:59:59`,
-        includeToday: 'true',
-      });
-      if (selectedVehicle && selectedVehicle !== 'ALL') {
-        params.append('vehicleId', selectedVehicle);
-      } else if (selectedGroup && selectedGroup !== 'All') {
-        const grp = groups.find((g) => g.name === selectedGroup || String(g.id) === String(selectedGroup));
-        if (grp?.id) params.append('groupId', grp.id);
-      }
-      const res = await axiosInstance.get(`/api/reports/lph-burn-rate?${params.toString()}`);
-      const data = res?.data?.data || [];
-      setRows(Array.isArray(data) ? data : []);
-    } catch (err) {
-      console.error('Failed to fetch LPH burn rate report:', err);
-      setError(err?.response?.data?.error || 'Failed to load LPH burn rate report');
-      setRows([]);
-    } finally {
-      setLoading(false);
-    }
-  }, [startDate, endDate, selectedVehicle, selectedGroup, groups]);
-
-  useEffect(() => {
-    fetchReport();
-  }, [fetchReport]);
+  const {
+    startDate,
+    endDate,
+    selectedVehicle,
+    setSelectedVehicle,
+    selectedGroup,
+    fuelVehicles,
+    groups,
+    rows,
+    loading,
+    error,
+    expandedVehicles,
+    dailyBreakdowns,
+    loadingBreakdowns,
+    handleStartDateChange,
+    handleEndDateChange,
+    applyPreset,
+    fetchReport,
+    toggleVehicle,
+    handleSidebarSelect,
+  } = useFuelBreakdownReport('/api/reports/lph-burn-rate', 'LPH burn rate report');
 
   const summary = useMemo(() => {
     const totalEngineSec = rows.reduce((sum, r) => sum + (parseFloat(r.engine_on_seconds) || 0), 0);
@@ -125,19 +74,6 @@ const LphBurnRateReportPage = () => {
   const handleExportCSV = () => exportToCSV(buildExportRows(), `LPH_Burn_Rate_Report_${startDate}_to_${endDate}`);
   const handleExportPDF = () => exportToPDF(buildExportRows(), `LPH Engine Burn Rate (${startDate} to ${endDate})`, `LPH_Burn_Rate_Report_${startDate}_to_${endDate}`);
 
-  const applyPreset = (days) => {
-    const end = new Date();
-    const start = new Date();
-    if (days === 1) {
-      start.setDate(start.getDate() - 1);
-      end.setDate(end.getDate() - 1);
-    } else if (days > 0) {
-      start.setDate(start.getDate() - days);
-    }
-    setStartDate(getLocalDateString(start));
-    setEndDate(getLocalDateString(end));
-  };
-
   return (
     <div className="flex h-full overflow-hidden bg-slate-50">
       <ReportGroupVehicleSidebar
@@ -146,15 +82,7 @@ const LphBurnRateReportPage = () => {
         selectedVehicleId={selectedVehicle}
         selectedGroupId={selectedGroup}
         showAllOption={true}
-        onSelectVehicle={(id, meta) => {
-          if (meta?.isAllInGroup) {
-            setSelectedGroup(meta.groupName || 'All');
-            setSelectedVehicle('ALL');
-          } else {
-            setSelectedGroup('All');
-            setSelectedVehicle(id || 'ALL');
-          }
-        }}
+        onSelectVehicle={handleSidebarSelect}
       />
       <div className="flex-1 p-4 space-y-3.5 overflow-y-auto">
         <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-2">
@@ -218,11 +146,11 @@ const LphBurnRateReportPage = () => {
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-end">
             <div>
               <label className="block text-xs font-bold text-black mb-1">Start Date</label>
-              <TelematicsDatePicker value={startDate} onChange={setStartDate} />
+              <TelematicsDatePicker value={startDate} onChange={handleStartDateChange} />
             </div>
             <div>
               <label className="block text-xs font-bold text-black mb-1">End Date</label>
-              <TelematicsDatePicker value={endDate} onChange={setEndDate} />
+              <TelematicsDatePicker value={endDate} onChange={handleEndDateChange} />
             </div>
             <div>
               <label className="block text-xs font-bold text-black mb-1">Vehicle / Device</label>
@@ -253,7 +181,7 @@ const LphBurnRateReportPage = () => {
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="bg-slate-900 text-white text-[11px] uppercase tracking-wider">
-                  <th className="py-2.5 px-3">Vehicle Number</th>
+                  <th className="py-2.5 px-3">Vehicle / Date</th>
                   <th className="py-2.5 px-3">Category</th>
                   <th className="py-2.5 px-3 text-center">Engine ON Hours</th>
                   <th className="py-2.5 px-3 text-center">Working / Moving Time</th>
@@ -261,7 +189,7 @@ const LphBurnRateReportPage = () => {
                   <th className="py-2.5 px-3 text-right">Fuel Consumed</th>
                   <th className="py-2.5 px-3 text-right">LPH</th>
                   <th className="py-2.5 px-3 text-right">Current Fuel</th>
-                  <th className="py-2.5 px-3 text-center">Status</th>
+                  <th className="py-2.5 px-3 text-center">Details</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200 text-xs">
@@ -278,24 +206,85 @@ const LphBurnRateReportPage = () => {
                   </tr>
                 ) : (
                   rows.map((r, idx) => {
+                    const vId = r.vehicle_id || `row-${idx}`;
+                    const isExpanded = selectedVehicle !== 'ALL' || Boolean(expandedVehicles[vId]);
+                    const isLoadingDays = Boolean(loadingBreakdowns[vId]);
+                    const dayRows = dailyBreakdowns[`${vId}|${startDate}|${endDate}`] || [];
                     const isActive = (parseFloat(r.engine_on_seconds) || 0) > 0;
                     const engSec = r.engine_on_seconds || ((parseFloat(r.running_seconds) || 0) + (parseFloat(r.idle_seconds) || 0));
                     return (
-                      <tr key={r.vehicle_id || idx} className="hover:bg-slate-50 transition-colors">
-                        <td className="py-2.5 px-3 font-bold text-black whitespace-nowrap">{r.plate || r.vehicle_name || `Vehicle ${r.vehicle_id}`}</td>
-                        <td className="py-2.5 px-3 text-black whitespace-nowrap capitalize">{r.vehicle_category || 'Moving'}</td>
-                        <td className="py-2.5 px-3 text-center font-mono text-black whitespace-nowrap">{formatHMS(engSec)}</td>
-                        <td className="py-2.5 px-3 text-center font-mono text-black whitespace-nowrap">{formatHMS(r.running_seconds)}</td>
-                        <td className="py-2.5 px-3 text-center font-mono text-black whitespace-nowrap">{formatHMS(r.idle_seconds)}</td>
-                        <td className="py-2.5 px-3 text-right font-mono text-black whitespace-nowrap">{r.consumption != null ? `${Number(r.consumption).toFixed(1)} L` : '0.0 L'}</td>
-                        <td className="py-2.5 px-3 text-right font-mono font-bold text-amber-600 whitespace-nowrap">{r.lph != null ? `${Number(r.lph).toFixed(2)} L/hr` : '0.00 L/hr'}</td>
-                        <td className="py-2.5 px-3 text-right font-mono text-black whitespace-nowrap">{r.end_fuel != null ? `${Number(r.end_fuel).toFixed(1)} L` : '—'}</td>
-                        <td className="py-2.5 px-3 text-center whitespace-nowrap">
-                          <span className={`inline-flex px-2 py-0.5 rounded-full text-[11px] font-semibold ${isActive ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-black'}`}>
-                            {isActive ? 'Active' : 'No Data'}
-                          </span>
-                        </td>
-                      </tr>
+                      <React.Fragment key={vId}>
+                        <tr
+                          onClick={() => selectedVehicle === 'ALL' && toggleVehicle(vId)}
+                          className={`bg-slate-100 hover:bg-slate-200/70 border-t border-slate-300 transition-colors ${selectedVehicle === 'ALL' ? 'cursor-pointer select-none' : ''}`}
+                        >
+                          <td className="py-2.5 px-3 font-bold text-black text-xs whitespace-nowrap">
+                            <span className="inline-flex items-center gap-1.5">
+                              {selectedVehicle === 'ALL' && (
+                                isExpanded ? <ChevronDown className="w-4 h-4 text-black" /> : <ChevronRight className="w-4 h-4 text-black" />
+                              )}
+                              <Truck className="w-3.5 h-3.5 text-amber-600" />
+                              {r.plate || r.vehicle_name || `Vehicle ${r.vehicle_id}`}
+                            </span>
+                          </td>
+                          <td className="py-2.5 px-3 text-black whitespace-nowrap capitalize">{r.vehicle_category || 'Moving'}</td>
+                          <td className="py-2.5 px-3 text-center font-mono text-black whitespace-nowrap">{formatHMS(engSec)}</td>
+                          <td className="py-2.5 px-3 text-center font-mono text-black whitespace-nowrap">{formatHMS(r.running_seconds)}</td>
+                          <td className="py-2.5 px-3 text-center font-mono text-black whitespace-nowrap">{formatHMS(r.idle_seconds)}</td>
+                          <td className="py-2.5 px-3 text-right font-mono text-black whitespace-nowrap">{r.consumption != null ? `${Number(r.consumption).toFixed(1)} L` : '0.0 L'}</td>
+                          <td className="py-2.5 px-3 text-right font-mono font-bold text-amber-600 whitespace-nowrap">{r.lph != null ? `${Number(r.lph).toFixed(2)} L/hr` : '0.00 L/hr'}</td>
+                          <td className="py-2.5 px-3 text-right font-mono text-black whitespace-nowrap">{r.end_fuel != null ? `${Number(r.end_fuel).toFixed(1)} L` : '—'}</td>
+                          <td className="py-2.5 px-3 text-center whitespace-nowrap">
+                            {selectedVehicle === 'ALL' ? (
+                              <span className="text-xs font-semibold text-amber-700">{isExpanded ? 'Hide details' : 'View details →'}</span>
+                            ) : (
+                              <span className={`inline-flex px-2 py-0.5 rounded-full text-[11px] font-semibold ${isActive ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-200 text-black'}`}>
+                                {isActive ? 'Active' : 'No Data'}
+                              </span>
+                            )}
+                          </td>
+                        </tr>
+                        {isExpanded && (
+                          isLoadingDays ? (
+                            <tr>
+                              <td colSpan={9} className="py-4 px-6 text-center text-slate-600 bg-white">
+                                <Loader2 className="w-4 h-4 animate-spin inline mr-2 text-amber-600" />
+                                Loading date-wise breakdown...
+                              </td>
+                            </tr>
+                          ) : dayRows.length === 0 ? (
+                            <tr>
+                              <td colSpan={9} className="py-3 px-6 text-center text-slate-500 bg-white">
+                                No daily records found for this date range.
+                              </td>
+                            </tr>
+                          ) : (
+                            dayRows.map((dRow) => {
+                              const dEngSec = dRow.engine_on_seconds || ((parseFloat(dRow.running_seconds) || 0) + (parseFloat(dRow.idle_seconds) || 0));
+                              const dActive = dEngSec > 0;
+                              return (
+                                <tr key={`${vId}-day-${dRow.date}`} className="bg-white hover:bg-slate-50 transition-colors">
+                                  <td className="py-2 px-3 pl-8 font-mono font-semibold text-slate-800 whitespace-nowrap border-l-2 border-l-amber-500">
+                                    {formatDisplayDate(dRow.date)}
+                                  </td>
+                                  <td className="py-2 px-3 text-slate-600 whitespace-nowrap capitalize">{dRow.vehicle_category || r.vehicle_category || 'Moving'}</td>
+                                  <td className="py-2 px-3 text-center font-mono text-black whitespace-nowrap">{formatHMS(dEngSec)}</td>
+                                  <td className="py-2 px-3 text-center font-mono text-black whitespace-nowrap">{formatHMS(dRow.running_seconds)}</td>
+                                  <td className="py-2 px-3 text-center font-mono text-black whitespace-nowrap">{formatHMS(dRow.idle_seconds)}</td>
+                                  <td className="py-2 px-3 text-right font-mono text-black whitespace-nowrap">{dRow.consumption != null ? `${Number(dRow.consumption).toFixed(1)} L` : '0.0 L'}</td>
+                                  <td className="py-2 px-3 text-right font-mono font-bold text-amber-600 whitespace-nowrap">{dRow.lph != null ? `${Number(dRow.lph).toFixed(2)} L/hr` : '0.00 L/hr'}</td>
+                                  <td className="py-2 px-3 text-right font-mono text-black whitespace-nowrap">{dRow.end_fuel != null ? `${Number(dRow.end_fuel).toFixed(1)} L` : '—'}</td>
+                                  <td className="py-2 px-3 text-center whitespace-nowrap">
+                                    <span className={`inline-flex px-2 py-0.5 rounded-full text-[11px] font-semibold ${dActive ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-black'}`}>
+                                      {dActive ? 'Active' : 'No Data'}
+                                    </span>
+                                  </td>
+                                </tr>
+                              );
+                            })
+                          )
+                        )}
+                      </React.Fragment>
                     );
                   })
                 )}

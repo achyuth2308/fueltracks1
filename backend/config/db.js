@@ -133,4 +133,37 @@ async function scannerQuery(text, params) {
   return p.query(text, params);
 }
 
-module.exports = { query, gpsQuery, getClient, pool, gpsPool, getScannerPool, scannerQuery };
+// ── Dedicated Report Pool (isolated from OLTP API & GPS pools) ───────────
+// Heavy 30-day multi-vehicle queries need >10s headroom without blocking live API.
+const reportPool = new Pool({
+  host: env.DB_HOST,
+  port: env.DB_PORT,
+  database: env.DB_NAME,
+  user: env.DB_USER,
+  password: env.DB_PASS,
+  max: 15,
+  idleTimeoutMillis: 30000,
+  connectionTimeoutMillis: 10000,
+  options: '-c timezone=UTC -c statement_timeout=60000',
+});
+
+reportPool.on('error', (err) => {
+  console.error('[DB-REPORT] Unexpected report pool error:', err.message);
+});
+
+async function reportQuery(text, params) {
+  const start = Date.now();
+  try {
+    const result = await reportPool.query(text, params);
+    const duration = Date.now() - start;
+    if (duration > 2000) {
+      console.warn(`[DB-REPORT] Slow report query (${duration}ms): ${text.substring(0, 100)}`);
+    }
+    return result;
+  } catch (err) {
+    console.error(`[DB-REPORT] Query error: ${err.message}`);
+    throw err;
+  }
+}
+
+module.exports = { query, gpsQuery, reportQuery, getClient, pool, gpsPool, reportPool, getScannerPool, scannerQuery };

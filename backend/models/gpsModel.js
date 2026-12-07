@@ -190,11 +190,11 @@ const GpsModel = {
           -- Same day but no previous coords — keep existing
           WHEN vehicle_latest_state.lat IS NULL OR vehicle_latest_state.lng IS NULL
             THEN COALESCE(vehicle_latest_state.today_distance, 0)
-          -- Same day — add incremental distance only when moving at speed >= 7 km/h
-          -- (filters parked/stationary GPS drift); segment must be >10 m and <10 km
+          -- Same day — add incremental distance only when moving (speed > 2 OR ignition ON)
+          -- Segment must be >10 m and <10 km (raised from 5 km to capture longer update intervals)
           ELSE ROUND((COALESCE(vehicle_latest_state.today_distance, 0) + GREATEST(0,
             CASE WHEN (
-              COALESCE($4, 0) >= 7 AND
+              (COALESCE($4, 0) > 2 OR $7 IS TRUE) AND
               6371 * acos(least(1.0,
                 cos(radians(vehicle_latest_state.lat)) * cos(radians($2)) *
                 cos(radians($3) - radians(vehicle_latest_state.lng)) +
@@ -450,32 +450,29 @@ const GpsModel = {
       anomalyFiltered.push(p);
     }
 
-    // 4. Moving Speed Filter: Keep only points with speed >= 7 km/h to drop stationary GPS drift
-    const movingPoints = [];
+    // 4. Static Drift Filter: Removes stationary GPS starburst clusters (identical to HistoryPage.jsx lines 289-309)
+    const driftFiltered = [];
     let lastValid = null;
     for (const p of anomalyFiltered) {
-      const spd = parseFloat(p.speed) || 0;
-      if (spd < 7) continue;
-
       if (!lastValid) {
-        movingPoints.push(p);
+        driftFiltered.push(p);
         lastValid = p;
         continue;
       }
       const distKm = calcDist(parseFloat(lastValid.lat), parseFloat(lastValid.lng), parseFloat(p.lat), parseFloat(p.lng));
       const timeDiffMin = (new Date(p.device_time).getTime() - new Date(lastValid.device_time).getTime()) / 60000;
 
-      if (distKm >= 0.005 || timeDiffMin >= 3) {
-        movingPoints.push(p);
+      if (distKm >= 0.005 || (p.speed && parseFloat(p.speed) > 0) || p.ignition || timeDiffMin >= 3) {
+        driftFiltered.push(p);
         lastValid = p;
       }
     }
 
-    // 5. Haversine accumulation: Segments >10m and <5km among speed >= 7 km/h points
+    // 5. Haversine accumulation: Segments >10m and <5km (identical to HistoryPage.jsx lines 314-322)
     let totalKm = 0;
-    for (let i = 1; i < movingPoints.length; i++) {
-      const prev = movingPoints[i - 1];
-      const curr = movingPoints[i];
+    for (let i = 1; i < driftFiltered.length; i++) {
+      const prev = driftFiltered[i - 1];
+      const curr = driftFiltered[i];
       const segDist = calcDist(
         parseFloat(prev.lat), parseFloat(prev.lng),
         parseFloat(curr.lat), parseFloat(curr.lng)
