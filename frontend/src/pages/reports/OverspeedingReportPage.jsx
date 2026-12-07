@@ -7,6 +7,11 @@ import axiosInstance from '../../api/axios';
 import { exportToExcel, exportToPDF, exportToCSV } from '../../utils/exportUtils';
 import * as vehicleApi from '../../api/vehicleApi';
 import ReportGroupVehicleSidebar from '../../components/reports/ReportGroupVehicleSidebar';
+import {
+  parseSidebarVehicleSelection,
+  appendReportScopeParams,
+  getReportScopeSummary
+} from '../../utils/reportScopeUtils';
 
 const getTodayDateStr = () => {
   const now = new Date();
@@ -30,10 +35,11 @@ const OverspeedingReportPage = () => {
   const [selectedVehicleId, setSelectedVehicleId] = useState('');
   const [searchVehicle, setSearchVehicle] = useState('');
   const [selectedGroup, setSelectedGroup] = useState('All');
+  const [selectedGroupObj, setSelectedGroupObj] = useState(null);
 
   const [startDate, setStartDate] = useState(todayStr);
   const [endDate, setEndDate] = useState(todayStr);
-  const [speedLimit, setSpeedLimit] = useState(60);
+  const [speedLimit, setSpeedLimit] = useState('60');
   const [activePreset, setActivePreset] = useState('today');
 
   const [data, setData] = useState([]);
@@ -52,13 +58,16 @@ const OverspeedingReportPage = () => {
   }, []);
 
   // Fetch report data
-  const handleGenerate = useCallback(async (sDate, eDate, vId, sLimit) => {
+  const handleGenerate = useCallback(async (sDate, eDate, vId, sLimit, gName, gObj) => {
     const curStart = sDate || startDate;
     const curEnd = eDate || endDate;
-    const curVId = vId || selectedVehicleId;
-    const curLimit = sLimit !== undefined ? sLimit : speedLimit;
+    const curVId = vId !== undefined ? vId : selectedVehicleId;
+    const curGroup = gName !== undefined ? gName : selectedGroup;
+    const curGroupObj = gObj !== undefined ? gObj : selectedGroupObj;
+    const rawLimit = sLimit !== undefined ? sLimit : speedLimit;
+    const curLimit = Number(rawLimit) > 0 ? Number(rawLimit) : 60;
 
-    if (!curStart || !curEnd) return;
+    if (!curStart || !curEnd || !curVId) return;
     setLoading(true);
 
     try {
@@ -71,7 +80,12 @@ const OverspeedingReportPage = () => {
       params.append('startDate', start.toISOString());
       params.append('endDate', end.toISOString());
       params.append('speedLimit', curLimit);
-      if (curVId) params.append('vehicleId', curVId);
+      appendReportScopeParams(params, {
+        vehicleId: curVId,
+        groupName: curGroup,
+        groupObj: curGroupObj,
+        vehicles
+      });
 
       const res = await axiosInstance.get(`/api/reports/overspeeding?${params.toString()}`);
       if (res.data?.success) {
@@ -94,7 +108,7 @@ const OverspeedingReportPage = () => {
     } finally {
       setLoading(false);
     }
-  }, [startDate, endDate, selectedVehicleId, speedLimit]);
+  }, [startDate, endDate, selectedVehicleId, selectedGroup, selectedGroupObj, vehicles, speedLimit]);
 
   // Initial fetch on vehicle load
   useEffect(() => {
@@ -181,10 +195,18 @@ const OverspeedingReportPage = () => {
 
     setStartDate(sDate);
     setEndDate(eDate);
-    handleGenerate(sDate, eDate, selectedVehicleId, speedLimit);
+    handleGenerate(sDate, eDate, selectedVehicleId, speedLimit, selectedGroup, selectedGroupObj);
   };
 
-  const columns = ['#', 'Date & Time', 'Speed (km/h)', 'Speed Limit (km/h)', 'OverSpeed Duration', 'Driver Name', 'Driver Phone', 'Nearest Location', 'Distance Covered (km)'];
+  const scopeSummary = useMemo(() => getReportScopeSummary({
+    vehicleId: selectedVehicleId,
+    groupName: selectedGroup,
+    groupObj: selectedGroupObj,
+    selectedVehicle,
+    vehicles
+  }), [selectedVehicleId, selectedGroup, selectedGroupObj, selectedVehicle, vehicles]);
+
+  const columns = ['#', 'Vehicle Name', 'Date & Time', 'Speed (km/h)', 'Speed Limit (km/h)', 'OverSpeed Duration', 'Location', 'Distance Covered (km)', 'Driver Name', 'Driver Phone'];
 
   const getExportData = () => {
     return data.map((row, idx) => ({
@@ -194,15 +216,15 @@ const OverspeedingReportPage = () => {
       'Speed (km/h)': row.max_speed || 0,
       'Speed Limit (km/h)': speedLimit,
       'OverSpeed Duration': formatDuration(row.duration_seconds || 0),
+      'Location': row.address || '-',
+      'Distance Covered (km)': (row.distance || 0).toFixed(2),
       'Driver Name': row.driver_name || '-',
-      'Driver Phone': row.driver_phone || '-',
-      'Nearest Location': row.address || '-',
-      'Distance Covered (km)': (row.distance || 0).toFixed(2)
+      'Driver Phone': row.driver_phone || '-'
     }));
   };
 
   return (
-    <div style={{
+    <div className="report-page-shell" style={{
       display: 'flex',
       flex: 1,
       height: '100%',
@@ -216,15 +238,20 @@ const OverspeedingReportPage = () => {
       <ReportGroupVehicleSidebar
         vehicles={vehicles}
         selectedVehicleId={selectedVehicleId}
-        onSelectVehicle={(id) => {
-          setSelectedVehicleId(id);
-          handleGenerate(startDate, endDate, id, speedLimit);
+        selectedGroupId={selectedGroup}
+        showAllOption={true}
+        onSelectVehicle={(id, meta) => {
+          const next = parseSidebarVehicleSelection(id, meta);
+          setSelectedVehicleId(next.vehicleId);
+          setSelectedGroup(next.groupName);
+          setSelectedGroupObj(next.groupObj);
+          handleGenerate(startDate, endDate, next.vehicleId, speedLimit, next.groupName, next.groupObj);
         }}
         width="175px"
       />
 
       {/* ═══════════ RIGHT: EXCEL WORKSPACE ═══════════ */}
-      <div style={{
+      <div className="report-workspace" style={{
         flex: 1,
         minWidth: 0,
         display: 'flex',
@@ -279,7 +306,15 @@ const OverspeedingReportPage = () => {
                 min="20"
                 max="200"
                 value={speedLimit}
-                onChange={e => setSpeedLimit(Number(e.target.value))}
+                onChange={e => {
+                  const val = e.target.value.replace(/^0+(?=\d)/, '');
+                  setSpeedLimit(val === '' ? '' : val);
+                }}
+                onBlur={() => {
+                  if (speedLimit === '' || Number(speedLimit) <= 0) {
+                    setSpeedLimit('60');
+                  }
+                }}
                 style={{ width: '45px', border: 'none', outline: 'none', background: 'transparent', fontSize: '11.5px', color: '#0F172A', fontWeight: 700 }}
               />
               <span style={{ fontSize: '11px', color: '#64748B' }}>km/h</span>
@@ -287,7 +322,7 @@ const OverspeedingReportPage = () => {
 
             {/* Generate Button */}
             <button
-              onClick={() => handleGenerate(startDate, endDate, selectedVehicleId, speedLimit)}
+              onClick={() => handleGenerate(startDate, endDate, selectedVehicleId, speedLimit, selectedGroup, selectedGroupObj)}
               disabled={loading}
               style={{
                 background: 'linear-gradient(135deg, #059669 0%, #047857 100%)',
@@ -420,7 +455,7 @@ const OverspeedingReportPage = () => {
         </div>
 
         {/* ── 3. Executive Metadata Banner (Excel Sheet Format) ── */}
-        <div style={{
+        <div className="report-meta-banner" style={{
           border: '1px solid #CBD5E1',
           background: '#FFFFFF',
           overflow: 'hidden'
@@ -433,13 +468,13 @@ const OverspeedingReportPage = () => {
                   Vehicle Group
                 </td>
                 <td style={{ width: '36%', padding: '5px 8px', fontWeight: 700, color: '#0F172A', borderRight: '1px solid #CBD5E1' }}>
-                  {selectedVehicle?.group_name || selectedVehicle?.group?.name || 'Default Group'}
+                  {scopeSummary.groupLabel}
                 </td>
                 <td style={{ width: '14%', padding: '5px 8px', fontWeight: 800, color: '#F8FAFC', background: '#1E293B', borderRight: '1px solid #334155', textTransform: 'uppercase', fontSize: '10.5px', letterSpacing: '0.03em' }}>
                   Vehicle Name
                 </td>
                 <td style={{ width: '36%', padding: '5px 8px', fontWeight: 700, color: '#0F172A' }}>
-                  {selectedVehicle?.name || selectedVehicle?.plate || '-'}
+                  {scopeSummary.nameLabel}
                 </td>
               </tr>
               {/* Row 2 */}
@@ -448,7 +483,7 @@ const OverspeedingReportPage = () => {
                   Vehicle Id
                 </td>
                 <td style={{ padding: '5px 8px', fontWeight: 700, color: '#0F172A', borderRight: '1px solid #CBD5E1', fontFamily: 'monospace' }}>
-                  {selectedVehicle?.plate || selectedVehicle?.imei || selectedVehicle?.id || '-'}
+                  {scopeSummary.idLabel}
                 </td>
                 <td style={{ padding: '5px 8px', fontWeight: 800, color: '#F8FAFC', background: '#1E293B', borderRight: '1px solid #334155', textTransform: 'uppercase', fontSize: '10.5px', letterSpacing: '0.03em' }}>
                   Total Overspeed Events
@@ -477,30 +512,34 @@ const OverspeedingReportPage = () => {
         </div>
 
         {/* ── 4. Excel Format Data Table ── */}
-        <div style={{
+        <div className="report-table-wrap" style={{
           flex: 1,
           border: '1px solid #CBD5E1',
-          overflow: 'auto',
+          overflowY: 'auto',
+          overflowX: 'hidden',
           background: '#FFFFFF'
         }}>
-          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '11.5px', minWidth: '850px' }}>
+          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '11.5px' }}>
             <thead style={{ position: 'sticky', top: 0, zIndex: 1 }}>
               <tr style={{ background: '#064E3B', borderBottom: '1px solid rgba(255,255,255,0.15)' }}>
-                <th style={{ background: '#064E3B', color: '#FFFFFF', fontWeight: 800, fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.04em', padding: '8px 8px', border: '1px solid rgba(255,255,255,0.15)', width: '40px', textAlign: 'center' }}>#</th>
+                <th style={{ background: '#064E3B', color: '#FFFFFF', fontWeight: 800, fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.04em', padding: '8px 8px', border: '1px solid rgba(255,255,255,0.15)', width: '32px', textAlign: 'center' }}>#</th>
+                {scopeSummary.isMulti && (
+                  <th style={{ background: '#064E3B', color: '#FFFFFF', fontWeight: 800, fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.04em', padding: '8px 8px', border: '1px solid rgba(255,255,255,0.15)', textAlign: 'center' }}>Vehicle Name</th>
+                )}
                 <th style={{ background: '#064E3B', color: '#FFFFFF', fontWeight: 800, fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.04em', padding: '8px 8px', border: '1px solid rgba(255,255,255,0.15)', textAlign: 'center' }}>Date & Time</th>
                 <th style={{ background: '#064E3B', color: '#FFFFFF', fontWeight: 800, fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.04em', padding: '8px 8px', border: '1px solid rgba(255,255,255,0.15)', textAlign: 'center' }}>OverSpeed (km/h)</th>
                 <th style={{ background: '#064E3B', color: '#FFFFFF', fontWeight: 800, fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.04em', padding: '8px 8px', border: '1px solid rgba(255,255,255,0.15)', textAlign: 'center' }}>Duration</th>
+                <th style={{ background: '#064E3B', color: '#FFFFFF', fontWeight: 800, fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.04em', padding: '8px 8px', border: '1px solid rgba(255,255,255,0.15)', textAlign: 'center' }}>Location</th>
+                <th style={{ background: '#064E3B', color: '#FFFFFF', fontWeight: 800, fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.04em', padding: '8px 8px', border: '1px solid rgba(255,255,255,0.15)', textAlign: 'center' }}>Distance (km)</th>
+                <th style={{ background: '#064E3B', color: '#FFFFFF', fontWeight: 800, fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.04em', padding: '8px 8px', border: '1px solid rgba(255,255,255,0.15)', textAlign: 'center', width: '48px' }}>G-Map</th>
                 <th style={{ background: '#064E3B', color: '#FFFFFF', fontWeight: 800, fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.04em', padding: '8px 8px', border: '1px solid rgba(255,255,255,0.15)', textAlign: 'center' }}>Driver Name</th>
                 <th style={{ background: '#064E3B', color: '#FFFFFF', fontWeight: 800, fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.04em', padding: '8px 8px', border: '1px solid rgba(255,255,255,0.15)', textAlign: 'center' }}>Driver Mobile</th>
-                <th style={{ background: '#064E3B', color: '#FFFFFF', fontWeight: 800, fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.04em', padding: '8px 8px', border: '1px solid rgba(255,255,255,0.15)', textAlign: 'center' }}>Nearest Location</th>
-                <th style={{ background: '#064E3B', color: '#FFFFFF', fontWeight: 800, fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.04em', padding: '8px 8px', border: '1px solid rgba(255,255,255,0.15)', textAlign: 'center' }}>Distance (km)</th>
-                <th style={{ background: '#064E3B', color: '#FFFFFF', fontWeight: 800, fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.04em', padding: '8px 8px', border: '1px solid rgba(255,255,255,0.15)', textAlign: 'center', width: '60px' }}>G-Map</th>
               </tr>
             </thead>
             <tbody>
               {loading ? (
                 <tr>
-                  <td colSpan={9} style={{ padding: '40px', textAlign: 'center', border: '1px solid #CBD5E1' }}>
+                  <td colSpan={scopeSummary.isMulti ? 10 : 9} style={{ padding: '40px', textAlign: 'center', border: '1px solid #CBD5E1' }}>
                     <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', color: '#059669', fontSize: '12px', fontWeight: 600 }}>
                       <Loader2 size={16} className="animate-spin" />
                       <span>Loading overspeeding records...</span>
@@ -509,7 +548,7 @@ const OverspeedingReportPage = () => {
                 </tr>
               ) : data.length === 0 ? (
                 <tr>
-                  <td colSpan={9} style={{ padding: '30px', textAlign: 'center', color: '#64748B', border: '1px solid #CBD5E1', fontSize: '12px' }}>
+                  <td colSpan={scopeSummary.isMulti ? 10 : 9} style={{ padding: '30px', textAlign: 'center', color: '#64748B', border: '1px solid #CBD5E1', fontSize: '12px' }}>
                     No overspeeding events recorded for the selected criteria.
                   </td>
                 </tr>
@@ -527,6 +566,11 @@ const OverspeedingReportPage = () => {
                       <td style={{ padding: '4px 8px', border: '1px solid #CBD5E1', textAlign: 'center', fontWeight: 600, color: '#475569' }}>
                         {idx + 1}
                       </td>
+                      {scopeSummary.isMulti && (
+                        <td style={{ padding: '4px 8px', border: '1px solid #CBD5E1', textAlign: 'center', fontWeight: 700, color: '#1E293B', whiteSpace: 'nowrap' }}>
+                          {row.vehicle_name || row.plate || '-'}
+                        </td>
+                      )}
                       <td style={{ padding: '4px 8px', border: '1px solid #CBD5E1', textAlign: 'center', fontWeight: 600, color: '#0F172A', whiteSpace: 'nowrap' }}>
                         {formatLocalTime(row.start_time || row.date)}
                       </td>
@@ -535,12 +579,6 @@ const OverspeedingReportPage = () => {
                       </td>
                       <td style={{ padding: '4px 8px', border: '1px solid #CBD5E1', textAlign: 'center', color: '#475569' }}>
                         {formatDuration(row.duration_seconds || 0)}
-                      </td>
-                      <td style={{ padding: '4px 8px', border: '1px solid #CBD5E1', textAlign: 'center', color: '#1E293B' }}>
-                        {row.driver_name || '-'}
-                      </td>
-                      <td style={{ padding: '4px 8px', border: '1px solid #CBD5E1', textAlign: 'center', color: '#475569' }}>
-                        {row.driver_phone || '-'}
                       </td>
                       <td style={{ padding: '4px 8px', border: '1px solid #CBD5E1', textAlign: 'left', color: '#1E293B', whiteSpace: 'normal', wordBreak: 'break-word', lineHeight: '1.25' }}>
                         {row.address || '-'}
@@ -560,6 +598,12 @@ const OverspeedingReportPage = () => {
                             <ExternalLink size={10} />
                           </a>
                         ) : '-'}
+                      </td>
+                      <td style={{ padding: '4px 8px', border: '1px solid #CBD5E1', textAlign: 'center', color: '#1E293B' }}>
+                        {row.driver_name || '-'}
+                      </td>
+                      <td style={{ padding: '4px 8px', border: '1px solid #CBD5E1', textAlign: 'center', color: '#475569' }}>
+                        {row.driver_phone || '-'}
                       </td>
                     </tr>
                   );

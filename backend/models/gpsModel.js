@@ -334,7 +334,8 @@ const GpsModel = {
     }
 
     const result = await db.query(
-      `SELECT lat, lng, speed, fuel, ignition, odometer, direction, battery, voltage, device_time
+      `SELECT lat, lng, speed, fuel, ignition, odometer, direction, battery, voltage, device_time,
+              obd_data->'tanks' AS tanks
        FROM gps_points
        WHERE vehicle_id = $1 ${dateFilter}
        ORDER BY device_time ASC
@@ -697,6 +698,7 @@ const GpsModel = {
       for (let j = events.length - 1; j >= 0; j--) {
         if (events[j].status === 'ON' && events[j].durationMs === null) {
           events[j].durationMs = durMs;
+          events[j].isOngoing = true;
           break;
         }
       }

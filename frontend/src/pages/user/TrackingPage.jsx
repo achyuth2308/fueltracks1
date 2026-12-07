@@ -151,18 +151,18 @@ const TrackingPage = ({ setAppVehicles }) => {
 
   useEffect(() => {
     const searchParams = new URLSearchParams(location.search);
+    if (searchParams.get('mode') === 'multi' && !searchParams.get('vehicle') && !searchParams.get('multitrack')) {
+      setSelectedVehicles([]);
+      setCenterVehicleId(null);
+    }
+  }, [location.search]);
+
+  useEffect(() => {
+    const searchParams = new URLSearchParams(location.search);
     const isMultiMode = searchParams.get('mode') === 'multi';
     if (isMultiMode && vehicles?.length === 1) {
       navigate('/tracking', { replace: true });
       return;
-    }
-    if (isMultiMode && vehicles?.length > 1) {
-      const activeVehicles = vehicles.filter(v => {
-        const warning = getExpiryWarning(v);
-        return !(warning && warning.type === 'expired');
-      });
-      setSelectedVehicles(activeVehicles);
-      setHasSelectedInitial(true);
     }
     const vehicleParam = searchParams.get('vehicle');
     if (vehicleParam && vehicles?.length > 0) {
@@ -1121,7 +1121,7 @@ const TrackingPage = ({ setAppVehicles }) => {
         <FleetMap
           vehicles={
             isMultiMode
-              ? (currentSelectedVehicles.length > 0 ? currentSelectedVehicles : filteredVehicles)
+              ? currentSelectedVehicles
               : (currentSelectedVehicles.length > 0
                   ? (isNearbyActive ? [...currentSelectedVehicles, ...nearbyVehiclesList] : currentSelectedVehicles)
                   : filteredVehicles)

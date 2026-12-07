@@ -3,15 +3,15 @@ import { useSearchParams, useNavigate } from 'react-router-dom';
 import { MapContainer, TileLayer, Polyline, Circle, Marker, Tooltip, Popup, useMap } from 'react-leaflet';
 import L from 'leaflet';
 import {
-  Truck, Route as RouteIcon, MapPin, Clock, Gauge, Navigation,
-  ChevronRight, Plus, Trash2, RefreshCw, AlertCircle, CheckCircle,
+  Truck, Route as RouteIcon, MapPin, Clock, Navigation,
+  Plus, Trash2, RefreshCw, AlertCircle, CheckCircle,
   Share2, ArrowLeft, Fuel, Activity, Radio, Shield, Layers, ZoomIn, ZoomOut, Maximize2,
   Repeat, RotateCcw, ArrowRightLeft, ArrowRight, ExternalLink, BarChart3, TrendingUp,
-  Loader2
+  Loader2, Smartphone, Search, Edit3
 } from 'lucide-react';
 import * as vehicleApi from '../../api/vehicleApi';
 import axiosInstance from '../../api/axios';
-import { getAddressFromCoordinates } from '../../utils/geocodeUtils';
+import { getAddressFromCoordinates, searchPlacesOrCoordinates } from '../../utils/geocodeUtils';
 import { formatLocalTime, formatLocalDate, getRelativeTime } from '../../utils/dateUtils';
 import { formatSpeed } from '../../utils/formatUtils';
 
@@ -190,7 +190,7 @@ export default function TripManagerPage() {
   const [selectedVehicleId, setSelectedVehicleId] = useState(urlVehicleId || '');
   const urlTab = searchParams.get('tab');
   const [activeTab, setActiveTab] = useState(urlTab === 'geofences' ? 'geofences' : 'trip');
-  const [mapLayer, setMapLayer] = useState('google'); // 'google', 'satellite', 'osm'
+  const [mapLayer, setMapLayer] = useState('google'); // 'google' or 'satellite'
 
   useEffect(() => {
     const tabParam = searchParams.get('tab');
@@ -199,28 +199,32 @@ export default function TripManagerPage() {
     }
   }, [searchParams]);
 
-  // Date selection: today by default in local time
-  const [selectedDate, setSelectedDate] = useState(() => getLocalDateString());
+  // Date range selection: today to today by default in local time
+  const [startDate, setStartDate] = useState(() => getLocalDateString());
+  const [endDate, setEndDate] = useState(() => getLocalDateString());
 
   const [loading, setLoading] = useState(false);
-  const [tripLegs, setTripLegs] = useState([]);
   const [stoppages, setStoppages] = useState([]);
   const [routeHistory, setRouteHistory] = useState([]);
-  const [dayActivity, setDayActivity] = useState(null);
   const [geofences, setGeofences] = useState([]);
   const [addresses, setAddresses] = useState({}); // key: lat,lng -> address
+  const addressesRef = useRef({});
   const [focusedCoord, setFocusedCoord] = useState(null);
 
-  // ── Trip View Type: Total Trip, Automated Trips, Manual Trips ──
+  useEffect(() => {
+    addressesRef.current = addresses;
+  }, [addresses]);
+
+  // ── Trip View Type: Automated Trips, Manual Trips ──
   const [tripType, setTripType] = useState(() => {
-    if (urlType === 'total' || urlType === 'automated' || urlType === 'manual') return urlType;
+    if (urlType === 'automated' || urlType === 'manual') return urlType;
     return 'automated';
   });
 
   // Keep tripType in sync when URL query changes (e.g., via sidebar navigation)
   useEffect(() => {
     const t = searchParams.get('type');
-    if (t && (t === 'total' || t === 'automated' || t === 'manual')) {
+    if (t && (t === 'automated' || t === 'manual')) {
       setTripType(t);
     }
   }, [searchParams]);
@@ -230,8 +234,6 @@ export default function TripManagerPage() {
   const [manualTrips, setManualTrips] = useState([]);
   const [loadingManualTrips, setLoadingManualTrips] = useState(false);
   const [selectedManualTrip, setSelectedManualTrip] = useState(null);
-  const [dailyTripSummary, setDailyTripSummary] = useState(null);
-  const [loadingDailyTrip, setLoadingDailyTrip] = useState(false);
 
   // Set Geofence Modal state
   const [geofenceModalOpen, setGeofenceModalOpen] = useState(false);
@@ -245,6 +247,11 @@ export default function TripManagerPage() {
     additionalVehicleIds: [],
   });
   const [savingGeofence, setSavingGeofence] = useState(false);
+  const [geofenceLocationMode, setGeofenceLocationMode] = useState('vehicle'); // 'vehicle' | 'my' | 'other'
+  const [otherLocationQuery, setOtherLocationQuery] = useState('');
+  const [otherLocationResults, setOtherLocationResults] = useState([]);
+  const [isSearchingLocation, setIsSearchingLocation] = useState(false);
+  const [geofenceLocationError, setGeofenceLocationError] = useState('');
 
   // Assign Geofence to Other Vehicles Modal state
   const [assignModalOpen, setAssignModalOpen] = useState(false);
@@ -291,40 +298,38 @@ export default function TripManagerPage() {
     }
   }, [selectedVehicleId]);
 
-  // Load Trips & Route History
+  // Load Stopped Points for Date Range
   const loadTripData = useCallback(async () => {
-    if (!selectedVehicleId) return;
+    if (!selectedVehicleId || !startDate || !endDate) return;
     setLoading(true);
 
-    // Convert selectedDate (YYYY-MM-DD) to full 24h day in local time
-    const [y, m, d] = selectedDate.split('-').map(Number);
-    const startObj = new Date(y, m - 1, d, 0, 0, 0, 0);
-    const endObj = new Date(y, m - 1, d, 23, 59, 59, 999);
+    // Convert startDate..endDate (YYYY-MM-DD) to full local date range
+    const [sy, sm, sd] = startDate.split('-').map(Number);
+    const [ey, em, ed] = endDate.split('-').map(Number);
+    const startObj = new Date(sy, sm - 1, sd, 0, 0, 0, 0);
+    const endObj = new Date(ey, em - 1, ed, 23, 59, 59, 999);
     const start = startObj.toISOString();
     const end = endObj.toISOString();
 
     try {
-      const [legsRes, stopsRes, routeRes, activityRes] = await Promise.all([
-        axiosInstance.get(`/api/reports/trip?vehicleId=${selectedVehicleId}&startDate=${start}&endDate=${end}`).catch(() => ({ data: { data: [] } })),
+      const [stopsRes, routeRes] = await Promise.all([
         axiosInstance.get(`/api/reports/stoppages?vehicleId=${selectedVehicleId}&startDate=${start}&endDate=${end}`).catch(() => ({ data: { data: [] } })),
-        axiosInstance.get(`/api/reports/route-history?vehicleId=${selectedVehicleId}&startDate=${start}&endDate=${end}`).catch(() => ({ data: { data: [] } })),
-        axiosInstance.get(`/api/reports/activity?vehicleId=${selectedVehicleId}&startDate=${start}&endDate=${end}`).catch(() => ({ data: { data: null } })),
+        tripType === 'manual'
+          ? axiosInstance.get(`/api/reports/route-history?vehicleId=${selectedVehicleId}&startDate=${start}&endDate=${end}`).catch(() => ({ data: { data: [] } }))
+          : Promise.resolve({ data: { data: [] } }),
       ]);
 
-      const legs = Array.isArray(legsRes.data?.data) ? legsRes.data.data : [];
       const stops = Array.isArray(stopsRes.data?.data) ? stopsRes.data.data : [];
       const route = Array.isArray(routeRes.data?.data) ? routeRes.data.data : [];
 
-      setTripLegs(legs);
       setStoppages(stops);
       setRouteHistory(route);
-      setDayActivity(activityRes.data?.data || null);
 
-      // Trigger address lookups for stops
+      // Trigger address lookups for stopped points
       stops.forEach(s => {
-        if (s.lat && s.lng) {
+        if (s.lat && s.lng && s.status !== 'Moving') {
           const key = `${parseFloat(s.lat).toFixed(4)},${parseFloat(s.lng).toFixed(4)}`;
-          if (!addresses[key]) {
+          if (!addressesRef.current[key]) {
             getAddressFromCoordinates(s.lat, s.lng).then(addr => {
               setAddresses(prev => ({ ...prev, [key]: addr }));
             });
@@ -332,19 +337,20 @@ export default function TripManagerPage() {
         }
       });
     } catch (err) {
-      console.error('Error loading trip data:', err);
+      console.error('Error loading stoppage data:', err);
     } finally {
       setLoading(false);
     }
-  }, [selectedVehicleId, selectedDate, addresses]);
+  }, [selectedVehicleId, startDate, endDate, tripType]);
 
   // Load Manual Geofence-Based Trips
   const loadManualTrips = useCallback(async () => {
-    if (!selectedVehicleId) return;
+    if (!selectedVehicleId || !startDate || !endDate) return;
     setLoadingManualTrips(true);
-    const [y, m, d] = selectedDate.split('-').map(Number);
-    const startObj = new Date(y, m - 1, d, 0, 0, 0, 0);
-    const endObj = new Date(y, m - 1, d, 23, 59, 59, 999);
+    const [sy, sm, sd] = startDate.split('-').map(Number);
+    const [ey, em, ed] = endDate.split('-').map(Number);
+    const startObj = new Date(sy, sm - 1, sd, 0, 0, 0, 0);
+    const endObj = new Date(ey, em - 1, ed, 23, 59, 59, 999);
     const start = startObj.toISOString();
     const end = endObj.toISOString();
 
@@ -368,32 +374,7 @@ export default function TripManagerPage() {
     } finally {
       setLoadingManualTrips(false);
     }
-  }, [selectedVehicleId, selectedDate, fromGeofenceFilter, toGeofenceFilter]);
-
-  // Load Daily Full-Day Trip Summary
-  const loadDailyTripSummary = useCallback(async () => {
-    if (!selectedVehicleId) return;
-    setLoadingDailyTrip(true);
-    const [y, m, d] = selectedDate.split('-').map(Number);
-    const startObj = new Date(y, m - 1, d, 0, 0, 0, 0);
-    const endObj = new Date(y, m - 1, d, 23, 59, 59, 999);
-    const start = startObj.toISOString();
-    const end = endObj.toISOString();
-
-    try {
-      const res = await axiosInstance.get(`/api/reports/daily-trip?vehicleId=${selectedVehicleId}&startDate=${start}&endDate=${end}`);
-      if (res.data?.success && Array.isArray(res.data.data) && res.data.data.length > 0) {
-        setDailyTripSummary(res.data.data[0]);
-      } else {
-        setDailyTripSummary(null);
-      }
-    } catch (err) {
-      console.error('Failed to load daily trip summary:', err);
-      setDailyTripSummary(null);
-    } finally {
-      setLoadingDailyTrip(false);
-    }
-  }, [selectedVehicleId, selectedDate]);
+  }, [selectedVehicleId, startDate, endDate, fromGeofenceFilter, toGeofenceFilter]);
 
   // Quick pairs permutation (A -> B, A -> C, B -> C, A -> A, etc.)
   const quickGeofencePairs = useMemo(() => {
@@ -424,12 +405,12 @@ export default function TripManagerPage() {
 
   useEffect(() => {
     if (selectedVehicleId) {
+      setFocusedCoord(null);
       loadTripData();
       loadGeofences();
       if (tripType === 'manual') loadManualTrips();
-      if (tripType === 'total') loadDailyTripSummary();
     }
-  }, [selectedVehicleId, selectedDate, tripType, loadTripData, loadGeofences, loadManualTrips, loadDailyTripSummary]);
+  }, [selectedVehicleId, startDate, endDate, tripType, loadTripData, loadGeofences, loadManualTrips]);
 
   useEffect(() => {
     if (tripType === 'manual' && selectedVehicleId) {
@@ -437,147 +418,107 @@ export default function TripManagerPage() {
     }
   }, [fromGeofenceFilter, toGeofenceFilter, tripType, loadManualTrips]);
 
-  // Interleave stoppages and driving legs chronologically (matching clean mobile app timeline)
+  // Filter & sort stopped points only (most recent first, aligned 1..N with map pins)
   const timelineEvents = useMemo(() => {
-    const rawEvents = [];
+    const stopsOnly = stoppages
+      .filter(s => (s.duration_seconds || 0) >= 60 && s.status !== 'Moving' && s.lat != null && s.lng != null)
+      .map(s => ({
+        type: 'stop',
+        data: { ...s },
+        start_time: new Date(s.start_time).getTime(),
+        end_time: new Date(s.end_time).getTime(),
+        time: new Date(s.start_time).getTime(),
+      }))
+      .sort((a, b) => b.start_time - a.start_time);
 
-    stoppages.forEach(s => {
-      // Only include actual stops / parkings (duration >= 60s and not Moving)
-      if (s.duration_seconds >= 60 && s.status !== 'Moving') {
-        rawEvents.push({
-          type: 'stop',
-          data: { ...s },
-          start_time: new Date(s.start_time).getTime(),
-          end_time: new Date(s.end_time).getTime(),
-          time: new Date(s.start_time).getTime(),
-        });
-      }
+    stopsOnly.forEach((ev, idx) => {
+      ev.index = idx + 1;
     });
 
-    tripLegs.forEach(l => {
-      rawEvents.push({
-        type: 'driving',
-        data: { ...l },
-        start_time: new Date(l.start_time).getTime(),
-        end_time: new Date(l.end_time).getTime(),
-        time: new Date(l.start_time).getTime(),
-      });
-    });
+    return stopsOnly;
+  }, [stoppages]);
 
-    // 1. Sort all events chronologically (earliest first)
-    rawEvents.sort((a, b) => a.start_time - b.start_time);
-
-    // 2. Merge consecutive stops AND merge consecutive driving legs (no multiple driving legs at one place)
-    const mergedEvents = [];
-    for (const ev of rawEvents) {
-      const prev = mergedEvents[mergedEvents.length - 1];
-      if (prev && prev.type === 'stop' && ev.type === 'stop') {
-        const newEndTime = Math.max(prev.end_time, ev.end_time);
-        prev.end_time = newEndTime;
-        prev.data = {
-          ...prev.data,
-          end_time: new Date(newEndTime).toISOString(),
-          duration_seconds: Math.round((newEndTime - prev.start_time) / 1000),
-        };
-      } else if (prev && prev.type === 'driving' && ev.type === 'driving') {
-        // Merge consecutive driving legs separated only by brief traffic pauses into a single driving leg
-        const newEndTime = Math.max(prev.end_time, ev.end_time);
-        prev.end_time = newEndTime;
-        const totalDurSec = Math.round((newEndTime - prev.start_time) / 1000);
-        const prevDist = parseFloat(prev.data?.distance) || 0;
-        const evDist = parseFloat(ev.data?.distance) || 0;
-        const totalDist = Math.round((prevDist + evDist) * 100) / 100;
-        const maxSpd = Math.max(parseFloat(prev.data?.max_speed) || 0, parseFloat(ev.data?.max_speed) || 0);
-        const avgSpd = totalDurSec > 0 ? Math.round((totalDist / (totalDurSec / 3600)) * 10) / 10 : 0;
-        prev.data = {
-          ...prev.data,
-          end_time: new Date(newEndTime).toISOString(),
-          end_lat: ev.data?.end_lat || prev.data?.end_lat,
-          end_lng: ev.data?.end_lng || prev.data?.end_lng,
-          duration_seconds: totalDurSec,
-          distance: totalDist,
-          max_speed: maxSpd,
-          avg_speed: avgSpd,
-        };
-      } else {
-        mergedEvents.push({ ...ev });
-      }
-    }
-
-    // 3. Align boundaries between adjacent Stop and Driving legs to match mobile app continuous journey
-    for (let i = 0; i < mergedEvents.length; i++) {
-      const cur = mergedEvents[i];
-      const next = mergedEvents[i + 1];
-
-      if (cur.type === 'stop' && next && next.type === 'driving') {
-        // Driving leg starts immediately when the previous stop ends
-        next.start_time = cur.end_time;
-        next.data.start_time = new Date(next.start_time).toISOString();
-        const durSec = Math.max(0, Math.round((next.end_time - next.start_time) / 1000));
-        next.data.duration_seconds = durSec;
-        if (durSec > 0 && next.data.distance > 0) {
-          next.data.avg_speed = Math.round((next.data.distance / (durSec / 3600)) * 10) / 10;
-        }
-      } else if (cur.type === 'driving' && next && next.type === 'stop') {
-        // Driving leg ends immediately when the subsequent stop begins
-        cur.end_time = Math.max(cur.start_time, next.start_time);
-        cur.data.end_time = new Date(cur.end_time).toISOString();
-        const durSec = Math.max(0, Math.round((cur.end_time - cur.start_time) / 1000));
-        cur.data.duration_seconds = durSec;
-        if (durSec > 0 && cur.data.distance > 0) {
-          cur.data.avg_speed = Math.round((cur.data.distance / (durSec / 3600)) * 10) / 10;
-        }
-      }
-    }
-
-    // 4. Assign sequential stop numbering (Stop 1, Stop 2...) in chronological order
-    let stopCounter = 1;
-    mergedEvents.forEach(ev => {
-      if (ev.type === 'stop') {
-        ev.index = stopCounter++;
-      }
-    });
-
-    return mergedEvents;
-  }, [stoppages, tripLegs]);
-
-  // Calculate Trip Summary from merged timeline & activity metrics
+  // Calculate Stoppages Summary for selected date range
   const tripSummary = useMemo(() => {
-    let totalDistKm = 0;
-    let totalDrivingSec = 0;
     let totalStopSec = 0;
-    let stopCount = 0;
+    let longestStopSec = 0;
 
     timelineEvents.forEach(ev => {
-      if (ev.type === 'driving') {
-        totalDistKm += (parseFloat(ev.data.distance) || 0);
-        totalDrivingSec += (parseFloat(ev.data.duration_seconds) || 0);
-      } else if (ev.type === 'stop') {
-        stopCount++;
-        totalStopSec += (parseFloat(ev.data.duration_seconds) || 0);
-      }
+      const dur = parseFloat(ev.data.duration_seconds) || 0;
+      totalStopSec += dur;
+      if (dur > longestStopSec) longestStopSec = dur;
     });
 
-    const travelled = dayActivity?.distance_travelled != null
-      ? parseFloat(dayActivity.distance_travelled).toFixed(2)
-      : totalDistKm.toFixed(2);
-
-    const drivingDuration = dayActivity?.running_seconds
-      ? formatDurationHms(dayActivity.running_seconds)
-      : formatDurationHms(totalDrivingSec);
-
-    const stopDuration = dayActivity?.stopped_seconds
-      ? formatDurationHms(dayActivity.stopped_seconds)
-      : formatDurationHms(totalStopSec);
-
     return {
-      travelledKm: travelled,
-      drivingDuration: drivingDuration,
-      stopCount: stopCount,
-      stopDuration: stopDuration,
-      lowNetworkTime: '0 Time',
+      stopCount: timelineEvents.length,
+      stopDuration: formatDurationHms(totalStopSec),
+      longestStop: formatDurationHms(longestStopSec),
     };
-  }, [timelineEvents, dayActivity]);
+  }, [timelineEvents]);
+
+  // Debounced place / coordinate search for Set Geofence "Other Location"
+  useEffect(() => {
+    if (!geofenceModalOpen || geofenceLocationMode !== 'other') {
+      setOtherLocationResults([]);
+      return;
+    }
+    const trimmed = otherLocationQuery.trim();
+    if (!trimmed) {
+      setOtherLocationResults([]);
+      return;
+    }
+    const timer = setTimeout(async () => {
+      setIsSearchingLocation(true);
+      const results = await searchPlacesOrCoordinates(trimmed);
+      setOtherLocationResults(results);
+      setIsSearchingLocation(false);
+    }, 350);
+    return () => clearTimeout(timer);
+  }, [otherLocationQuery, geofenceModalOpen, geofenceLocationMode]);
+
+  const applyGeofenceLocation = useCallback(async (lat, lng, fallbackLabel = '') => {
+    const numLat = Number(lat);
+    const numLng = Number(lng);
+    if (isNaN(numLat) || isNaN(numLng)) return;
+    setGeofenceLocationError('');
+    setGeofenceForm(prev => ({
+      ...prev,
+      lat: Number(numLat.toFixed(6)),
+      lng: Number(numLng.toFixed(6)),
+      address: fallbackLabel || `${numLat.toFixed(4)}, ${numLng.toFixed(4)}`,
+    }));
+    const addr = await getAddressFromCoordinates(numLat, numLng);
+    if (addr && addr !== 'Location unavailable' && addr !== 'Unknown Location') {
+      setGeofenceForm(prev => ({ ...prev, address: addr }));
+    }
+  }, []);
+
+  const handleUseVehicleLocationForGeofence = () => {
+    setGeofenceLocationMode('vehicle');
+    if (!selectedVehicle?.lat || !selectedVehicle?.lng) {
+      setGeofenceLocationError('Vehicle location is currently not available.');
+      return;
+    }
+    applyGeofenceLocation(selectedVehicle.lat, selectedVehicle.lng, selectedVehicle.current_address || '');
+  };
+
+  const handleUseMyLocationForGeofence = () => {
+    setGeofenceLocationMode('my');
+    if (!navigator.geolocation) {
+      setGeofenceLocationError('Location is not supported by this browser/device.');
+      return;
+    }
+    setGeofenceLocationError('');
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        applyGeofenceLocation(pos.coords.latitude, pos.coords.longitude);
+      },
+      (err) => {
+        setGeofenceLocationError(`Could not detect location: ${err.message}. Please allow location permission.`);
+      },
+      { enableHighAccuracy: true, timeout: 10000 }
+    );
+  };
 
   // Open "Set Geofence" dialog pre-filled with stop location
   const handleOpenSetGeofence = (stopItem) => {
@@ -586,6 +527,10 @@ export default function TripManagerPage() {
     const key = `${lat.toFixed(4)},${lng.toFixed(4)}`;
     const stopAddr = addresses[key] || '';
 
+    setGeofenceLocationMode('vehicle');
+    setOtherLocationQuery('');
+    setOtherLocationResults([]);
+    setGeofenceLocationError('');
     setGeofenceForm({
       name: stopAddr ? stopAddr.split(',')[0].trim() : `Stop ${stopItem.index || ''}`,
       lat,
@@ -599,14 +544,58 @@ export default function TripManagerPage() {
     setGeofenceModalOpen(true);
   };
 
-  // Submit Geofence Creation
+  // Open "Edit Geofence" dialog pre-filled with existing geofence details
+  const handleOpenEditGeofence = async (g) => {
+    const lat = g.center_lat != null ? parseFloat(g.center_lat) : (selectedVehicle?.lat || 17.385);
+    const lng = g.center_lng != null ? parseFloat(g.center_lng) : (selectedVehicle?.lng || 78.4867);
+    const rad = parseInt(g.radius, 10) || 300;
+
+    setGeofenceLocationMode('other');
+    setOtherLocationQuery('');
+    setOtherLocationResults([]);
+    setGeofenceLocationError('');
+    setGeofenceForm({
+      id: g.id,
+      name: g.name || '',
+      lat,
+      lng,
+      radius: rad,
+      alert_on_enter: g.alert_on_enter !== false,
+      alert_on_exit: g.alert_on_exit !== false,
+      address: `${Number(lat).toFixed(4)}, ${Number(lng).toFixed(4)}`,
+      additionalVehicleIds: [],
+    });
+    setGeofenceModalOpen(true);
+
+    if (lat && lng) {
+      getAddressFromCoordinates(lat, lng).then(addr => {
+        if (addr && addr !== 'Location unavailable' && addr !== 'Unknown Location') {
+          setGeofenceForm(prev => (prev.id === g.id ? { ...prev, address: addr } : prev));
+        }
+      });
+    }
+
+    try {
+      const res = await axiosInstance.get(`/api/vehicles/${selectedVehicleId}/geofences/${g.id}/vehicles`);
+      if (res.data?.success && Array.isArray(res.data.data)) {
+        const extraIds = res.data.data.map(v => v.id).filter(id => id !== selectedVehicleId);
+        setGeofenceForm(prev => (prev.id === g.id ? { ...prev, additionalVehicleIds: extraIds } : prev));
+      }
+    } catch (err) {
+      console.warn('Could not fetch linked vehicles for edit:', err);
+    }
+  };
+
+  // Submit Geofence Creation or Update
   const handleSaveGeofence = async () => {
     if (!geofenceForm.name.trim()) {
       alert('Please enter a name for the geofence.');
       return;
     }
-    if (!geofenceForm.lat || !geofenceForm.lng) {
-      alert('Geofence coordinates are missing.');
+    const parsedLat = parseFloat(geofenceForm.lat);
+    const parsedLng = parseFloat(geofenceForm.lng);
+    if (isNaN(parsedLat) || isNaN(parsedLng) || parsedLat < -90 || parsedLat > 90 || parsedLng < -180 || parsedLng > 180) {
+      alert('Please enter valid geofence coordinates.');
       return;
     }
 
@@ -620,8 +609,9 @@ export default function TripManagerPage() {
       const payload = {
         name: geofenceForm.name.trim(),
         type: 'circle',
-        center_lat: geofenceForm.lat,
-        center_lng: geofenceForm.lng,
+        center_lat: parsedLat,
+        center_lng: parsedLng,
+        coordinates: [{ lat: parsedLat, lng: parsedLng }],
         radius: parseInt(geofenceForm.radius, 10) || 300,
         is_active: true,
         alert_on_enter: geofenceForm.alert_on_enter,
@@ -629,7 +619,9 @@ export default function TripManagerPage() {
         vehicleIds: targetVehicleIds,
       };
 
-      const res = await axiosInstance.post(`/api/vehicles/${selectedVehicleId}/geofences`, payload);
+      const res = geofenceForm.id
+        ? await axiosInstance.put(`/api/vehicles/${selectedVehicleId}/geofences/${geofenceForm.id}`, payload)
+        : await axiosInstance.post(`/api/vehicles/${selectedVehicleId}/geofences`, payload);
       if (res.data?.success) {
         setGeofenceModalOpen(false);
         await loadGeofences();
@@ -767,6 +759,24 @@ export default function TripManagerPage() {
   const isMoving = selectedVehicle ? (Number(selectedVehicle.current_speed || selectedVehicle.speed) > 2) : false;
   const currentSpeed = selectedVehicle ? Math.round(Number(selectedVehicle.current_speed || selectedVehicle.speed || 0)) : 0;
 
+  // Date range preset checks
+  const todayStr = getLocalDateString();
+  const yesterdayStr = (() => {
+    const y = new Date();
+    y.setDate(y.getDate() - 1);
+    return getLocalDateString(y);
+  })();
+  const sevenDaysAgoStr = (() => {
+    const d = new Date();
+    d.setDate(d.getDate() - 6);
+    return getLocalDateString(d);
+  })();
+
+  const isTodayRange = startDate === todayStr && endDate === todayStr;
+  const isYesterdayRange = startDate === yesterdayStr && endDate === yesterdayStr;
+  const isLast7DaysRange = startDate === sevenDaysAgoStr && endDate === todayStr;
+  const dateRangeLabel = startDate === endDate ? formatLocalDate(startDate) : `${formatLocalDate(startDate)} – ${formatLocalDate(endDate)}`;
+
   return (
     <div style={{ display: 'flex', height: 'calc(100vh - 64px)', width: '100%', overflow: 'hidden', background: '#F8FAFC' }}>
       
@@ -812,7 +822,7 @@ export default function TripManagerPage() {
                   {selectedVehicle?.plate || selectedVehicle?.name || 'Vehicle'}
                 </div>
                 <div style={{ fontSize: '11px', fontWeight: 600, color: '#64748B' }}>
-                  Trip Details & Geofences
+                  Stopped Points & Geofences
                 </div>
               </div>
             </div>
@@ -845,61 +855,117 @@ export default function TripManagerPage() {
             </select>
           </div>
 
-          {/* Date Selector Row */}
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
-            <div style={{ display: 'flex', gap: '6px' }}>
+          {/* Date Range Selector Row */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+            <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
               <button
-                onClick={() => setSelectedDate(getLocalDateString())}
+                onClick={() => {
+                  setStartDate(todayStr);
+                  setEndDate(todayStr);
+                }}
                 style={{
-                  padding: '5px 14px',
+                  padding: '5px 12px',
                   borderRadius: '999px',
                   border: 'none',
                   fontSize: '11px',
                   fontWeight: 800,
                   cursor: 'pointer',
-                  background: selectedDate === getLocalDateString() ? '#064E3B' : '#E6F4EA',
-                  color: selectedDate === getLocalDateString() ? '#FFFFFF' : '#334155',
-                  boxShadow: selectedDate === getLocalDateString() ? '0 2px 5px rgba(6,78,59,0.3)' : 'none',
+                  background: isTodayRange ? '#064E3B' : '#E6F4EA',
+                  color: isTodayRange ? '#FFFFFF' : '#334155',
+                  boxShadow: isTodayRange ? '0 2px 5px rgba(6,78,59,0.3)' : 'none',
                 }}
               >
                 Today
               </button>
               <button
                 onClick={() => {
-                  const y = new Date();
-                  y.setDate(y.getDate() - 1);
-                  setSelectedDate(getLocalDateString(y));
+                  setStartDate(yesterdayStr);
+                  setEndDate(yesterdayStr);
                 }}
                 style={{
-                  padding: '5px 14px',
+                  padding: '5px 12px',
                   borderRadius: '999px',
                   border: 'none',
                   fontSize: '11px',
                   fontWeight: 800,
                   cursor: 'pointer',
-                  background: selectedDate !== getLocalDateString() ? '#064E3B' : '#E6F4EA',
-                  color: selectedDate !== getLocalDateString() ? '#FFFFFF' : '#334155',
-                  boxShadow: selectedDate !== getLocalDateString() ? '0 2px 5px rgba(6,78,59,0.3)' : 'none',
+                  background: isYesterdayRange ? '#064E3B' : '#E6F4EA',
+                  color: isYesterdayRange ? '#FFFFFF' : '#334155',
+                  boxShadow: isYesterdayRange ? '0 2px 5px rgba(6,78,59,0.3)' : 'none',
                 }}
               >
                 Yesterday
               </button>
+              <button
+                onClick={() => {
+                  setStartDate(sevenDaysAgoStr);
+                  setEndDate(todayStr);
+                }}
+                style={{
+                  padding: '5px 12px',
+                  borderRadius: '999px',
+                  border: 'none',
+                  fontSize: '11px',
+                  fontWeight: 800,
+                  cursor: 'pointer',
+                  background: isLast7DaysRange ? '#064E3B' : '#E6F4EA',
+                  color: isLast7DaysRange ? '#FFFFFF' : '#334155',
+                  boxShadow: isLast7DaysRange ? '0 2px 5px rgba(6,78,59,0.3)' : 'none',
+                }}
+              >
+                Last 7 Days
+              </button>
             </div>
 
-            <input
-              type="date"
-              value={selectedDate}
-              onChange={(e) => setSelectedDate(e.target.value)}
-              style={{
-                padding: '4px 8px',
-                borderRadius: '6px',
-                border: '1px solid #CBD5E1',
-                fontSize: '11px',
-                fontWeight: 600,
-                color: '#1E293B',
-                background: '#FFFFFF',
-              }}
-            />
+            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+              <input
+                type="date"
+                aria-label="From date"
+                value={startDate}
+                max={endDate}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  if (!val) return;
+                  setStartDate(val);
+                  if (val > endDate) setEndDate(val);
+                }}
+                style={{
+                  flex: 1,
+                  minWidth: 0,
+                  padding: '5px 8px',
+                  borderRadius: '6px',
+                  border: '1px solid #CBD5E1',
+                  fontSize: '11px',
+                  fontWeight: 600,
+                  color: '#1E293B',
+                  background: '#FFFFFF',
+                }}
+              />
+              <span style={{ fontSize: '11px', fontWeight: 700, color: '#64748B', flexShrink: 0 }}>to</span>
+              <input
+                type="date"
+                aria-label="To date"
+                value={endDate}
+                min={startDate}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  if (!val) return;
+                  setEndDate(val);
+                  if (val < startDate) setStartDate(val);
+                }}
+                style={{
+                  flex: 1,
+                  minWidth: 0,
+                  padding: '5px 8px',
+                  borderRadius: '6px',
+                  border: '1px solid #CBD5E1',
+                  fontSize: '11px',
+                  fontWeight: 600,
+                  color: '#1E293B',
+                  background: '#FFFFFF',
+                }}
+              />
+            </div>
           </div>
 
 
@@ -923,7 +989,7 @@ export default function TripManagerPage() {
                 gap: '6px',
               }}
             >
-              <span>Trip Timeline</span>
+              <span>Stopped Points</span>
               {timelineEvents.length > 0 && (
                 <span style={{
                   padding: '1px 6px',
@@ -1056,7 +1122,7 @@ export default function TripManagerPage() {
                 </div>
               </div>
 
-              {/* Trip Summary Card (Screenshot 3) */}
+              {/* Stoppages Summary Card */}
               <div style={{
                 background: '#FFFFFF',
                 borderRadius: '16px',
@@ -1064,66 +1130,81 @@ export default function TripManagerPage() {
                 padding: '16px',
                 boxShadow: '0 2px 6px rgba(0,0,0,0.03)',
               }}>
-                <div style={{ fontSize: '14px', fontWeight: 800, color: '#0F172A', marginBottom: '14px' }}>
-                  Trip Summary
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '12px' }}>
+                  <div style={{ fontSize: '14px', fontWeight: 800, color: '#0F172A' }}>
+                    Stoppages Summary
+                  </div>
+                  <div style={{ fontSize: '11px', fontWeight: 700, color: '#64748B' }}>
+                    {dateRangeLabel}
+                  </div>
                 </div>
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '10px' }}>
-                  {/* Travelled */}
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: '#2563EB', fontSize: '12px', fontWeight: 700 }}>
-                      <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: '#2563EB', display: 'inline-block' }} />
-                      <span>Travelled</span>
-                    </div>
-                    <div style={{ fontSize: '15px', fontWeight: 900, color: '#0F172A' }}>
-                      {tripSummary.travelledKm} KM
-                    </div>
-                    <div style={{ fontSize: '10px', fontWeight: 600, color: '#64748B' }}>
-                      {tripSummary.drivingDuration}
-                    </div>
-                  </div>
-
-                  {/* Stop */}
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', borderLeft: '1px solid #F1F5F9', paddingLeft: '10px' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: '#D97706', fontSize: '12px', fontWeight: 700 }}>
                       <span style={{ width: '8px', height: '8px', borderRadius: '2px', background: '#D97706', display: 'inline-block' }} />
-                      <span>Stop</span>
+                      <span>Stops</span>
                     </div>
                     <div style={{ fontSize: '15px', fontWeight: 900, color: '#0F172A' }}>
-                      {tripSummary.stopCount} Stop
+                      {tripSummary.stopCount}
                     </div>
                     <div style={{ fontSize: '10px', fontWeight: 600, color: '#64748B' }}>
+                      Stopped points
+                    </div>
+                  </div>
+
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', borderLeft: '1px solid #F1F5F9', paddingLeft: '10px' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: '#2563EB', fontSize: '12px', fontWeight: 700 }}>
+                      <Clock size={12} color="#2563EB" />
+                      <span>Total Time</span>
+                    </div>
+                    <div style={{ fontSize: '14px', fontWeight: 900, color: '#0F172A' }}>
                       {tripSummary.stopDuration}
                     </div>
+                    <div style={{ fontSize: '10px', fontWeight: 600, color: '#64748B' }}>
+                      Cumulative stop
+                    </div>
                   </div>
 
-                  {/* Low Network */}
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', borderLeft: '1px solid #F1F5F9', paddingLeft: '10px' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: '#64748B', fontSize: '12px', fontWeight: 700 }}>
-                      <Radio size={12} color="#64748B" />
-                      <span>Low Net...</span>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: '#059669', fontSize: '12px', fontWeight: 700 }}>
+                      <Shield size={12} color="#059669" />
+                      <span>Longest</span>
                     </div>
-                    <div style={{ fontSize: '15px', fontWeight: 900, color: '#0F172A' }}>
-                      {tripSummary.lowNetworkTime}
+                    <div style={{ fontSize: '14px', fontWeight: 900, color: '#0F172A' }}>
+                      {tripSummary.longestStop}
                     </div>
                     <div style={{ fontSize: '10px', fontWeight: 600, color: '#64748B' }}>
-                      -
+                      Max duration
                     </div>
                   </div>
                 </div>
               </div>
 
-              {/* Trip Details Section Title */}
+              {/* Stopped Points Section Title */}
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: '4px' }}>
                 <div style={{ fontSize: '15px', fontWeight: 800, color: '#0F172A' }}>
-                  Trip Details
+                  Stopped Points
                 </div>
                 <div style={{ fontSize: '11px', fontWeight: 600, color: '#64748B' }}>
-                  {timelineEvents.length} events recorded
+                  {loading ? 'Loading stoppages...' : `${timelineEvents.length} stopped point${timelineEvents.length === 1 ? '' : 's'}`}
                 </div>
               </div>
 
-              {/* Connected Vertical Timeline */}
-              {timelineEvents.length === 0 ? (
+              {/* Stopped Points List */}
+              {loading && timelineEvents.length === 0 ? (
+                <div style={{
+                  padding: '32px 16px',
+                  textAlign: 'center',
+                  background: '#FFFFFF',
+                  borderRadius: '16px',
+                  border: '1px solid #E2E8F0',
+                  color: '#64748B',
+                  fontSize: '13px',
+                }}>
+                  <Loader2 size={24} className="animate-spin" style={{ margin: '0 auto 8px', color: '#059669' }} />
+                  <div>Loading stopped points for {dateRangeLabel}...</div>
+                </div>
+              ) : timelineEvents.length === 0 ? (
                 <div style={{
                   padding: '32px 16px',
                   textAlign: 'center',
@@ -1133,184 +1214,98 @@ export default function TripManagerPage() {
                   color: '#94A3B8',
                   fontSize: '13px',
                 }}>
-                  <Clock size={28} color="#CBD5E1" style={{ margin: '0 auto 8px' }} />
-                  <div>No trip activity found for {selectedDate}</div>
+                  <MapPin size={28} color="#CBD5E1" style={{ margin: '0 auto 8px' }} />
+                  <div>No stopped points found for {dateRangeLabel}</div>
                 </div>
               ) : (
-                <div style={{ position: 'relative', paddingLeft: '32px', display: 'flex', flexDirection: 'column', gap: '20px' }}>
-                  {/* Continuous Vertical Timeline Line */}
-                  <div style={{
-                    position: 'absolute',
-                    top: '16px',
-                    bottom: '16px',
-                    left: '15px',
-                    width: '3px',
-                    background: '#E2E8F0',
-                    zIndex: 1,
-                  }} />
-
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
                   {timelineEvents.map((ev, idx) => {
-                    if (ev.type === 'stop') {
-                      const stop = ev.data;
-                      const lat = parseFloat(stop.lat);
-                      const lng = parseFloat(stop.lng);
-                      const key = `${lat.toFixed(4)},${lng.toFixed(4)}`;
-                      const stopAddr = addresses[key] || 'Fetching location address...';
+                    const stop = ev.data;
+                    const lat = parseFloat(stop.lat);
+                    const lng = parseFloat(stop.lng);
+                    const key = `${lat.toFixed(4)},${lng.toFixed(4)}`;
+                    const stopAddr = addresses[key] || 'Fetching location address...';
 
-                      return (
-                        <div
-                          key={`stop-${idx}`}
-                          onClick={() => {
-                            if (lat && lng) setFocusedCoord({ lat, lng });
-                          }}
-                          style={{ position: 'relative', zIndex: 2, cursor: 'pointer' }}
-                        >
-                          {/* Left Icon Node */}
-                          <div style={{
-                            position: 'absolute',
-                            left: '-32px',
-                            top: '2px',
-                            width: '30px',
-                            height: '30px',
-                            borderRadius: '50%',
-                            background: '#D97706',
-                            border: '3px solid #FFFFFF',
-                            boxShadow: '0 2px 4px rgba(0,0,0,0.15)',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                          }}>
-                            <Fuel size={14} color="#FFFFFF" />
-                          </div>
-
-                          {/* Stop Content */}
-                          <div style={{
-                            background: '#FFFFFF',
-                            borderRadius: '14px',
-                            border: '1px solid #E2E8F0',
-                            padding: '14px',
-                            boxShadow: '0 1px 3px rgba(0,0,0,0.02)',
-                            transition: 'all 0.15s ease',
-                          }}>
-                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '4px' }}>
+                    return (
+                      <div
+                        key={`stop-${idx}`}
+                        onClick={() => {
+                          if (!isNaN(lat) && !isNaN(lng)) setFocusedCoord({ lat, lng });
+                        }}
+                        style={{
+                          background: '#FFFFFF',
+                          borderRadius: '14px',
+                          border: '1px solid #E2E8F0',
+                          padding: '14px',
+                          boxShadow: '0 1px 3px rgba(0,0,0,0.03)',
+                          cursor: 'pointer',
+                          transition: 'all 0.15s ease',
+                        }}
+                      >
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', marginBottom: '6px' }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                            <div style={{
+                              width: '26px',
+                              height: '26px',
+                              borderRadius: '50%',
+                              background: '#D97706',
+                              color: '#FFFFFF',
+                              fontSize: '11px',
+                              fontWeight: 800,
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              flexShrink: 0,
+                            }}>
+                              {ev.index}
+                            </div>
+                            <div>
                               <div style={{ fontSize: '13px', fontWeight: 800, color: '#D97706' }}>
                                 Stop {ev.index} — {formatDurationHms(stop.duration_seconds)}
                               </div>
-                              <button
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  handleOpenSetGeofence({ ...stop, index: ev.index });
-                                }}
-                                style={{
-                                  background: 'transparent',
-                                  border: 'none',
-                                  color: '#2563EB',
-                                  fontSize: '12px',
-                                  fontWeight: 700,
-                                  cursor: 'pointer',
-                                  display: 'flex',
-                                  alignItems: 'center',
-                                  gap: '2px',
-                                  padding: 0,
-                                }}
-                              >
-                                <span>Set geofence</span>
-                                <ChevronRight size={14} />
-                              </button>
-                            </div>
-
-                            <div style={{ fontSize: '11px', color: '#64748B', fontWeight: 600 }}>
-                              {formatTimeAmPm(stop.start_time)} - {formatTimeAmPm(stop.end_time)}
-                            </div>
-
-                            <div style={{ fontSize: '12px', color: '#1E293B', marginTop: '6px', lineHeight: 1.4 }}>
-                              {stopAddr}
-                            </div>
-                          </div>
-                        </div>
-                      );
-                    }
-
-                    if (ev.type === 'driving') {
-                      const leg = ev.data;
-                      return (
-                        <div key={`driving-${idx}`} style={{ position: 'relative', zIndex: 2 }}>
-                          {/* Left Icon Node */}
-                          <div style={{
-                            position: 'absolute',
-                            left: '-32px',
-                            top: '2px',
-                            width: '30px',
-                            height: '30px',
-                            borderRadius: '50%',
-                            background: '#2563EB',
-                            border: '3px solid #FFFFFF',
-                            boxShadow: '0 2px 4px rgba(0,0,0,0.15)',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                          }}>
-                            <Navigation size={14} color="#FFFFFF" style={{ transform: 'rotate(45deg)' }} />
-                          </div>
-
-                          {/* Driving Content */}
-                          <div style={{
-                            background: '#FFFFFF',
-                            borderRadius: '14px',
-                            border: '1px solid #E2E8F0',
-                            padding: '14px',
-                            boxShadow: '0 1px 3px rgba(0,0,0,0.02)',
-                          }}>
-                            <div style={{ fontSize: '13px', fontWeight: 800, color: '#2563EB', marginBottom: '2px' }}>
-                              Driving — {formatDurationHms(leg.duration_seconds)}
-                            </div>
-                            <div style={{ fontSize: '11px', color: '#64748B', fontWeight: 600, marginBottom: '10px' }}>
-                              {formatTimeAmPm(leg.start_time)} - {formatTimeAmPm(leg.end_time)}
-                            </div>
-
-                            {/* 2 Mini Subcards (Distance & Average Speed) */}
-                            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
-                              <div style={{
-                                background: '#F8FAFC',
-                                border: '1px solid #F1F5F9',
-                                borderRadius: '10px',
-                                padding: '10px',
-                              }}>
-                                <div style={{ fontSize: '11px', fontWeight: 600, color: '#64748B', display: 'flex', alignItems: 'center', gap: '4px' }}>
-                                  <RouteIcon size={12} color="#2563EB" />
-                                  <span>Distance</span>
-                                </div>
-                                <div style={{ fontSize: '14px', fontWeight: 800, color: '#0F172A', marginTop: '2px' }}>
-                                  {parseFloat(leg.distance || 0).toFixed(1)} km
-                                </div>
-                              </div>
-
-                              <div style={{
-                                background: '#F8FAFC',
-                                border: '1px solid #F1F5F9',
-                                borderRadius: '10px',
-                                padding: '10px',
-                              }}>
-                                <div style={{ fontSize: '11px', fontWeight: 600, color: '#64748B', display: 'flex', alignItems: 'center', gap: '4px' }}>
-                                  <Gauge size={12} color="#2563EB" />
-                                  <span>Average Speed</span>
-                                </div>
-                                <div style={{ fontSize: '14px', fontWeight: 800, color: '#0F172A', marginTop: '2px' }}>
-                                  {Math.round(leg.avg_speed || leg.max_speed || 0)} kmph
-                                </div>
+                              <div style={{ fontSize: '11px', color: '#64748B', fontWeight: 600 }}>
+                                {formatLocalDate(stop.start_time)} • {formatTimeAmPm(stop.start_time)} - {formatTimeAmPm(stop.end_time)}
                               </div>
                             </div>
                           </div>
-                        </div>
-                      );
-                    }
 
-                    return null;
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleOpenSetGeofence({ ...stop, index: ev.index });
+                            }}
+                            style={{
+                              background: '#2563EB',
+                              color: '#FFFFFF',
+                              border: 'none',
+                              borderRadius: '8px',
+                              padding: '6px 10px',
+                              fontSize: '11px',
+                              fontWeight: 700,
+                              cursor: 'pointer',
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '4px',
+                              flexShrink: 0,
+                              boxShadow: '0 2px 4px rgba(37,99,235,0.2)',
+                            }}
+                          >
+                            <Shield size={12} />
+                            <span>Set Geofence</span>
+                          </button>
+                        </div>
+
+                        <div style={{ fontSize: '12px', color: '#1E293B', marginTop: '6px', lineHeight: 1.4, display: 'flex', alignItems: 'flex-start', gap: '5px' }}>
+                          <MapPin size={13} color="#D97706" style={{ flexShrink: 0, marginTop: '2px' }} />
+                          <span>{stopAddr}</span>
+                        </div>
+                        <div style={{ fontSize: '10px', color: '#94A3B8', fontWeight: 600, marginTop: '4px', paddingLeft: '18px' }}>
+                          {lat.toFixed(5)}, {lng.toFixed(5)}
+                        </div>
+                      </div>
+                    );
                   })}
-
-                  <div style={{ textAlign: 'center', fontSize: '11px', fontWeight: 600, color: '#94A3B8', padding: '8px 0' }}>
-                    Trip Started - {formatLocalDate(selectedDate)}, 12:00 AM
-                  </div>
                 </div>
               )}
             </>
@@ -1360,6 +1355,10 @@ export default function TripManagerPage() {
                   </button>
                   <button
                     onClick={() => {
+                      setGeofenceLocationMode('vehicle');
+                      setOtherLocationQuery('');
+                      setOtherLocationResults([]);
+                      setGeofenceLocationError('');
                       setGeofenceForm({
                         name: '',
                         lat: selectedVehicle?.lat || 17.385,
@@ -1367,6 +1366,7 @@ export default function TripManagerPage() {
                         radius: 300,
                         alert_on_enter: true,
                         alert_on_exit: true,
+                        address: selectedVehicle?.current_address || '',
                         additionalVehicleIds: [],
                       });
                       setGeofenceModalOpen(true);
@@ -1404,7 +1404,7 @@ export default function TripManagerPage() {
                   <Shield size={32} color="#CBD5E1" style={{ margin: '0 auto 8px' }} />
                   <div style={{ fontWeight: 700, color: '#475569' }}>No geofences set for this vehicle</div>
                   <div style={{ fontSize: '12px', marginTop: '4px' }}>
-                    Click "Set geofence" on any stop in the Trip Timeline or click "+ New Geofence" above.
+                    Click "Set Geofence" on any stop in Stopped Points or click "+ New Geofence" above.
                   </div>
                 </div>
               ) : (
@@ -1685,6 +1685,32 @@ export default function TripManagerPage() {
                         >
                           <MapPin size={11} />
                           <span>Stays</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleOpenEditGeofence(g);
+                          }}
+                          style={{
+                            background: '#F8FAFC',
+                            border: '1px solid #CBD5E1',
+                            color: '#334155',
+                            borderRadius: '6px',
+                            padding: '4px 8px',
+                            fontSize: '11px',
+                            fontWeight: 700,
+                            cursor: 'pointer',
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '3px',
+                            transition: 'all 0.15s ease',
+                          }}
+                          title="Edit this geofence"
+                        >
+                          <Edit3 size={11} />
+                          <span>Edit</span>
                         </button>
 
                         <button
@@ -2139,11 +2165,6 @@ export default function TripManagerPage() {
               maxNativeZoom={20}
               maxZoom={22}
             />
-          ) : mapLayer === 'osm' ? (
-            <TileLayer
-              attribution='&copy; OpenStreetMap contributors'
-              url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-            />
           ) : (
             <TileLayer
               attribution='&copy; Google Maps'
@@ -2154,25 +2175,11 @@ export default function TripManagerPage() {
           )}
 
           <MapBoundsController
-            routePoints={routeHistory}
-            stops={stoppages}
+            routePoints={tripType === 'manual' ? (selectedManualTrip?.path_preview || []) : []}
+            stops={timelineEvents.map(ev => ev.data)}
             geofences={geofences}
             focusedCoord={focusedCoord}
           />
-
-          {/* Polyline Route */}
-          {tripType !== 'manual' && routeHistory.length > 1 && (
-            <Polyline
-              positions={routeHistory.map(p => [parseFloat(p.lat), parseFloat(p.lng)])}
-              pathOptions={{
-                color: '#2563EB',
-                weight: 5,
-                opacity: 0.85,
-                lineCap: 'round',
-                lineJoin: 'round',
-              }}
-            />
-          )}
 
           {/* Manual Trip Route */}
           {tripType === 'manual' && selectedManualTrip?.path_preview?.length > 1 && (
@@ -2256,6 +2263,9 @@ export default function TripManagerPage() {
                   <div style={{ padding: '4px', minWidth: '180px' }}>
                     <div style={{ fontWeight: 800, color: '#D97706', fontSize: '13px' }}>
                       Stop {stopNumber}
+                    </div>
+                    <div style={{ fontSize: '11px', color: '#64748B', marginTop: '2px' }}>
+                      {formatLocalDate(s.start_time)} • {formatTimeAmPm(s.start_time)} - {formatTimeAmPm(s.end_time)}
                     </div>
                     <div style={{ fontSize: '11px', color: '#64748B', marginTop: '2px' }}>
                       Duration: {formatDurationHms(s.duration_seconds)}
@@ -2398,22 +2408,6 @@ export default function TripManagerPage() {
           >
             Satellite
           </button>
-          <button
-            onClick={() => setMapLayer('osm')}
-            style={{
-              padding: '6px 12px',
-              borderRadius: '6px',
-              border: 'none',
-              fontSize: '11px',
-              fontWeight: 700,
-              cursor: 'pointer',
-              background: mapLayer === 'osm' ? '#064E3B' : 'transparent',
-              color: mapLayer === 'osm' ? '#FFFFFF' : '#475569',
-              transition: 'all 0.15s ease',
-            }}
-          >
-            OSM
-          </button>
         </div>
       </div>
 
@@ -2435,6 +2429,9 @@ export default function TripManagerPage() {
             borderRadius: '20px',
             maxWidth: '460px',
             width: '100%',
+            maxHeight: '90vh',
+            display: 'flex',
+            flexDirection: 'column',
             overflow: 'hidden',
             boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.25)',
             border: '1px solid #E2E8F0',
@@ -2461,7 +2458,7 @@ export default function TripManagerPage() {
                 </div>
                 <div>
                   <div style={{ fontSize: '16px', fontWeight: 800, color: '#0F172A' }}>
-                    Set Geofence
+                    {geofenceForm.id ? 'Edit Geofence' : 'Set Geofence'}
                   </div>
                   <div style={{ fontSize: '11px', color: '#64748B' }}>
                     Vehicle: {selectedVehicle?.plate || selectedVehicle?.name}
@@ -2486,7 +2483,7 @@ export default function TripManagerPage() {
             </div>
 
             {/* Modal Body */}
-            <div style={{ padding: '20px 24px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
+            <div style={{ padding: '20px 24px', display: 'flex', flexDirection: 'column', gap: '16px', overflowY: 'auto', flex: 1, minHeight: 0 }}>
               <div>
                 <label style={{ fontSize: '12px', fontWeight: 700, color: '#475569', display: 'block', marginBottom: '6px' }}>
                   Geofence Name *
@@ -2509,14 +2506,216 @@ export default function TripManagerPage() {
                 />
               </div>
 
-              {/* Coordinates & Address Preview */}
-              <div style={{ background: '#F8FAFC', padding: '12px', borderRadius: '10px', border: '1px solid #F1F5F9' }}>
-                <div style={{ fontSize: '11px', fontWeight: 700, color: '#64748B', display: 'flex', alignItems: 'center', gap: '4px' }}>
-                  <MapPin size={12} color="#EA580C" /> Location
+              {/* Coordinates & Location Picker */}
+              <div style={{ background: '#F8FAFC', padding: '12px', borderRadius: '10px', border: '1px solid #E2E8F0', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
+                  <div style={{ fontSize: '11px', fontWeight: 700, color: '#64748B', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                    <MapPin size={12} color="#EA580C" /> Location
+                  </div>
+                  {geofenceForm.lat && geofenceForm.lng && !isNaN(Number(geofenceForm.lat)) && !isNaN(Number(geofenceForm.lng)) && (
+                    <span style={{ fontSize: '10.5px', fontWeight: 600, color: '#64748B', fontFamily: 'monospace' }}>
+                      {Number(geofenceForm.lat).toFixed(4)}, {Number(geofenceForm.lng).toFixed(4)}
+                    </span>
+                  )}
                 </div>
-                <div style={{ fontSize: '12px', fontWeight: 600, color: '#1E293B', marginTop: '4px', lineHeight: 1.4 }}>
+
+                <div style={{ fontSize: '12px', fontWeight: 600, color: '#1E293B', lineHeight: 1.4 }}>
                   {geofenceForm.address || (geofenceForm.lat ? `${Number(geofenceForm.lat).toFixed(4)}, ${Number(geofenceForm.lng).toFixed(4)}` : 'Location selected')}
                 </div>
+
+                {/* 3 Quick Location Modes: Vehicle Location, My Location, Other Location */}
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '6px' }}>
+                  <button
+                    type="button"
+                    onClick={handleUseVehicleLocationForGeofence}
+                    style={{
+                      padding: '6px 4px',
+                      borderRadius: '8px',
+                      border: geofenceLocationMode === 'vehicle' ? '1.5px solid #0284C7' : '1px solid #CBD5E1',
+                      background: geofenceLocationMode === 'vehicle' ? '#E0F2FE' : '#FFFFFF',
+                      color: geofenceLocationMode === 'vehicle' ? '#0369A1' : '#334155',
+                      fontSize: '11px',
+                      fontWeight: 700,
+                      cursor: 'pointer',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: '4px',
+                    }}
+                  >
+                    <Truck size={12} />
+                    <span>Vehicle Loc</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleUseMyLocationForGeofence}
+                    style={{
+                      padding: '6px 4px',
+                      borderRadius: '8px',
+                      border: geofenceLocationMode === 'my' ? '1.5px solid #059669' : '1px solid #CBD5E1',
+                      background: geofenceLocationMode === 'my' ? '#ECFDF5' : '#FFFFFF',
+                      color: geofenceLocationMode === 'my' ? '#047857' : '#334155',
+                      fontSize: '11px',
+                      fontWeight: 700,
+                      cursor: 'pointer',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: '4px',
+                    }}
+                  >
+                    <Smartphone size={12} />
+                    <span>My Location</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setGeofenceLocationMode('other');
+                      setGeofenceLocationError('');
+                    }}
+                    style={{
+                      padding: '6px 4px',
+                      borderRadius: '8px',
+                      border: geofenceLocationMode === 'other' ? '1.5px solid #4F46E5' : '1px solid #CBD5E1',
+                      background: geofenceLocationMode === 'other' ? '#EEF2FF' : '#FFFFFF',
+                      color: geofenceLocationMode === 'other' ? '#4338CA' : '#334155',
+                      fontSize: '11px',
+                      fontWeight: 700,
+                      cursor: 'pointer',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: '4px',
+                    }}
+                  >
+                    <Search size={12} />
+                    <span>Other Loc</span>
+                  </button>
+                </div>
+
+                {geofenceLocationError && (
+                  <div style={{ fontSize: '11px', fontWeight: 600, color: '#DC2626' }}>
+                    {geofenceLocationError}
+                  </div>
+                )}
+
+                {geofenceLocationMode === 'other' && (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', paddingTop: '4px', borderTop: '1px solid #E2E8F0' }}>
+                    <div>
+                      <input
+                        type="text"
+                        value={otherLocationQuery}
+                        onChange={(e) => setOtherLocationQuery(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' && otherLocationResults.length > 0) {
+                            e.preventDefault();
+                            const item = otherLocationResults[0];
+                            applyGeofenceLocation(item.lat, item.lon || item.lng, item.display_name);
+                            setOtherLocationQuery('');
+                            setOtherLocationResults([]);
+                          }
+                        }}
+                        placeholder="Search place, address, Google Maps URL or lat, lng..."
+                        style={{
+                          width: '100%',
+                          padding: '7px 10px',
+                          borderRadius: '8px',
+                          border: '1px solid #CBD5E1',
+                          background: '#FFFFFF',
+                          fontSize: '11.5px',
+                          fontWeight: 600,
+                          color: '#0F172A',
+                          outline: 'none',
+                          boxSizing: 'border-box',
+                        }}
+                      />
+                      {isSearchingLocation && (
+                        <div style={{ fontSize: '10.5px', color: '#64748B', marginTop: '3px' }}>Searching places...</div>
+                      )}
+                      {otherLocationResults.length > 0 && (
+                        <div style={{
+                          marginTop: '4px',
+                          maxHeight: '130px',
+                          overflowY: 'auto',
+                          background: '#FFFFFF',
+                          border: '1px solid #CBD5E1',
+                          borderRadius: '8px',
+                        }}>
+                          {otherLocationResults.map((r, idx) => (
+                            <div
+                              key={idx}
+                              onClick={() => {
+                                applyGeofenceLocation(r.lat, r.lon || r.lng, r.display_name);
+                                setOtherLocationQuery('');
+                                setOtherLocationResults([]);
+                              }}
+                              style={{
+                                padding: '6px 9px',
+                                fontSize: '11px',
+                                fontWeight: 600,
+                                color: r.is_coordinates ? '#047857' : '#1E293B',
+                                borderBottom: idx < otherLocationResults.length - 1 ? '1px solid #F1F5F9' : 'none',
+                                cursor: 'pointer',
+                              }}
+                            >
+                              {r.is_coordinates ? '🎯 ' : '📍 '}
+                              {r.display_name}
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+                      <div>
+                        <label style={{ display: 'block', fontSize: '10px', fontWeight: 700, color: '#475569', marginBottom: '2px' }}>
+                          Latitude
+                        </label>
+                        <input
+                          type="text"
+                          value={geofenceForm.lat ?? ''}
+                          onChange={(e) => setGeofenceForm(prev => ({ ...prev, lat: e.target.value, address: '' }))}
+                          placeholder="17.385044"
+                          style={{
+                            width: '100%',
+                            padding: '6px 8px',
+                            borderRadius: '6px',
+                            border: '1px solid #CBD5E1',
+                            background: '#FFFFFF',
+                            fontSize: '11.5px',
+                            fontFamily: 'monospace',
+                            color: '#0F172A',
+                            boxSizing: 'border-box',
+                          }}
+                        />
+                      </div>
+                      <div>
+                        <label style={{ display: 'block', fontSize: '10px', fontWeight: 700, color: '#475569', marginBottom: '2px' }}>
+                          Longitude
+                        </label>
+                        <input
+                          type="text"
+                          value={geofenceForm.lng ?? ''}
+                          onChange={(e) => setGeofenceForm(prev => ({ ...prev, lng: e.target.value, address: '' }))}
+                          placeholder="78.486671"
+                          style={{
+                            width: '100%',
+                            padding: '6px 8px',
+                            borderRadius: '6px',
+                            border: '1px solid #CBD5E1',
+                            background: '#FFFFFF',
+                            fontSize: '11.5px',
+                            fontFamily: 'monospace',
+                            color: '#0F172A',
+                            boxSizing: 'border-box',
+                          }}
+                        />
+                      </div>
+                    </div>
+                  </div>
+                )}
               </div>
 
               {/* Radius Options */}
@@ -2677,7 +2876,7 @@ export default function TripManagerPage() {
                   opacity: savingGeofence ? 0.7 : 1,
                 }}
               >
-                {savingGeofence ? 'Saving...' : 'Save Geofence'}
+                {savingGeofence ? 'Saving...' : (geofenceForm.id ? 'Update Geofence' : 'Save Geofence')}
               </button>
             </div>
           </div>

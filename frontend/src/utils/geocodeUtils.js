@@ -37,3 +37,59 @@ export const getAddressFromCoordinates = async (lat, lng, forceRefresh = false) 
   }
 };
 
+/**
+ * Parses latitude/longitude from Google Maps URLs or plain "lat, lng" text.
+ */
+export const parseCoordinatesInput = (str) => {
+  if (!str || typeof str !== 'string') return null;
+  const trimmed = str.trim();
+  const gmapsMatch = trimmed.match(/@(-?\d+\.\d+),(-?\d+\.\d+)/);
+  if (gmapsMatch) {
+    const lat = parseFloat(gmapsMatch[1]);
+    const lng = parseFloat(gmapsMatch[2]);
+    if (!isNaN(lat) && !isNaN(lng) && lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180) {
+      return { lat, lng };
+    }
+  }
+
+  const match = trimmed.match(/(-?\d{1,3}(?:\.\d+)?)[,\s]+(-?\d{1,3}(?:\.\d+)?)/);
+  if (match) {
+    const lat = parseFloat(match[1]);
+    const lng = parseFloat(match[2]);
+    if (!isNaN(lat) && !isNaN(lng) && lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180) {
+      return { lat, lng };
+    }
+  }
+  return null;
+};
+
+/**
+ * Resolves place text, Google Maps URLs, or coordinate strings to candidate locations.
+ */
+export const searchPlacesOrCoordinates = async (query) => {
+  const trimmed = (query || '').trim();
+  if (!trimmed) return [];
+
+  const parsedCoords = parseCoordinatesInput(trimmed);
+  if (parsedCoords) {
+    return [{
+      is_coordinates: true,
+      lat: String(parsedCoords.lat),
+      lon: String(parsedCoords.lng),
+      display_name: `Coordinates (${parsedCoords.lat.toFixed(6)}, ${parsedCoords.lng.toFixed(6)})`
+    }];
+  }
+
+  if (trimmed.length <= 2) return [];
+  try {
+    const res = await fetch(
+      `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(trimmed)}&limit=5&countrycodes=in`
+    );
+    const data = await res.json();
+    return Array.isArray(data) ? data : [];
+  } catch (err) {
+    console.warn('Location search failed:', err?.message || err);
+    return [];
+  }
+};
+

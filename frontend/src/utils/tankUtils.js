@@ -265,3 +265,142 @@ export function getVehicleTanksInfo(vehicle) {
     ]
   };
 }
+
+/**
+ * Resolves 1, 2, 3+ individual fuel/sensor meters for a route history point
+ * based on the vehicle's configured tanks/sensors and historical point telemetry.
+ */
+export function getRoutePointFuelMeters(vehicle, point, allPoints = []) {
+  if (!vehicle || !point) return [];
+
+  let meta = vehicle.metadata;
+  if (typeof meta === 'string') {
+    try { meta = JSON.parse(meta); } catch (_) { meta = {}; }
+  }
+  meta = meta || {};
+
+  const fuelCal = meta.fuelCalibration || meta.fuel || {};
+  const fuelConfig = meta.fuelConfig || {};
+  const tanksCfg = fuelCal.tanks || {};
+  const tanksTelem = point.tanks || point.obd_data?.tanks || {};
+
+  const cfgKeys = typeof tanksCfg === 'object' && tanksCfg !== null
+    ? Object.keys(tanksCfg).filter(k => !isNaN(Number(k)))
+    : [];
+  const telemKeys = typeof tanksTelem === 'object' && tanksTelem !== null
+    ? Object.keys(tanksTelem).filter(k => !isNaN(Number(k)))
+    : [];
+
+  const maxCfgTankIdx = cfgKeys.length > 0 ? Math.max(...cfgKeys.map(Number)) : 0;
+  const maxTelemTankIdx = telemKeys.length > 0 ? Math.max(...telemKeys.map(Number)) : 0;
+  const tankCount = Math.max(
+    Number(fuelConfig.noOfTank || fuelCal.noOfTank || meta.numberOfTanks || meta.numTank || meta.noOfTank || 1) || 1,
+    maxCfgTankIdx,
+    maxTelemTankIdx
+  );
+
+  const rawTotal = point.fuel !== undefined && point.fuel !== null ? Math.max(0, Number(point.fuel)) : 0;
+  const maxRouteFuel = Array.isArray(allPoints)
+    ? allPoints.reduce((m, p) => {
+        const f = Number(p?.fuel || 0);
+        return !isNaN(f) && f > m ? f : m;
+      }, 0)
+    : 0;
+
+  // Case A: Multiple physical tanks (2 tanks, 3 tanks, etc.)
+  if (tankCount >= 2) {
+    const caps = [];
+    const litresArr = [];
+    let hasExplicitTelem = false;
+
+    for (let i = 1; i <= tankCount; i++) {
+      const cfg = tanksCfg[String(i)] || tanksCfg[i] || {};
+      const telem = tanksTelem[String(i)] || tanksTelem[i] || {};
+      const cap = Number(telem.capacity || cfg.tankSize || cfg.capacity || 0) || 0;
+      caps.push(cap);
+
+      const val = telem.litres ?? point[`tank${i}_fuel`] ?? point[`fuel${i}`] ?? point[`fuel_${i}`];
+      if (val !== undefined && val !== null && !isNaN(Number(val))) {
+        hasExplicitTelem = true;
+        litresArr.push(Math.max(0, Number(val)));
+      } else {
+        litresArr.push(null);
+      }
+    }
+
+    const sumCap = caps.reduce((a, b) => a + b, 0);
+    return Array.from({ length: tankCount }, (_, idx) => {
+      const i = idx + 1;
+      const cap = caps[idx];
+      let val = litresArr[idx];
+      if (val === null) {
+        if (!hasExplicitTelem && rawTotal > 0) {
+          val = sumCap > 0 && cap > 0 ? rawTotal * (cap / sumCap) : rawTotal / tankCount;
+        } else {
+          val = 0;
+        }
+      }
+      const cleanVal = Math.max(0, Math.round(val * 10) / 10);
+      const maxScale = Math.max(
+        cap,
+        sumCap > 0 ? 0 : Math.ceil(maxRouteFuel / tankCount),
+        Math.ceil(cleanVal),
+        100
+      );
+      return {
+        key: `tank-${i}`,
+        label: `Tank ${i}`,
+        value: cleanVal,
+        max: maxScale
+      };
+    });
+  }
+
+  // Case B: Single tank with multiple sensors (2 sensors, 3 sensors, etc.)
+  const t1Cfg = tanksCfg['1'] || tanksCfg[1] || {};
+  const t1Telem = tanksTelem['1'] || tanksTelem[1] || {};
+  const sensorsObj = t1Cfg.sensors || fuelCal.sensors || {};
+  const sensorKeys = typeof sensorsObj === 'object' && sensorsObj !== null
+    ? Object.keys(sensorsObj).filter(k => sensorsObj[k] && !isNaN(Number(k)))
+    : [];
+  const sensorCount = Math.max(
+    Number(t1Cfg.noOfSensor || fuelConfig.noOfSensor || fuelCal.noOfSensor || meta.noOfSensor || t1Telem.sensorCount || 1) || 1,
+    sensorKeys.length,
+    t1Telem.sensor3Litres != null ? 3 : (t1Telem.sensor2Litres != null ? 2 : 1)
+  );
+
+  const singleCap = Math.max(
+    Number(t1Telem.capacity || t1Cfg.tankSize || t1Cfg.capacity || vehicle.tank_capacity || meta.tankSize || fuelCal.tankSize || fuelConfig.tankSize || 0) || 0,
+    Math.ceil(maxRouteFuel),
+    Math.ceil(rawTotal),
+    100
+  );
+
+  if (sensorCount >= 2) {
+    return Array.from({ length: sensorCount }, (_, idx) => {
+      const i = idx + 1;
+      const val = t1Telem[`sensor${i}Litres`] ?? point[`sensor${i}_fuel`] ?? point[`fuel${i}`] ?? point[`fuel_${i}`];
+      const numericVal = val !== undefined && val !== null && !isNaN(Number(val))
+        ? Math.max(0, Number(val))
+        : (i === 1 && t1Telem.litres != null ? Math.max(0, Number(t1Telem.litres)) : (i === 1 ? rawTotal : 0));
+      const cleanVal = Math.round(numericVal * 10) / 10;
+      return {
+        key: `sensor-${i}`,
+        label: `Sensor ${i}`,
+        value: cleanVal,
+        max: Math.max(singleCap, Math.ceil(cleanVal))
+      };
+    });
+  }
+
+  // Case C: Single tank, single sensor
+  const cleanVal = Math.round(rawTotal * 10) / 10;
+  return [
+    {
+      key: 'fuel-1',
+      label: 'Fuel',
+      value: cleanVal,
+      max: singleCap
+    }
+  ];
+}

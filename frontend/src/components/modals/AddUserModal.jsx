@@ -26,7 +26,7 @@ const AddUserModal = ({ isOpen, onClose, onSave, editingUser = null, orgs = [] }
 
   // Extra UI Fields
   const [altEmail, setAltEmail] = useState('');
-  const [defaultMap, setDefaultMap] = useState('OSM');
+  const [defaultMap, setDefaultMap] = useState('Google');
   const [enableDebugs, setEnableDebugs] = useState('Disable');
   const [assetUser, setAssetUser] = useState(false);
   const [virtualAccount, setVirtualAccount] = useState(true);
@@ -556,7 +556,6 @@ const AddUserModal = ({ isOpen, onClose, onSave, editingUser = null, orgs = [] }
                 onChange={(e) => setDefaultMap(e.target.value)}
                 style={inputStyle}
               >
-                <option value="OSM">OSM</option>
                 <option value="Google">Google Maps</option>
               </select>
             </div>

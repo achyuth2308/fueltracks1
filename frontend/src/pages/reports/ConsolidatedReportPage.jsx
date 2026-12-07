@@ -279,7 +279,7 @@ const ConsolidatedReportPage = () => {
   };
 
   return (
-    <div style={{
+    <div className="report-page-shell" style={{
       display: 'flex',
       height: '100%',
       width: '100%',
@@ -322,7 +322,7 @@ const ConsolidatedReportPage = () => {
       />
 
       {/* ═══════════ RIGHT: REPORT WORKSPACE ═══════════ */}
-      <div style={{
+      <div className="report-workspace" style={{
         flex: 1,
         minWidth: 0,
         display: 'flex',
@@ -995,7 +995,7 @@ const ConsolidatedReportPage = () => {
 
                   {/* 4. INTERVAL DATA TABLE (COLLAPSIBLE ACCORDION BODY) */}
                   {isExpanded && (
-                    <div style={{ width: '100%', overflowX: 'auto' }}>
+                    <div className="report-table-wrap" style={{ width: '100%', overflowX: 'hidden' }}>
                       <table style={{
                         width: '100%',
                         borderCollapse: 'collapse',

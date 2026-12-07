@@ -4,6 +4,10 @@ import { exportToExcel, exportToPDF, exportToCSV } from '../../utils/exportUtils
 import axiosInstance from '../../api/axios';
 import * as vehicleApi from '../../api/vehicleApi';
 import ReportGroupVehicleSidebar from '../../components/reports/ReportGroupVehicleSidebar';
+import {
+  parseSidebarVehicleSelection,
+  appendReportScopeParams
+} from '../../utils/reportScopeUtils';
 
 const getTodayDateStr = () => {
   const now = new Date();
@@ -48,7 +52,8 @@ const IndividualReportPage = () => {
   const todayStr = getTodayDateStr();
   const [vehicles, setVehicles] = useState([]);
   const [selectedVehicleId, setSelectedVehicleId] = useState('');
-  const [selectedGroupId, setSelectedGroupId] = useState(null);
+  const [selectedGroupId, setSelectedGroupId] = useState('All');
+  const [selectedGroupObj, setSelectedGroupObj] = useState(null);
 
   const [startDate, setStartDate] = useState(todayStr);
   const [endDate, setEndDate] = useState(todayStr);
@@ -70,23 +75,14 @@ const IndividualReportPage = () => {
   }, []);
 
   // Fetch report data
-  const handleGenerate = useCallback(async (sDate, eDate, vId, explicitVIds) => {
+  const fetchReportScope = useCallback(async (sDate, eDate, vId, gName, gObj) => {
     const curStart = sDate || startDate;
     const curEnd = eDate || endDate;
+    const curVId = vId !== undefined ? vId : selectedVehicleId;
+    const curGroup = gName !== undefined ? gName : selectedGroupId;
+    const curGroupObj = gObj !== undefined ? gObj : selectedGroupObj;
 
-    let targetIds = [];
-    if (Array.isArray(explicitVIds) && explicitVIds.length > 0) {
-      targetIds = explicitVIds;
-    } else {
-      const curVId = vId !== undefined ? vId : selectedVehicleId;
-      if (curVId === 'ALL') {
-        targetIds = vehicles.map(v => v.id);
-      } else if (curVId) {
-        targetIds = [curVId];
-      }
-    }
-
-    if (!curStart || !curEnd || targetIds.length === 0) return;
+    if (!curStart || !curEnd || !curVId) return;
     setLoading(true);
 
     try {
@@ -98,7 +94,12 @@ const IndividualReportPage = () => {
       const params = new URLSearchParams();
       params.append('startDate', start.toISOString());
       params.append('endDate', end.toISOString());
-      params.append('vehicleIds', targetIds.join(','));
+      appendReportScopeParams(params, {
+        vehicleId: curVId,
+        groupName: curGroup,
+        groupObj: curGroupObj,
+        vehicles
+      });
 
       const res = await axiosInstance.get(`/api/reports/individual?${params.toString()}`);
       if (res.data?.success) {
@@ -112,12 +113,12 @@ const IndividualReportPage = () => {
     } finally {
       setLoading(false);
     }
-  }, [startDate, endDate, selectedVehicleId, vehicles]);
+  }, [startDate, endDate, selectedVehicleId, selectedGroupId, selectedGroupObj, vehicles]);
 
   // Initial fetch on vehicle load
   useEffect(() => {
     if (selectedVehicleId && vehicles.length > 0 && !data && !loading) {
-      handleGenerate(startDate, endDate, selectedVehicleId);
+      fetchReportScope(startDate, endDate, selectedVehicleId, selectedGroupId, selectedGroupObj);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedVehicleId, vehicles.length]);
@@ -173,7 +174,7 @@ const IndividualReportPage = () => {
 
     setStartDate(sDate);
     setEndDate(eDate);
-    handleGenerate(sDate, eDate, selectedVehicleId);
+    fetchReportScope(sDate, eDate, selectedVehicleId, selectedGroupId, selectedGroupObj);
   };
 
   // Resolved vehicle timeline reports array
@@ -217,7 +218,7 @@ const IndividualReportPage = () => {
   };
 
   return (
-    <div style={{
+    <div className="report-page-shell" style={{
       display: 'flex',
       flex: 1,
       height: '100%',
@@ -233,22 +234,18 @@ const IndividualReportPage = () => {
         selectedVehicleId={selectedVehicleId}
         selectedGroupId={selectedGroupId}
         showAllOption={true}
-        onSelectVehicle={(id) => {
-          setSelectedVehicleId(id);
-          setSelectedGroupId(null);
-          handleGenerate(startDate, endDate, id);
-        }}
-        onSelectGroup={(grpId, grpVehicles) => {
-          setSelectedGroupId(grpId);
-          setSelectedVehicleId('ALL');
-          const ids = (grpVehicles || []).map(v => v.id);
-          handleGenerate(startDate, endDate, null, ids);
+        onSelectVehicle={(id, meta) => {
+          const next = parseSidebarVehicleSelection(id, meta);
+          setSelectedVehicleId(next.vehicleId);
+          setSelectedGroupId(next.groupName);
+          setSelectedGroupObj(next.groupObj);
+          fetchReportScope(startDate, endDate, next.vehicleId, next.groupName, next.groupObj);
         }}
         width="175px"
       />
 
       {/* ═══════════ RIGHT: REPORT WORKSPACE ═══════════ */}
-      <div style={{
+      <div className="report-workspace" style={{
         flex: 1,
         minWidth: 0,
         display: 'flex',
@@ -296,7 +293,7 @@ const IndividualReportPage = () => {
 
             {/* Generate Button */}
             <button
-              onClick={() => handleGenerate(startDate, endDate, selectedVehicleId)}
+              onClick={() => fetchReportScope(startDate, endDate, selectedVehicleId, selectedGroupId, selectedGroupObj)}
               disabled={loading}
               style={{
                 background: 'linear-gradient(135deg, #059669, #047857)',
@@ -321,7 +318,7 @@ const IndividualReportPage = () => {
           {/* Export Buttons */}
           <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
             <button
-              onClick={() => exportToExcel(getExportData(), 'individual_report')}
+              onClick={() => exportToExcel(getExportData(), 'travel_report')}
               disabled={!data}
               title="Download Excel Report"
               style={{
@@ -341,7 +338,7 @@ const IndividualReportPage = () => {
             </button>
 
             <button
-              onClick={() => exportToPDF(columns, getExportData(), 'Individual Vehicle Report', 'individual_report')}
+              onClick={() => exportToPDF(columns, getExportData(), 'Travel Report', 'travel_report')}
               disabled={!data}
               title="Download PDF Report"
               style={{
@@ -361,7 +358,7 @@ const IndividualReportPage = () => {
             </button>
 
             <button
-              onClick={() => exportToCSV(getExportData(), 'individual_report')}
+              onClick={() => exportToCSV(getExportData(), 'travel_report')}
               disabled={!data}
               title="Download CSV"
               style={{
@@ -522,7 +519,7 @@ const IndividualReportPage = () => {
                   </div>
 
                   {/* Interval Timeline Table */}
-                  <div style={{ overflowX: 'auto' }}>
+                  <div className="report-table-wrap" style={{ overflowX: 'hidden' }}>
                     <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '11px', textAlign: 'center' }}>
                       <thead>
                         <tr style={{ background: '#F8FAFC', borderBottom: '1px solid #CBD5E1', color: '#475569', fontWeight: 700 }}>

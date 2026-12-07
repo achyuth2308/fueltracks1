@@ -12,6 +12,11 @@ import axiosInstance from '../../api/axios';
 import { exportToExcel, exportToPDF, exportToCSV } from '../../utils/exportUtils';
 import * as vehicleApi from '../../api/vehicleApi';
 import ReportGroupVehicleSidebar from '../../components/reports/ReportGroupVehicleSidebar';
+import {
+  parseSidebarVehicleSelection,
+  appendReportScopeParams,
+  getReportScopeSummary
+} from '../../utils/reportScopeUtils';
 
 const formatDuration = (seconds) => {
   if (!seconds || seconds <= 0) return '00:00:00';
@@ -38,6 +43,7 @@ const DailyTripReportPage = () => {
   const [vehicles, setVehicles] = useState([]);
   const [searchVehicle, setSearchVehicle] = useState('');
   const [selectedGroup, setSelectedGroup] = useState('All');
+  const [selectedGroupObj, setSelectedGroupObj] = useState(null);
   const [activePreset, setActivePreset] = useState('yesterday');
 
   // Filters (defaults strictly to completed days, single vehicle, no All Vehicles)
@@ -48,8 +54,10 @@ const DailyTripReportPage = () => {
   }));
 
   // Fetch report data
-  const handleGenerate = useCallback(async (overrideFilters = null) => {
+  const handleGenerate = useCallback(async (overrideFilters = null, overrideGroup = null, overrideGroupObj = null) => {
     const currentFilters = overrideFilters || filters;
+    const activeGroup = overrideGroup !== null ? overrideGroup : selectedGroup;
+    const activeGroupObj = overrideGroup !== null ? overrideGroupObj : selectedGroupObj;
     if (!currentFilters.startDate || !currentFilters.endDate || !currentFilters.vehicleId) return;
     setLoading(true);
 
@@ -65,7 +73,12 @@ const DailyTripReportPage = () => {
       const params = new URLSearchParams();
       params.append('startDate', start.toISOString());
       params.append('endDate', end.toISOString());
-      params.append('vehicleId', currentFilters.vehicleId);
+      appendReportScopeParams(params, {
+        vehicleId: currentFilters.vehicleId,
+        groupName: activeGroup,
+        groupObj: activeGroupObj,
+        vehicles
+      });
 
       const res = await axiosInstance.get('/api/reports/daily-trip?' + params.toString());
       if (res.data?.success) {
@@ -79,7 +92,7 @@ const DailyTripReportPage = () => {
     } finally {
       setLoading(false);
     }
-  }, [filters.startDate, filters.endDate, filters.vehicleId, yesterdayStr]);
+  }, [filters.startDate, filters.endDate, filters.vehicleId, selectedGroup, selectedGroupObj, vehicles, yesterdayStr]);
 
   // Load Vehicles on mount (no loop)
   useEffect(() => {
@@ -202,10 +215,19 @@ const DailyTripReportPage = () => {
     handleGenerate(newFilters);
   };
 
-  const columns = ['Date', 'Departure Time', 'Departure Lat/Lng', 'Final Arrival Time', 'Arrival Lat/Lng', 'Total Distance (km)', 'Driving Time', 'Stoppage Time', 'Total Span', 'Stops Count'];
+  const scopeSummary = useMemo(() => getReportScopeSummary({
+    vehicleId: filters.vehicleId,
+    groupName: selectedGroup,
+    groupObj: selectedGroupObj,
+    selectedVehicle,
+    vehicles
+  }), [filters.vehicleId, selectedGroup, selectedGroupObj, selectedVehicle, vehicles]);
+
+  const columns = ['Vehicle Name', 'Date', 'Departure Time', 'Departure Lat/Lng', 'Final Arrival Time', 'Arrival Lat/Lng', 'Total Distance (km)', 'Driving Time', 'Stoppage Time', 'Total Span', 'Stops Count'];
 
   const getExportData = () => {
     return data.map(row => ({
+      'Vehicle Name': row.vehicle_name || row.plate || selectedVehicle?.name || '-',
       'Date': row.date,
       'Departure Time': formatLocalTime(row.start_time),
       'Departure Lat/Lng': `${row.start_lat}, ${row.start_lng}`,
@@ -222,11 +244,13 @@ const DailyTripReportPage = () => {
   };
 
   return (
-    <div style={{
+    <div className="report-page-shell" style={{
       display: 'flex',
       flexDirection: 'row',
       alignItems: 'stretch',
-      minHeight: '100%',
+      height: '100%',
+      minHeight: 0,
+      overflow: 'hidden',
       gap: '12px',
       background: '#F8FAFC',
       padding: '10px',
@@ -239,17 +263,23 @@ const DailyTripReportPage = () => {
       <ReportGroupVehicleSidebar
         vehicles={vehicles}
         selectedVehicleId={filters.vehicleId}
-        onSelectVehicle={(id) => {
-          const newF = { ...filters, vehicleId: id };
+        selectedGroupId={selectedGroup}
+        showAllOption={true}
+        onSelectVehicle={(id, meta) => {
+          const next = parseSidebarVehicleSelection(id, meta);
+          setSelectedGroup(next.groupName);
+          setSelectedGroupObj(next.groupObj);
+          const newF = { ...filters, vehicleId: next.vehicleId };
           setFilters(newF);
-          handleGenerate(newF);
+          handleGenerate(newF, next.groupName, next.groupObj);
         }}
         width="175px"
       />
 
       {/* ═══════════ RIGHT: MODERN REPORT WORKSPACE (Zero Wastage) ═══════════ */}
-      <div style={{
+      <div className="report-workspace" style={{
         flex: 1,
+        minWidth: 0,
         display: 'flex',
         flexDirection: 'column',
         background: '#FFFFFF',
@@ -332,7 +362,7 @@ const DailyTripReportPage = () => {
           {/* Export Icons on Top-Right */}
           <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
             <button
-              onClick={() => exportToExcel(getExportData(), 'Daily_Total_Trips_Report')}
+              onClick={() => exportToExcel(getExportData(), 'Day_Report')}
               disabled={data.length === 0}
               title="Download Excel Report"
               style={{
@@ -353,7 +383,7 @@ const DailyTripReportPage = () => {
             </button>
 
             <button
-              onClick={() => exportToPDF(['Date', 'Departure Time', 'Final Arrival Time', 'Total Distance (km)', 'Driving Time', 'Stoppage Time', 'Total Span', 'Stops Count'], getExportData(), 'Daily_Total_Trips_Report')}
+              onClick={() => exportToPDF(scopeSummary.isMulti ? ['Vehicle Name', 'Date', 'Departure Time', 'Final Arrival Time', 'Total Distance (km)', 'Driving Time', 'Stoppage Time', 'Total Span', 'Stops Count'] : ['Date', 'Departure Time', 'Final Arrival Time', 'Total Distance (km)', 'Driving Time', 'Stoppage Time', 'Total Span', 'Stops Count'], getExportData(), 'Day Report', 'Day_Report')}
               disabled={data.length === 0}
               title="Download PDF Report"
               style={{
@@ -374,7 +404,7 @@ const DailyTripReportPage = () => {
             </button>
 
             <button
-              onClick={() => exportToCSV(getExportData(), 'Daily_Total_Trips_Report')}
+              onClick={() => exportToCSV(getExportData(), 'Day_Report')}
               disabled={data.length === 0}
               title="Download CSV"
               style={{
@@ -455,13 +485,13 @@ const DailyTripReportPage = () => {
                   Vehicle Group :
                 </td>
                 <td style={{ width: '36%', padding: '6px 10px', fontWeight: 700, color: '#0F172A', borderRight: '1px solid #E2E8F0' }}>
-                  {selectedVehicle?.group_name || selectedVehicle?.group?.name || 'Default Group'}
+                  {scopeSummary.groupLabel}
                 </td>
                 <td style={{ width: '14%', padding: '6px 10px', fontWeight: 800, color: '#064E3B', background: '#ECFDF5', borderRight: '1px solid #E2E8F0', textTransform: 'uppercase', fontSize: '10.5px', letterSpacing: '0.03em' }}>
                   Vehicle Name :
                 </td>
                 <td style={{ width: '36%', padding: '6px 10px', fontWeight: 700, color: '#0F172A' }}>
-                  {selectedVehicle?.name || selectedVehicle?.plate || '-'}
+                  {scopeSummary.nameLabel}
                 </td>
               </tr>
               {/* Row 2 */}
@@ -470,7 +500,7 @@ const DailyTripReportPage = () => {
                   Vehicle Id :
                 </td>
                 <td style={{ width: '36%', padding: '6px 10px', fontWeight: 700, color: '#0F172A', borderRight: '1px solid #E2E8F0' }}>
-                  {selectedVehicle?.plate || selectedVehicle?.imei || selectedVehicle?.name || '-'}
+                  {scopeSummary.idLabel}
                 </td>
                 <td style={{ width: '14%', padding: '6px 10px', fontWeight: 800, color: '#064E3B', background: '#ECFDF5', borderRight: '1px solid #E2E8F0', textTransform: 'uppercase', fontSize: '10.5px', letterSpacing: '0.03em' }}>
                   Total Distance :
@@ -499,33 +529,37 @@ const DailyTripReportPage = () => {
         </div>
 
         {/* ── 4. Excel Format Results Data Table (Crisp Grid, Full Info, Small Rows) ── */}
-        <div style={{
+        <div className="report-table-wrap" style={{
           flex: 1,
-          overflow: 'auto',
+          overflowY: 'auto',
+          overflowX: 'hidden',
           border: '1px solid #CBD5E1',
           background: '#FFFFFF',
           position: 'relative'
         }}>
-          <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '11.5px', minWidth: '950px' }}>
+          <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '11.5px' }}>
             <thead style={{ position: 'sticky', top: 0, zIndex: 10 }}>
               <tr style={{ background: 'var(--brand-header, #064E3B)', borderBottom: '1px solid rgba(255,255,255,0.15)' }}>
-                <th style={{ padding: '8px 8px', fontWeight: 800, color: '#FFFFFF', textTransform: 'uppercase', fontSize: '11px', letterSpacing: '0.04em', width: '35px', textAlign: 'center', borderRight: '1px solid rgba(255,255,255,0.15)', borderTop: 'none' }}>#</th>
-                <th style={{ padding: '8px 8px', fontWeight: 800, color: '#FFFFFF', textTransform: 'uppercase', fontSize: '11px', letterSpacing: '0.04em', width: '95px', textAlign: 'center', borderRight: '1px solid rgba(255,255,255,0.15)', borderTop: 'none' }}>Date</th>
-                <th style={{ padding: '8px 8px', fontWeight: 800, color: '#FFFFFF', textTransform: 'uppercase', fontSize: '11px', letterSpacing: '0.04em', width: '220px', borderRight: '1px solid rgba(255,255,255,0.15)', borderTop: 'none' }}>Initial Departure (Start)</th>
-                <th style={{ padding: '8px 8px', fontWeight: 800, color: '#FFFFFF', textTransform: 'uppercase', fontSize: '11px', letterSpacing: '0.04em', width: '220px', borderRight: '1px solid rgba(255,255,255,0.15)', borderTop: 'none' }}>Final Arrival (End)</th>
-                <th style={{ padding: '8px 8px', fontWeight: 800, color: '#FFFFFF', textTransform: 'uppercase', fontSize: '11px', letterSpacing: '0.04em', width: '85px', textAlign: 'right', borderRight: '1px solid rgba(255,255,255,0.15)', borderTop: 'none' }}>Distance</th>
-                <th style={{ padding: '8px 8px', fontWeight: 800, color: '#FFFFFF', textTransform: 'uppercase', fontSize: '11px', letterSpacing: '0.04em', width: '85px', textAlign: 'center', borderRight: '1px solid rgba(255,255,255,0.15)', borderTop: 'none' }}>Driving Time</th>
-                <th style={{ padding: '8px 8px', fontWeight: 800, color: '#FFFFFF', textTransform: 'uppercase', fontSize: '11px', letterSpacing: '0.04em', width: '85px', textAlign: 'center', borderRight: '1px solid rgba(255,255,255,0.15)', borderTop: 'none' }}>Stoppage Time</th>
-                <th style={{ padding: '8px 8px', fontWeight: 800, color: '#FFFFFF', textTransform: 'uppercase', fontSize: '11px', letterSpacing: '0.04em', width: '85px', textAlign: 'center', borderRight: '1px solid rgba(255,255,255,0.15)', borderTop: 'none' }}>Total Span</th>
-                <th style={{ padding: '8px 8px', fontWeight: 800, color: '#FFFFFF', textTransform: 'uppercase', fontSize: '11px', letterSpacing: '0.04em', width: '65px', textAlign: 'center', borderRight: '1px solid rgba(255,255,255,0.15)', borderTop: 'none' }}>Stops</th>
-                <th style={{ padding: '8px 8px', fontWeight: 800, color: '#FFFFFF', textTransform: 'uppercase', fontSize: '11px', letterSpacing: '0.04em', width: '80px', textAlign: 'center', borderRight: '1px solid rgba(255,255,255,0.15)', borderTop: 'none' }}>Max/Avg</th>
-                <th style={{ padding: '8px 8px', fontWeight: 800, color: '#FFFFFF', textTransform: 'uppercase', fontSize: '11px', letterSpacing: '0.04em', width: '75px', textAlign: 'center', borderTop: 'none' }}>Breakdown</th>
+                <th style={{ padding: '8px 8px', fontWeight: 800, color: '#FFFFFF', textTransform: 'uppercase', fontSize: '11px', letterSpacing: '0.04em', width: '32px', textAlign: 'center', borderRight: '1px solid rgba(255,255,255,0.15)', borderTop: 'none' }}>#</th>
+                {scopeSummary.isMulti && (
+                  <th style={{ padding: '8px 8px', fontWeight: 800, color: '#FFFFFF', textTransform: 'uppercase', fontSize: '11px', letterSpacing: '0.04em', textAlign: 'center', borderRight: '1px solid rgba(255,255,255,0.15)', borderTop: 'none' }}>Vehicle Name</th>
+                )}
+                <th style={{ padding: '8px 8px', fontWeight: 800, color: '#FFFFFF', textTransform: 'uppercase', fontSize: '11px', letterSpacing: '0.04em', textAlign: 'center', borderRight: '1px solid rgba(255,255,255,0.15)', borderTop: 'none' }}>Date</th>
+                <th style={{ padding: '8px 8px', fontWeight: 800, color: '#FFFFFF', textTransform: 'uppercase', fontSize: '11px', letterSpacing: '0.04em', borderRight: '1px solid rgba(255,255,255,0.15)', borderTop: 'none' }}>Initial Departure (Start)</th>
+                <th style={{ padding: '8px 8px', fontWeight: 800, color: '#FFFFFF', textTransform: 'uppercase', fontSize: '11px', letterSpacing: '0.04em', borderRight: '1px solid rgba(255,255,255,0.15)', borderTop: 'none' }}>Final Arrival (End)</th>
+                <th style={{ padding: '8px 8px', fontWeight: 800, color: '#FFFFFF', textTransform: 'uppercase', fontSize: '11px', letterSpacing: '0.04em', textAlign: 'right', borderRight: '1px solid rgba(255,255,255,0.15)', borderTop: 'none' }}>Distance</th>
+                <th style={{ padding: '8px 8px', fontWeight: 800, color: '#FFFFFF', textTransform: 'uppercase', fontSize: '11px', letterSpacing: '0.04em', textAlign: 'center', borderRight: '1px solid rgba(255,255,255,0.15)', borderTop: 'none' }}>Driving Time</th>
+                <th style={{ padding: '8px 8px', fontWeight: 800, color: '#FFFFFF', textTransform: 'uppercase', fontSize: '11px', letterSpacing: '0.04em', textAlign: 'center', borderRight: '1px solid rgba(255,255,255,0.15)', borderTop: 'none' }}>Stoppage Time</th>
+                <th style={{ padding: '8px 8px', fontWeight: 800, color: '#FFFFFF', textTransform: 'uppercase', fontSize: '11px', letterSpacing: '0.04em', textAlign: 'center', borderRight: '1px solid rgba(255,255,255,0.15)', borderTop: 'none' }}>Total Span</th>
+                <th style={{ padding: '8px 8px', fontWeight: 800, color: '#FFFFFF', textTransform: 'uppercase', fontSize: '11px', letterSpacing: '0.04em', textAlign: 'center', borderRight: '1px solid rgba(255,255,255,0.15)', borderTop: 'none' }}>Stops</th>
+                <th style={{ padding: '8px 8px', fontWeight: 800, color: '#FFFFFF', textTransform: 'uppercase', fontSize: '11px', letterSpacing: '0.04em', textAlign: 'center', borderRight: '1px solid rgba(255,255,255,0.15)', borderTop: 'none' }}>Max/Avg</th>
+                <th style={{ padding: '8px 8px', fontWeight: 800, color: '#FFFFFF', textTransform: 'uppercase', fontSize: '11px', letterSpacing: '0.04em', textAlign: 'center', borderTop: 'none' }}>Breakdown</th>
               </tr>
             </thead>
             <tbody>
               {loading ? (
                 <tr>
-                  <td colSpan="11" style={{ padding: '30px', textAlign: 'center', color: '#64748B' }}>
+                  <td colSpan={scopeSummary.isMulti ? 12 : 11} style={{ padding: '30px', textAlign: 'center', color: '#64748B' }}>
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}>
                       <Loader2 size={16} className="animate-spin" color="#059669" />
                       <span style={{ fontSize: '12px', fontWeight: 600 }}>Analyzing daily consolidated trip records...</span>
@@ -534,7 +568,7 @@ const DailyTripReportPage = () => {
                 </tr>
               ) : data.length === 0 ? (
                 <tr>
-                  <td colSpan="11" style={{ padding: '30px 10px', textAlign: 'center', color: '#94A3B8' }}>
+                  <td colSpan={scopeSummary.isMulti ? 12 : 11} style={{ padding: '30px 10px', textAlign: 'center', color: '#94A3B8' }}>
                     <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '4px' }}>
                       <span style={{ fontSize: '12px', fontWeight: 600, color: '#475569' }}>No trips recorded for the selected vehicle and date range.</span>
                       <button
@@ -581,6 +615,11 @@ const DailyTripReportPage = () => {
                         <td style={{ padding: '4px 6px', color: '#64748B', fontWeight: 600, textAlign: 'center', borderRight: '1px solid #E2E8F0', whiteSpace: 'nowrap' }}>
                           {idx + 1}
                         </td>
+                        {scopeSummary.isMulti && (
+                          <td style={{ padding: '4px 8px', color: '#1E293B', fontWeight: 700, textAlign: 'center', borderRight: '1px solid #E2E8F0', whiteSpace: 'nowrap' }}>
+                            {row.vehicle_name || row.plate || '-'}
+                          </td>
+                        )}
                         <td style={{ padding: '4px 8px', color: '#0F172A', fontWeight: 700, textAlign: 'center', borderRight: '1px solid #E2E8F0', whiteSpace: 'nowrap' }}>
                           {formatLocalDate(row.date)}
                         </td>

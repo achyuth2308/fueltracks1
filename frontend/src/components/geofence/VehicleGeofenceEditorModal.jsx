@@ -215,7 +215,10 @@ const VehicleGeofenceEditorModal = ({
   const [centerLat, setCenterLat] = useState(String(defaultLat));
   const [centerLng, setCenterLng] = useState(String(defaultLng));
   const [radius, setRadius] = useState(Number(geofenceToEdit?.radius) || 250);
-  const [showAdvancedCoords, setShowAdvancedCoords] = useState(false);
+  const [otherLocationTarget, setOtherLocationTarget] = useState(null); // null | 'A' | 'B' | 'SINGLE'
+  const [otherQuery, setOtherQuery] = useState('');
+  const [otherResults, setOtherResults] = useState([]);
+  const [isSearchingOther, setIsSearchingOther] = useState(false);
 
   const [polygonPoints, setPolygonPoints] = useState(() => {
     if (geofenceToEdit?.type === 'polygon' && geofenceToEdit?.coordinates) {
@@ -431,13 +434,15 @@ const VehicleGeofenceEditorModal = ({
     return () => clearTimeout(timer);
   }, [searchQuery]);
 
-  const handleSelectAddress = (item) => {
+  const handleSelectAddress = (item, explicitTarget = null) => {
     const lat = parseFloat(item.lat);
     const lng = parseFloat(item.lon || item.lng);
+    const resolvedTarget = explicitTarget || activeTarget;
     if (!isNaN(lat) && !isNaN(lng)) {
       setMapCenter({ lat, lng });
       if (setupMode === 'trip') {
-        if (activeTarget === 'A') {
+        setActiveTarget(resolvedTarget);
+        if (resolvedTarget === 'A') {
           setCenterLatA(lat.toFixed(6));
           setCenterLngA(lng.toFixed(6));
         } else {
@@ -455,10 +460,55 @@ const VehicleGeofenceEditorModal = ({
     }
     setSearchQuery(item.is_coordinates ? `${lat.toFixed(6)}, ${lng.toFixed(6)}` : item.display_name.split(',')[0]);
     setSearchResults([]);
+    setOtherResults([]);
   };
+
+  // Debounced search for inline "Other Location" picker
+  useEffect(() => {
+    const trimmed = otherQuery.trim();
+    if (!trimmed) {
+      setOtherResults([]);
+      return;
+    }
+
+    const parsedCoords = parseCoordinatesInput(trimmed);
+    if (parsedCoords) {
+      setOtherResults([
+        {
+          is_coordinates: true,
+          lat: String(parsedCoords.lat),
+          lon: String(parsedCoords.lng),
+          display_name: `Coordinates (${parsedCoords.lat.toFixed(6)}, ${parsedCoords.lng.toFixed(6)})`,
+        },
+      ]);
+      return;
+    }
+
+    const timer = setTimeout(async () => {
+      if (trimmed.length > 2) {
+        setIsSearchingOther(true);
+        try {
+          const res = await fetch(
+            `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(trimmed)}&limit=5&countrycodes=in`
+          );
+          const data = await res.json();
+          setOtherResults(data || []);
+        } catch (err) {
+          console.warn('Location search failed:', err?.message || err);
+        } finally {
+          setIsSearchingOther(false);
+        }
+      } else {
+        setOtherResults([]);
+      }
+    }, 400);
+
+    return () => clearTimeout(timer);
+  }, [otherQuery]);
 
   const handleCoordinateChange = (field, value, target = activeTarget) => {
     if (setupMode === 'trip') {
+      setActiveTarget(target);
       if (target === 'A') {
         if (field === 'lat') setCenterLatA(value);
         if (field === 'lng') setCenterLngA(value);
@@ -470,14 +520,15 @@ const VehicleGeofenceEditorModal = ({
       if (field === 'lat') setCenterLat(value);
       if (field === 'lng') setCenterLng(value);
     }
-    const pLat = parseFloat(value);
-    if (!isNaN(pLat) && pLat >= -90 && pLat <= 90) {
-      setMapCenter((prev) => ({ ...prev, [field]: pLat }));
+    const parsedVal = parseFloat(value);
+    const maxBound = field === 'lat' ? 90 : 180;
+    if (!isNaN(parsedVal) && parsedVal >= -maxBound && parsedVal <= maxBound) {
+      setMapCenter((prev) => ({ ...prev, [field]: parsedVal }));
     }
   };
 
   // Place at Vehicle's current location
-  const handleUseVehicleLocation = () => {
+  const handleUseVehicleLocation = (targetOverride = null) => {
     if (!vehicle?.lat || !vehicle?.lng) {
       setFormError('Vehicle location is currently not available.');
       return;
@@ -487,7 +538,9 @@ const VehicleGeofenceEditorModal = ({
     setMapCenter({ lat, lng });
 
     if (setupMode === 'trip') {
-      if (activeTarget === 'A') {
+      const target = targetOverride || activeTarget;
+      setActiveTarget(target);
+      if (target === 'A') {
         setCenterLatA(lat.toFixed(6));
         setCenterLngA(lng.toFixed(6));
       } else {
@@ -506,7 +559,7 @@ const VehicleGeofenceEditorModal = ({
   };
 
   // Place at user's phone / device location
-  const handleUseMyCurrentLocation = () => {
+  const handleUseMyCurrentLocation = (targetOverride = null) => {
     if (!navigator.geolocation) {
       setFormError('Location not supported on this device/browser.');
       return;
@@ -518,7 +571,9 @@ const VehicleGeofenceEditorModal = ({
         setMapCenter({ lat, lng });
 
         if (setupMode === 'trip') {
-          if (activeTarget === 'A') {
+          const target = targetOverride || activeTarget;
+          setActiveTarget(target);
+          if (target === 'A') {
             setCenterLatA(String(lat));
             setCenterLngA(String(lng));
           } else {
@@ -539,6 +594,221 @@ const VehicleGeofenceEditorModal = ({
         setFormError(`Could not detect location: ${err.message}. Please allow location permission.`);
       },
       { enableHighAccuracy: true, timeout: 10000 }
+    );
+  };
+
+  // Shared 3-option quick location picker: Vehicle Location, My Location, Other Location
+  const renderLocationSourcePicker = (targetKey = 'SINGLE') => {
+    const isTripTarget = targetKey === 'A' || targetKey === 'B';
+    const tripTarget = isTripTarget ? targetKey : null;
+    const isOtherOpen = otherLocationTarget === targetKey;
+    const curLat = targetKey === 'A' ? centerLatA : (targetKey === 'B' ? centerLatB : centerLat);
+    const curLng = targetKey === 'A' ? centerLngA : (targetKey === 'B' ? centerLngB : centerLng);
+
+    return (
+      <div onClick={(e) => e.stopPropagation()} style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '5px' }}>
+          <button
+            type="button"
+            onClick={() => handleUseVehicleLocation(tripTarget)}
+            style={{
+              padding: '6px 4px',
+              borderRadius: '7px',
+              border: '1px solid #BAE6FD',
+              background: '#F0F9FF',
+              color: '#0369A1',
+              fontSize: '10.5px',
+              fontWeight: 700,
+              cursor: 'pointer',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: '4px',
+            }}
+            title="Use vehicle's current GPS coordinates"
+          >
+            <Truck size={12} />
+            <span>Vehicle Loc</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => handleUseMyCurrentLocation(tripTarget)}
+            style={{
+              padding: '6px 4px',
+              borderRadius: '7px',
+              border: '1px solid #A7F3D0',
+              background: '#ECFDF5',
+              color: '#065F46',
+              fontSize: '10.5px',
+              fontWeight: 700,
+              cursor: 'pointer',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: '4px',
+            }}
+            title="Use your device's current GPS location"
+          >
+            <Smartphone size={12} />
+            <span>My Location</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              if (isTripTarget) setActiveTarget(targetKey);
+              setOtherLocationTarget(isOtherOpen ? null : targetKey);
+              setOtherQuery('');
+              setOtherResults([]);
+            }}
+            style={{
+              padding: '6px 4px',
+              borderRadius: '7px',
+              border: isOtherOpen ? '1.5px solid #6366F1' : '1px solid #DDD6FE',
+              background: isOtherOpen ? '#EEF2FF' : '#F5F3FF',
+              color: '#4338CA',
+              fontSize: '10.5px',
+              fontWeight: 700,
+              cursor: 'pointer',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: '4px',
+            }}
+            title="Search another place or enter custom coordinates"
+          >
+            <MapPin size={12} />
+            <span>Other Loc</span>
+          </button>
+        </div>
+
+        {isOtherOpen && (
+          <div
+            style={{
+              background: '#F8FAFC',
+              border: '1px solid #C7D2FE',
+              borderRadius: '8px',
+              padding: '8px',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '6px',
+            }}
+          >
+            <div style={{ position: 'relative' }}>
+              <input
+                type="text"
+                value={otherQuery}
+                onChange={(e) => setOtherQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    if (otherResults.length > 0) {
+                      handleSelectAddress(otherResults[0], tripTarget);
+                      setOtherQuery('');
+                    }
+                  }
+                }}
+                placeholder="Search place, address, Maps URL or lat, lng..."
+                style={{
+                  width: '100%',
+                  padding: '6px 8px',
+                  borderRadius: '6px',
+                  border: '1px solid #CBD5E1',
+                  background: '#FFFFFF',
+                  fontSize: '11px',
+                  fontWeight: 600,
+                  color: '#0F172A',
+                  boxSizing: 'border-box',
+                }}
+              />
+              {isSearchingOther && (
+                <div style={{ fontSize: '10px', color: '#64748B', marginTop: '3px' }}>Searching places...</div>
+              )}
+              {otherResults.length > 0 && (
+                <div
+                  style={{
+                    marginTop: '4px',
+                    maxHeight: '120px',
+                    overflowY: 'auto',
+                    background: '#FFFFFF',
+                    borderRadius: '6px',
+                    border: '1px solid #CBD5E1',
+                  }}
+                >
+                  {otherResults.map((r, idx) => (
+                    <div
+                      key={idx}
+                      onClick={() => {
+                        handleSelectAddress(r, tripTarget);
+                        setOtherQuery('');
+                      }}
+                      style={{
+                        padding: '6px 8px',
+                        fontSize: '11px',
+                        fontWeight: 600,
+                        color: r.is_coordinates ? '#047857' : '#1E293B',
+                        borderBottom: idx < otherResults.length - 1 ? '1px solid #F1F5F9' : 'none',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      {r.is_coordinates ? '🎯 ' : '📍 '}
+                      {r.display_name}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px' }}>
+              <div>
+                <label style={{ display: 'block', fontSize: '9.5px', fontWeight: 700, color: '#475569', marginBottom: '2px' }}>
+                  Latitude
+                </label>
+                <input
+                  type="text"
+                  value={curLat}
+                  onChange={(e) => handleCoordinateChange('lat', e.target.value, tripTarget || activeTarget)}
+                  placeholder="17.385044"
+                  style={{
+                    width: '100%',
+                    padding: '5px 7px',
+                    borderRadius: '6px',
+                    border: '1px solid #CBD5E1',
+                    background: '#FFFFFF',
+                    fontSize: '11px',
+                    fontFamily: 'monospace',
+                    color: '#0F172A',
+                    boxSizing: 'border-box',
+                  }}
+                />
+              </div>
+              <div>
+                <label style={{ display: 'block', fontSize: '9.5px', fontWeight: 700, color: '#475569', marginBottom: '2px' }}>
+                  Longitude
+                </label>
+                <input
+                  type="text"
+                  value={curLng}
+                  onChange={(e) => handleCoordinateChange('lng', e.target.value, tripTarget || activeTarget)}
+                  placeholder="78.486671"
+                  style={{
+                    width: '100%',
+                    padding: '5px 7px',
+                    borderRadius: '6px',
+                    border: '1px solid #CBD5E1',
+                    background: '#FFFFFF',
+                    fontSize: '11px',
+                    fontFamily: 'monospace',
+                    color: '#0F172A',
+                    boxSizing: 'border-box',
+                  }}
+                />
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
     );
   };
 
@@ -1070,7 +1340,7 @@ const VehicleGeofenceEditorModal = ({
                         />
                       </div>
 
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px' }}>
                         <span style={{ fontSize: '11px', color: '#64748B', fontWeight: 600 }}>Radius: <b>{formatRadius(radiusA)}</b></span>
                         <div style={{ display: 'flex', gap: '3px' }}>
                           {[100, 250, 1000].map((r) => (
@@ -1097,6 +1367,8 @@ const VehicleGeofenceEditorModal = ({
                           ))}
                         </div>
                       </div>
+
+                      {renderLocationSourcePicker('A')}
                     </div>
 
                     {/* Intermediate Corridor Distance & Swap (only if not single round_trip) */}
@@ -1215,7 +1487,7 @@ const VehicleGeofenceEditorModal = ({
                           />
                         </div>
 
-                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px' }}>
                           <span style={{ fontSize: '11px', color: '#64748B', fontWeight: 600 }}>Radius: <b>{formatRadius(radiusB)}</b></span>
                           <div style={{ display: 'flex', gap: '3px' }}>
                             {[100, 250, 1000].map((r) => (
@@ -1242,6 +1514,8 @@ const VehicleGeofenceEditorModal = ({
                             ))}
                           </div>
                         </div>
+
+                        {renderLocationSourcePicker('B')}
                       </div>
                     )}
                   </div>
@@ -1482,53 +1756,9 @@ const VehicleGeofenceEditorModal = ({
               {/* FAST POSITION SNAP */}
               <div>
                 <span style={{ display: 'block', fontSize: '11px', fontWeight: 800, color: '#334155', textTransform: 'uppercase', marginBottom: '6px' }}>
-                  Fast Center Snap:
+                  Location Source:
                 </span>
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px' }}>
-                  <button
-                    type="button"
-                    onClick={handleUseVehicleLocation}
-                    style={{
-                      padding: '7px 6px',
-                      borderRadius: '8px',
-                      border: '1px solid #BAE6FD',
-                      background: '#F0F9FF',
-                      color: '#0369A1',
-                      fontSize: '11px',
-                      fontWeight: 700,
-                      cursor: 'pointer',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      gap: '4px',
-                    }}
-                  >
-                    <Truck size={13} />
-                    <span>Truck GPS Spot</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={handleUseMyCurrentLocation}
-                    style={{
-                      padding: '7px 6px',
-                      borderRadius: '8px',
-                      border: '1px solid #A7F3D0',
-                      background: '#ECFDF5',
-                      color: '#065F46',
-                      fontSize: '11px',
-                      fontWeight: 700,
-                      cursor: 'pointer',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      gap: '4px',
-                    }}
-                  >
-                    <Smartphone size={13} />
-                    <span>Where I Am</span>
-                  </button>
-                </div>
+                {renderLocationSourcePicker('SINGLE')}
               </div>
 
               {/* USE EXISTING / PREVIOUS GEOFENCE PICKER */}
@@ -1815,7 +2045,7 @@ const VehicleGeofenceEditorModal = ({
                 {vehicle?.lat && (
                   <button
                     type="button"
-                    onClick={handleUseVehicleLocation}
+                    onClick={() => handleUseVehicleLocation()}
                     style={{
                       display: 'flex',
                       alignItems: 'center',
@@ -1891,8 +2121,10 @@ const VehicleGeofenceEditorModal = ({
                 />
 
                 <TileLayer
-                  attribution='&copy; <a href="https://www.openstreetmap.org/">OpenStreetMap</a>'
-                  url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+                  attribution='&copy; Google'
+                  url="https://mt1.google.com/vt/lyrs=m&x={x}&y={y}&z={z}"
+                  maxNativeZoom={20}
+                  maxZoom={22}
                 />
 
                 {/* Vehicle Live Marker */}

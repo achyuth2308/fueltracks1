@@ -571,9 +571,11 @@ const GeofencesAdminPage = () => {
                       </div>
                       <MapContainer key={location.pathname} center={[parseFloat(geoLat) || 17.207174, parseFloat(geoLng) || 78.314323]} zoom={15} style={{ height: '100%', width: '100%' }}>
                         <ResizeMap />
-                        <TileLayer 
-                          attribution='&copy; OpenStreetMap'
-                          url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" 
+                        <TileLayer
+                          attribution='&copy; Google'
+                          url="https://mt1.google.com/vt/lyrs=m&x={x}&y={y}&z={z}"
+                          maxNativeZoom={20}
+                          maxZoom={22}
                         />
                         <MapClickHandler onMapClick={(latlng) => { setGeoLat(latlng.lat.toFixed(6)); setGeoLng(latlng.lng.toFixed(6)); }} />
                         <MapUpdater lat={parseFloat(geoLat)} lng={parseFloat(geoLng)} />

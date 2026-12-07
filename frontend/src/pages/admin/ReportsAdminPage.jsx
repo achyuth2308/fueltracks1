@@ -225,11 +225,11 @@ const ReportsAdminPage = () => {
     { path: '/admin/reports/ignition', label: 'Engine ON' },
     { path: '/admin/reports/overspeeding', label: 'Overspeeding' },
     { path: '/admin/reports/stoppage', label: 'Stoppage' },
-    { path: '/admin/reports/idle', label: 'Idle Wastage' },
-    { path: '/admin/reports/individual', label: 'Individual' },
+    { path: '/admin/reports/idle', label: 'Idle' },
+    { path: '/admin/reports/individual', label: 'Travel Report' },
     { path: '/admin/reports/trip', label: 'Automated Trips' },
     { path: '/admin/reports/manual-trips', label: 'Manual Trips' },
-    { path: '/admin/reports/daily-trip', label: 'Total Trip' },
+    { path: '/admin/reports/daily-trip', label: 'Day Report' },
     { path: '/admin/reports/consolidated', label: 'Vehicle Consolidated' }
   ];
 
@@ -253,7 +253,7 @@ const ReportsAdminPage = () => {
   const exportColumns = useMemo(() => {
     const cols = ['Vehicle Name', 'Reg No', 'Last Seen', 'Last Comm', 'Driver', 'Driver Mobile', 'Kms', 'Speed', 'Status', 'Duration', 'Veh Battery', 'A/C'];
     if (hasFuelFeature) cols.push('Fuel (Ltrs)');
-    cols.push('Celsius', 'Nearest Location');
+    cols.push('Celsius', 'Location');
     return cols;
   }, [hasFuelFeature]);
 
@@ -282,7 +282,7 @@ const ReportsAdminPage = () => {
         row['Fuel (Ltrs)'] = !hasVehicleFuelCapability(v) ? '-' : (v.current_fuel !== undefined ? Number(v.current_fuel).toFixed(1) : (v.fuel_level !== undefined ? Number(v.fuel_level).toFixed(1) : '0'));
       }
       row['Celsius'] = v.temperature !== undefined ? `${v.temperature}` : '0';
-      row['Nearest Location'] = v.address || '-';
+      row['Location'] = v.address || '-';
       return row;
     });
   };
@@ -291,19 +291,21 @@ const ReportsAdminPage = () => {
     <div style={{ padding: '0', background: '#F8FAFC', height: '100%', minHeight: '100%', display: 'flex', flexDirection: 'column', boxSizing: 'border-box', fontFamily: "'Inter', system-ui, sans-serif", overflow: 'hidden' }}>
 
       {/* ═══════════ TOP HORIZONTAL REPORT TABS BAR ═══════════ */}
-      <div style={{
-        display: 'flex',
-        alignItems: 'center',
-        background: '#FFFFFF',
-        borderBottom: '1px solid #E2E8F0',
-        padding: '0 8px',
-        overflowX: 'auto',
-        WebkitOverflowScrolling: 'touch',
-        scrollbarWidth: 'none',
-        flexShrink: 0,
-        gap: '4px',
-        boxShadow: '0 1px 3px rgba(0, 0, 0, 0.04)'
-      }}>
+      <div
+        className="report-tabs-bar"
+        style={{
+          display: 'flex',
+          flexWrap: 'wrap',
+          alignItems: 'center',
+          background: '#FFFFFF',
+          borderBottom: '1px solid #E2E8F0',
+          padding: '4px 8px',
+          flexShrink: 0,
+          gap: '4px',
+          rowGap: '2px',
+          boxShadow: '0 1px 3px rgba(0, 0, 0, 0.04)'
+        }}
+      >
         <button
           type="button"
           onClick={() => {
@@ -351,7 +353,7 @@ const ReportsAdminPage = () => {
               key={tab.path}
               onClick={() => navigate(tab.path)}
               style={{
-                padding: '7px 12px',
+                padding: '6px 10px',
                 background: isActive ? '#FFF7ED' : 'transparent',
                 border: 'none',
                 borderBottom: isActive ? '2.5px solid #EA580C' : '2.5px solid transparent',
@@ -385,7 +387,7 @@ const ReportsAdminPage = () => {
 
       {/* ═══════════ CONTENT (DASHBOARD OR OUTLET) ═══════════ */}
       {location.pathname === '/admin/reports/dashboard' ? (
-        <div style={{ padding: '10px 14px', display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, overflow: 'auto', background: '#F8FAFC', gap: '10px' }}>
+        <div className="report-workspace" style={{ padding: '10px 14px', display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, minWidth: 0, overflow: 'auto', background: '#F8FAFC', gap: '10px' }}>
 
           {/* 8 Modern Clean Stat Cards */}
           <div style={{
@@ -589,11 +591,11 @@ const ReportsAdminPage = () => {
             flexDirection: 'column',
             boxShadow: '0 1px 3px rgba(0,0,0,0.03)'
           }}>
-            <div style={{ flex: 1, overflow: 'auto' }}>
-              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '11.5px', minWidth: '1300px' }}>
+            <div className="report-table-wrap" style={{ flex: 1, overflowY: 'auto', overflowX: 'hidden' }}>
+              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '11.5px' }}>
                 <thead style={{ position: 'sticky', top: 0, zIndex: 10 }}>
                   <tr style={{ background: '#0F172A', borderBottom: '1px solid #1E293B' }}>
-                    <th style={{ background: '#0F172A', color: '#FFFFFF', fontWeight: 800, fontSize: '11px', letterSpacing: '0.04em', textTransform: 'uppercase', padding: '9px 8px', borderRight: '1px solid rgba(255,255,255,0.08)', textAlign: 'left', minWidth: '130px' }}>Vehicle Name</th>
+                    <th style={{ background: '#0F172A', color: '#FFFFFF', fontWeight: 800, fontSize: '11px', letterSpacing: '0.04em', textTransform: 'uppercase', padding: '9px 8px', borderRight: '1px solid rgba(255,255,255,0.08)', textAlign: 'left' }}>Vehicle Name</th>
                     <th style={{ background: '#0F172A', color: '#FFFFFF', fontWeight: 800, fontSize: '11px', letterSpacing: '0.04em', textTransform: 'uppercase', padding: '9px 8px', borderRight: '1px solid rgba(255,255,255,0.08)', textAlign: 'center', width: '90px' }}>Reg No</th>
                     <th style={{ background: '#0F172A', color: '#FFFFFF', fontWeight: 800, fontSize: '11px', letterSpacing: '0.04em', textTransform: 'uppercase', padding: '9px 8px', borderRight: '1px solid rgba(255,255,255,0.08)', textAlign: 'center', width: '85px' }}>Last Seen</th>
                     <th style={{ background: '#0F172A', color: '#FFFFFF', fontWeight: 800, fontSize: '11px', letterSpacing: '0.04em', textTransform: 'uppercase', padding: '9px 8px', borderRight: '1px solid rgba(255,255,255,0.08)', textAlign: 'center', width: '85px' }}>Last Comm</th>
@@ -609,7 +611,7 @@ const ReportsAdminPage = () => {
                       <th style={{ background: '#0F172A', color: '#FFFFFF', fontWeight: 800, fontSize: '11px', letterSpacing: '0.04em', textTransform: 'uppercase', padding: '9px 8px', borderRight: '1px solid rgba(255,255,255,0.08)', textAlign: 'right', width: '70px' }}>Fuel (Ltrs)</th>
                     )}
                     <th style={{ background: '#0F172A', color: '#FFFFFF', fontWeight: 800, fontSize: '11px', letterSpacing: '0.04em', textTransform: 'uppercase', padding: '9px 8px', borderRight: '1px solid rgba(255,255,255,0.08)', textAlign: 'center', width: '55px' }}>Celsius</th>
-                    <th style={{ background: '#0F172A', color: '#FFFFFF', fontWeight: 800, fontSize: '11px', letterSpacing: '0.04em', textTransform: 'uppercase', padding: '9px 8px', borderRight: '1px solid rgba(255,255,255,0.08)', textAlign: 'left', minWidth: '200px' }}>Nearest Location</th>
+                    <th style={{ background: '#0F172A', color: '#FFFFFF', fontWeight: 800, fontSize: '11px', letterSpacing: '0.04em', textTransform: 'uppercase', padding: '9px 8px', borderRight: '1px solid rgba(255,255,255,0.08)', textAlign: 'left' }}>Location</th>
                     <th style={{ background: '#0F172A', color: '#FFFFFF', fontWeight: 800, fontSize: '11px', letterSpacing: '0.04em', textTransform: 'uppercase', padding: '9px 8px', textAlign: 'center', width: '55px' }}>G-Map</th>
                   </tr>
                 </thead>
@@ -706,7 +708,7 @@ const ReportsAdminPage = () => {
                           <td style={{ padding: '6px 8px', borderBottom: '1px solid #E2E8F0', borderRight: '1px solid #F1F5F9', color: '#334155', fontSize: '11px', textAlign: 'center', whiteSpace: 'nowrap' }}>
                             {v.temperature !== undefined ? `${v.temperature}` : '0'}
                           </td>
-                          <td style={{ padding: '6px 8px', borderBottom: '1px solid #E2E8F0', borderRight: '1px solid #F1F5F9', color: '#1E293B', fontSize: '11px', textAlign: 'left', minWidth: '200px', whiteSpace: 'normal', wordBreak: 'break-word', lineHeight: 1.25 }}>
+                          <td style={{ padding: '6px 8px', borderBottom: '1px solid #E2E8F0', borderRight: '1px solid #F1F5F9', color: '#1E293B', fontSize: '11px', textAlign: 'left', whiteSpace: 'normal', wordBreak: 'break-word', lineHeight: 1.25 }}>
                             {v.address ? v.address : ((v.lat && v.lng) ? <AddressText lat={v.lat} lng={v.lng} /> : <span style={{ color: '#94A3B8' }}>Location unavailable</span>)}
                           </td>
                           <td style={{ padding: '6px 8px', borderBottom: '1px solid #E2E8F0', textAlign: 'center', whiteSpace: 'nowrap' }}>
@@ -752,7 +754,7 @@ const ReportsAdminPage = () => {
           </div>
         </div>
       ) : (
-        <div style={{ flex: 1, minHeight: 0, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
+        <div style={{ flex: 1, minHeight: 0, minWidth: 0, width: '100%', overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
           <Outlet />
         </div>
       )}

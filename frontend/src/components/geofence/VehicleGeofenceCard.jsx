@@ -106,7 +106,12 @@ const VehicleGeofenceCard = ({
           doubleClickZoom={false}
           style={{ height: '100%', width: '100%', pointerEvents: 'none' }}
         >
-          <TileLayer url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" />
+          <TileLayer
+            attribution='&copy; Google'
+            url="https://mt1.google.com/vt/lyrs=m&x={x}&y={y}&z={z}"
+            maxNativeZoom={20}
+            maxZoom={22}
+          />
           <MiniMapAutoFitter
             type={geofence.type}
             center={center}

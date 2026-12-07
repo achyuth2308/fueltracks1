@@ -160,19 +160,27 @@ class ReportController {
     try {
       const { start, end } = this.parseDates(req);
       const vehicleIdParam = req.query.vehicleIds || req.query.vehicleId;
-      if (!vehicleIdParam) throw new Error('vehicleId or vehicleIds is required for Individual Report');
-      
-      const vIds = String(vehicleIdParam).split(',').map(id => id.trim()).filter(Boolean);
-      
-      if (req.user?.role === 'customer') {
-        for (const vId of vIds) {
-          const hasAccess = await VehicleModel.belongsToOrg(vId, req.user.orgId, req.user.userId, req.user.role);
-          if (!hasAccess) {
-            return res.status(403).json({ success: false, error: `Access denied to vehicle ${vId}` });
+      let vIds = [];
+
+      if (vehicleIdParam && vehicleIdParam !== 'ALL' && vehicleIdParam !== 'All') {
+        vIds = String(vehicleIdParam).split(',').map(id => id.trim()).filter(Boolean);
+        if (req.user?.role === 'customer') {
+          for (const vId of vIds) {
+            const hasAccess = await VehicleModel.belongsToOrg(vId, req.user.orgId, req.user.userId, req.user.role);
+            if (!hasAccess) {
+              return res.status(403).json({ success: false, error: `Access denied to vehicle ${vId}` });
+            }
           }
         }
+      } else {
+        const filters = this.enrichFilters(req);
+        vIds = await reportService.resolveVehicles(filters);
       }
-      
+
+      if (vIds.length === 0) {
+        return res.json({ success: true, data: { vehicles: [], intervals: [] } });
+      }
+
       const data = await reportService.getIndividualReports(vIds, start, end);
       res.json({ success: true, data });
     } catch (err) {

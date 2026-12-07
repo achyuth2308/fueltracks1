@@ -905,7 +905,12 @@ const GeofenceTransitReportPage = () => {
                 zoom={13}
                 style={{ height: '100%', width: '100%' }}
               >
-                <TileLayer url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" />
+                <TileLayer
+                  attribution='&copy; Google'
+                  url="https://mt1.google.com/vt/lyrs=m&x={x}&y={y}&z={z}"
+                  maxNativeZoom={20}
+                  maxZoom={22}
+                />
                 <MapBoundsFitter
                   pathCoords={previewTrip.path_preview}
                   fromG={{ center_lat: previewTrip.start_lat, center_lng: previewTrip.start_lng }}

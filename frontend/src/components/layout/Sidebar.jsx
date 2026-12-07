@@ -155,7 +155,6 @@ const Sidebar = ({ isOpen, toggleMobileSidebar, vehicles = [] }) => {
   const isTripReportPath = (p) => {
     return p === '/admin/reports/trip' ||
       p === '/admin/reports/manual-trips' ||
-      p === '/admin/reports/daily-trip' ||
       p.startsWith('/admin/reports/geofence');
   };
 
@@ -318,7 +317,8 @@ const Sidebar = ({ isOpen, toggleMobileSidebar, vehicles = [] }) => {
           { name: 'Engine ON', path: '/admin/reports/ignition' },
           { name: 'Overspeeding', path: '/admin/reports/overspeeding' },
           { name: 'Stoppage', path: '/admin/reports/stoppage' },
-          { name: 'Individual', path: '/admin/reports/individual' },
+          { name: 'Travel Report', path: '/admin/reports/individual' },
+          { name: 'Day Report', path: '/admin/reports/daily-trip' },
           { name: 'Vehicle Consolidated', path: '/admin/reports/consolidated' },
           { name: 'Non-Sensor Fuel Report', path: '/fuel-report' }
         ],
@@ -346,7 +346,6 @@ const Sidebar = ({ isOpen, toggleMobileSidebar, vehicles = [] }) => {
         color: '#0284C7',
         roles: ['customer'],
         subItems: [
-          { name: 'Total Trip', path: '/trips?type=total', type: 'total' },
           { name: 'Automated Trips', path: '/trips?type=automated', type: 'automated' },
           { name: 'Manual Trips', path: '/trips?type=manual', type: 'manual' },
         ],
@@ -403,23 +402,20 @@ const Sidebar = ({ isOpen, toggleMobileSidebar, vehicles = [] }) => {
     return (
       <div
         style={{
-          width: '32px',
-          height: '32px',
-          borderRadius: '8px',
+          width: '24px',
+          height: '24px',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
-          background: isActive ? color : `${color}1A`,
-          border: isActive ? `1px solid ${color}` : `1px solid ${color}38`,
-          boxShadow: isActive ? `0 3px 8px ${color}40` : 'none',
           flexShrink: 0,
-          transition: 'all 0.18s ease'
+          transition: 'transform 0.18s ease',
+          transform: isActive ? 'scale(1.06)' : 'none'
         }}
       >
         <IconComponent
-          size={16}
-          color={isActive ? '#FFFFFF' : color}
-          strokeWidth={2.4}
+          size={18}
+          color={color}
+          strokeWidth={isActive ? 2.5 : 2.2}
         />
       </div>
     );
@@ -733,7 +729,7 @@ const Sidebar = ({ isOpen, toggleMobileSidebar, vehicles = [] }) => {
                                 />
                               </div>
 
-                              {/* Nested Reports: Automated Trips, Manual Trips, Total Trip */}
+                              {/* Nested Reports: Automated Trips, Manual Trips */}
                               {tripReportExpanded && (
                                 <div style={{
                                   paddingLeft: '8px',
@@ -747,7 +743,6 @@ const Sidebar = ({ isOpen, toggleMobileSidebar, vehicles = [] }) => {
                                   {[
                                     { name: 'Automated Trips', path: '/admin/reports/trip' },
                                     { name: 'Manual Trips', path: '/admin/reports/manual-trips' },
-                                    { name: hasFuelFeature ? 'Total Trip (Fuel Data)' : 'Total Trip', path: '/admin/reports/daily-trip' },
                                   ].map((rItem) => {
                                     const isRActive = location.pathname === rItem.path;
                                     return (

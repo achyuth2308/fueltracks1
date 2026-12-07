@@ -177,19 +177,13 @@ const VehicleMap = ({ vehicle, vehicleId, initialLat, initialLng, initialIgnitio
         key={location.pathname}
         center={center}
         zoom={18}
-        maxZoom={19}
+        maxZoom={22}
         style={{ width: '100%', height: '100%', position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }}
         zoomControl={false}
       >
         <ResizeMap />
         <LayersControl position="topleft">
-          <BaseLayer checked name="OSM">
-            <TileLayer
-              attribution='&copy; OpenStreetMap contributors'
-              url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-            />
-          </BaseLayer>
-          <BaseLayer name="Google Maps">
+          <BaseLayer checked name="Google Maps">
             <TileLayer
               attribution='&copy; Google'
               url="https://mt1.google.com/vt/lyrs=m&x={x}&y={y}&z={z}"

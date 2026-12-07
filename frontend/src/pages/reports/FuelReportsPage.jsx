@@ -679,7 +679,7 @@ const FuelReportsPage = ({ type: propType }) => {
   const IconComp = config.icon;
 
   return (
-    <div style={{
+    <div className="report-page-shell" style={{
       display: 'flex',
       flexDirection: 'row',
       width: '100%',
@@ -723,7 +723,7 @@ const FuelReportsPage = ({ type: propType }) => {
       />
 
       {/* ═══════════ RIGHT: REPORT CONTENT ═══════════ */}
-      <div style={{
+      <div className="report-workspace" style={{
         flex: 1,
         minWidth: 0,
         height: '100%',
@@ -1318,8 +1318,8 @@ const FuelReportsPage = ({ type: propType }) => {
             <div style={{ fontSize: '11.5px', color: '#64748B' }}>Try selecting another date range or vehicle.</div>
           </div>
         ) : (
-          <div style={{ flex: 1, minHeight: 0, overflow: 'auto' }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '11px', color: '#0F172A', minWidth: '850px' }}>
+          <div className="report-table-wrap" style={{ flex: 1, minHeight: 0, overflowY: 'auto', overflowX: 'hidden' }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '11px', color: '#0F172A' }}>
               <thead style={{ position: 'sticky', top: 0, zIndex: 10 }}>
                 {reportType === 'consolidated' ? (
                   <tr style={{ background: '#0F172A' }}>

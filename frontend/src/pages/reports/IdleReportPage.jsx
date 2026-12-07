@@ -7,6 +7,11 @@ import axiosInstance from '../../api/axios';
 import { exportToExcel, exportToPDF, exportToCSV } from '../../utils/exportUtils';
 import * as vehicleApi from '../../api/vehicleApi';
 import ReportGroupVehicleSidebar from '../../components/reports/ReportGroupVehicleSidebar';
+import {
+  parseSidebarVehicleSelection,
+  appendReportScopeParams,
+  getReportScopeSummary
+} from '../../utils/reportScopeUtils';
 
 const getTodayDateStr = () => {
   const now = new Date();
@@ -30,6 +35,7 @@ const IdleReportPage = () => {
   const [selectedVehicleId, setSelectedVehicleId] = useState('');
   const [searchVehicle, setSearchVehicle] = useState('');
   const [selectedGroup, setSelectedGroup] = useState('All');
+  const [selectedGroupObj, setSelectedGroupObj] = useState(null);
 
   const [startDate, setStartDate] = useState(todayStr);
   const [endDate, setEndDate] = useState(todayStr);
@@ -51,12 +57,14 @@ const IdleReportPage = () => {
   }, []);
 
   // Fetch report data
-  const handleGenerate = useCallback(async (sDate, eDate, vId) => {
+  const handleGenerate = useCallback(async (sDate, eDate, vId, gName, gObj) => {
     const curStart = sDate || startDate;
     const curEnd = eDate || endDate;
-    const curVId = vId || selectedVehicleId;
+    const curVId = vId !== undefined ? vId : selectedVehicleId;
+    const curGroup = gName !== undefined ? gName : selectedGroup;
+    const curGroupObj = gObj !== undefined ? gObj : selectedGroupObj;
 
-    if (!curStart || !curEnd) return;
+    if (!curStart || !curEnd || !curVId) return;
     setLoading(true);
 
     try {
@@ -68,7 +76,12 @@ const IdleReportPage = () => {
       const params = new URLSearchParams();
       params.append('startDate', start.toISOString());
       params.append('endDate', end.toISOString());
-      if (curVId) params.append('vehicleId', curVId);
+      appendReportScopeParams(params, {
+        vehicleId: curVId,
+        groupName: curGroup,
+        groupObj: curGroupObj,
+        vehicles
+      });
 
       const res = await axiosInstance.get(`/api/reports/stoppages?${params.toString()}`);
       if (res.data?.success) {
@@ -92,7 +105,7 @@ const IdleReportPage = () => {
     } finally {
       setLoading(false);
     }
-  }, [startDate, endDate, selectedVehicleId]);
+  }, [startDate, endDate, selectedVehicleId, selectedGroup, selectedGroupObj, vehicles]);
 
   // Initial fetch on vehicle load
   useEffect(() => {
@@ -184,23 +197,31 @@ const IdleReportPage = () => {
 
     setStartDate(sDate);
     setEndDate(eDate);
-    handleGenerate(sDate, eDate, selectedVehicleId);
+    handleGenerate(sDate, eDate, selectedVehicleId, selectedGroup, selectedGroupObj);
   };
 
-  const columns = ['#', 'Date & Time', 'Idle Wastage', 'Address', 'G-Map'];
+  const scopeSummary = useMemo(() => getReportScopeSummary({
+    vehicleId: selectedVehicleId,
+    groupName: selectedGroup,
+    groupObj: selectedGroupObj,
+    selectedVehicle,
+    vehicles
+  }), [selectedVehicleId, selectedGroup, selectedGroupObj, selectedVehicle, vehicles]);
+
+  const columns = ['#', 'Vehicle Name', 'Date & Time', 'Idle', 'Address', 'G-Map'];
 
   const getExportData = () => {
     return data.map((row, idx) => ({
       '#': idx + 1,
       'Vehicle Name': row.vehicle_name || selectedVehicle?.name || '-',
       'Date & Time': formatLocalTime(row.start_time),
-      'Idle Wastage': formatDuration(row.duration_seconds || 0),
+      'Idle': formatDuration(row.duration_seconds || 0),
       'Address': row.address || '-'
     }));
   };
 
   return (
-    <div style={{
+    <div className="report-page-shell" style={{
       display: 'flex',
       flex: 1,
       height: '100%',
@@ -214,15 +235,20 @@ const IdleReportPage = () => {
       <ReportGroupVehicleSidebar
         vehicles={vehicles}
         selectedVehicleId={selectedVehicleId}
-        onSelectVehicle={(id) => {
-          setSelectedVehicleId(id);
-          handleGenerate(startDate, endDate, id);
+        selectedGroupId={selectedGroup}
+        showAllOption={true}
+        onSelectVehicle={(id, meta) => {
+          const next = parseSidebarVehicleSelection(id, meta);
+          setSelectedVehicleId(next.vehicleId);
+          setSelectedGroup(next.groupName);
+          setSelectedGroupObj(next.groupObj);
+          handleGenerate(startDate, endDate, next.vehicleId, next.groupName, next.groupObj);
         }}
         width="175px"
       />
 
       {/* ═══════════ RIGHT: EXCEL WORKSPACE ═══════════ */}
-      <div style={{
+      <div className="report-workspace" style={{
         flex: 1,
         minWidth: 0,
         display: 'flex',
@@ -270,7 +296,7 @@ const IdleReportPage = () => {
 
             {/* Generate Button */}
             <button
-              onClick={() => handleGenerate(startDate, endDate, selectedVehicleId)}
+              onClick={() => handleGenerate(startDate, endDate, selectedVehicleId, selectedGroup, selectedGroupObj)}
               disabled={loading}
               style={{
                 background: 'linear-gradient(135deg, #059669, #047857)',
@@ -295,7 +321,7 @@ const IdleReportPage = () => {
           {/* Export Icons */}
           <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
             <button
-              onClick={() => exportToExcel(getExportData(), 'idle_wastage_report')}
+              onClick={() => exportToExcel(getExportData(), 'idle_report')}
               disabled={data.length === 0}
               title="Download Excel Report"
               style={{
@@ -315,7 +341,7 @@ const IdleReportPage = () => {
             </button>
 
             <button
-              onClick={() => exportToPDF(columns, getExportData(), 'Idle Wastage Report', 'idle_wastage_report')}
+              onClick={() => exportToPDF(columns, getExportData(), 'Idle Report', 'idle_report')}
               disabled={data.length === 0}
               title="Download PDF Report"
               style={{
@@ -335,7 +361,7 @@ const IdleReportPage = () => {
             </button>
 
             <button
-              onClick={() => exportToCSV(getExportData(), 'idle_wastage_report')}
+              onClick={() => exportToCSV(getExportData(), 'idle_report')}
               disabled={data.length === 0}
               title="Download CSV"
               style={{
@@ -413,13 +439,13 @@ const IdleReportPage = () => {
                   Vehicle Group
                 </td>
                 <td style={{ width: '36%', padding: '5px 8px', fontWeight: 700, color: '#0F172A', borderRight: '1px solid #E2E8F0' }}>
-                  {selectedVehicle?.group_name || selectedVehicle?.group?.name || 'Default Group'}
+                  {scopeSummary.groupLabel}
                 </td>
                 <td style={{ width: '14%', padding: '5px 8px', fontWeight: 800, color: '#064E3B', background: '#ECFDF5', borderRight: '1px solid #E2E8F0', textTransform: 'uppercase', fontSize: '10.5px', letterSpacing: '0.03em' }}>
                   Vehicle Name
                 </td>
                 <td style={{ width: '36%', padding: '5px 8px', fontWeight: 700, color: '#0F172A' }}>
-                  {selectedVehicle?.name || selectedVehicle?.plate || '-'}
+                  {scopeSummary.nameLabel}
                 </td>
               </tr>
               {/* Row 2 */}
@@ -428,7 +454,7 @@ const IdleReportPage = () => {
                   Vehicle Id
                 </td>
                 <td style={{ padding: '5px 8px', fontWeight: 700, color: '#0F172A', borderRight: '1px solid #E2E8F0', fontFamily: 'monospace' }}>
-                  {selectedVehicle?.plate || selectedVehicle?.imei || selectedVehicle?.id || '-'}
+                  {scopeSummary.idLabel}
                 </td>
                 <td style={{ padding: '5px 8px', fontWeight: 800, color: '#064E3B', background: '#ECFDF5', borderRight: '1px solid #E2E8F0', textTransform: 'uppercase', fontSize: '10.5px', letterSpacing: '0.03em' }}>
                   Total Idle Time
@@ -457,18 +483,22 @@ const IdleReportPage = () => {
         </div>
 
         {/* ── 4. Excel Format Data Table ── */}
-        <div style={{
+        <div className="report-table-wrap" style={{
           flex: 1,
           border: '1px solid #CBD5E1',
-          overflow: 'auto',
+          overflowY: 'auto',
+          overflowX: 'hidden',
           background: '#FFFFFF'
         }}>
-          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '11.5px', minWidth: '700px' }}>
+          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '11.5px' }}>
             <thead style={{ position: 'sticky', top: 0, zIndex: 1 }}>
               <tr style={{ background: '#064E3B', borderBottom: '1px solid rgba(255,255,255,0.15)' }}>
                 <th style={{ background: '#064E3B', color: '#FFFFFF', fontWeight: 800, fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.04em', padding: '8px 8px', border: '1px solid rgba(255,255,255,0.15)', width: '40px', textAlign: 'center' }}>#</th>
+                {scopeSummary.isMulti && (
+                  <th style={{ background: '#064E3B', color: '#FFFFFF', fontWeight: 800, fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.04em', padding: '8px 8px', border: '1px solid rgba(255,255,255,0.15)', textAlign: 'center' }}>Vehicle Name</th>
+                )}
                 <th style={{ background: '#064E3B', color: '#FFFFFF', fontWeight: 800, fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.04em', padding: '8px 8px', border: '1px solid rgba(255,255,255,0.15)', textAlign: 'center' }}>Date & Time</th>
-                <th style={{ background: '#064E3B', color: '#FFFFFF', fontWeight: 800, fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.04em', padding: '8px 8px', border: '1px solid rgba(255,255,255,0.15)', textAlign: 'center' }}>Idle Wastage</th>
+                <th style={{ background: '#064E3B', color: '#FFFFFF', fontWeight: 800, fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.04em', padding: '8px 8px', border: '1px solid rgba(255,255,255,0.15)', textAlign: 'center' }}>Idle</th>
                 <th style={{ background: '#064E3B', color: '#FFFFFF', fontWeight: 800, fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.04em', padding: '8px 8px', border: '1px solid rgba(255,255,255,0.15)', textAlign: 'center' }}>Address</th>
                 <th style={{ background: '#064E3B', color: '#FFFFFF', fontWeight: 800, fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.04em', padding: '8px 8px', border: '1px solid rgba(255,255,255,0.15)', textAlign: 'center', width: '60px' }}>G-Map</th>
               </tr>
@@ -476,17 +506,17 @@ const IdleReportPage = () => {
             <tbody>
               {loading ? (
                 <tr>
-                  <td colSpan={5} style={{ padding: '40px', textAlign: 'center', border: '1px solid #CBD5E1' }}>
+                  <td colSpan={scopeSummary.isMulti ? 6 : 5} style={{ padding: '40px', textAlign: 'center', border: '1px solid #CBD5E1' }}>
                     <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', color: '#059669', fontSize: '12px', fontWeight: 600 }}>
                       <Loader2 size={16} className="animate-spin" />
-                      <span>Loading idle wastage records...</span>
+                      <span>Loading idle records...</span>
                     </div>
                   </td>
                 </tr>
               ) : data.length === 0 ? (
                 <tr>
-                  <td colSpan={5} style={{ padding: '30px', textAlign: 'center', color: '#64748B', border: '1px solid #CBD5E1', fontSize: '12px' }}>
-                    No idle wastage records found for the selected period.
+                  <td colSpan={scopeSummary.isMulti ? 6 : 5} style={{ padding: '30px', textAlign: 'center', color: '#64748B', border: '1px solid #CBD5E1', fontSize: '12px' }}>
+                    No idle records found for the selected period.
                   </td>
                 </tr>
               ) : (
@@ -503,6 +533,11 @@ const IdleReportPage = () => {
                       <td style={{ padding: '4px 8px', border: '1px solid #CBD5E1', textAlign: 'center', fontWeight: 600, color: '#475569' }}>
                         {idx + 1}
                       </td>
+                      {scopeSummary.isMulti && (
+                        <td style={{ padding: '4px 8px', border: '1px solid #CBD5E1', textAlign: 'center', fontWeight: 700, color: '#1E293B', whiteSpace: 'nowrap' }}>
+                          {row.vehicle_name || row.plate || '-'}
+                        </td>
+                      )}
                       <td style={{ padding: '4px 8px', border: '1px solid #CBD5E1', textAlign: 'center', fontWeight: 600, color: '#0F172A', whiteSpace: 'nowrap' }}>
                         {formatLocalTime(row.start_time)}
                       </td>

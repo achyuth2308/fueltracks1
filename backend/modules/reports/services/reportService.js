@@ -11,7 +11,12 @@ class ReportService {
    * If orgId is provided, returns all vehicleIds in that org.
    */
   async resolveVehicles(filters) {
-    const { vehicleId, groupId, orgId, isSuperAdmin, role, userId } = filters;
+    const { vehicleId, vehicleIds, groupId, orgId, isSuperAdmin, role, userId } = filters;
+    const isUuid = (val) => typeof val === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(val.trim());
+    const cleanVehicleId = (vehicleId && vehicleId !== 'ALL' && vehicleId !== 'All') ? vehicleId : null;
+    const explicitIds = vehicleIds
+      ? (Array.isArray(vehicleIds) ? vehicleIds : String(vehicleIds).split(',').map(s => s.trim()).filter(Boolean))
+      : null;
 
     // Apply customer user -> group -> vehicles restriction first.
     // Customers can only see vehicles explicitly assigned to their groups, regardless of orgId.
@@ -25,42 +30,27 @@ class ReportService {
       `, [userId]);
       const allowedIds = res.rows.map(r => r.vehicle_id);
 
-      if (vehicleId) {
-        return allowedIds.filter(id => id === vehicleId);
+      if (cleanVehicleId) {
+        return allowedIds.filter(id => id === cleanVehicleId);
       }
-      if (groupId) {
+      if (explicitIds && explicitIds.length > 0) {
+        const idSet = new Set(explicitIds);
+        return allowedIds.filter(id => idSet.has(id));
+      }
+      if (groupId && isUuid(groupId)) {
         const gRes = await db.query('SELECT vehicle_id FROM vehicle_groups WHERE group_id = $1', [groupId]);
         const groupIds = new Set(gRes.rows.map(r => r.vehicle_id));
         return allowedIds.filter(id => groupIds.has(id));
       }
       return allowedIds;
     }
-    
-    // Apply customer user -> group -> vehicles restriction directly (bypassing orgId boundaries)
-    if (role === 'customer' && userId) {
-      const res = await db.query(`
-        SELECT vg.vehicle_id 
-        FROM vehicle_groups vg
-        JOIN user_groups ug ON vg.group_id = ug.group_id
-        WHERE ug.user_id = $1
-      `, [userId]);
-      const allowedIds = res.rows.map(r => r.vehicle_id);
-
-      if (vehicleId) {
-        return allowedIds.includes(vehicleId) ? [vehicleId] : [];
-      }
-      if (groupId) {
-        const groupRes = await db.query('SELECT vehicle_id FROM vehicle_groups WHERE group_id = $1', [groupId]);
-        const groupVehicleIds = groupRes.rows.map(r => r.vehicle_id);
-        return groupVehicleIds.filter(id => allowedIds.includes(id));
-      }
-      return allowedIds;
-    }
 
     let candidates = [];
-    if (vehicleId) {
-      candidates = [vehicleId];
-    } else if (groupId) {
+    if (cleanVehicleId) {
+      candidates = [cleanVehicleId];
+    } else if (explicitIds && explicitIds.length > 0) {
+      candidates = explicitIds;
+    } else if (groupId && isUuid(groupId)) {
       const res = await db.query('SELECT vehicle_id FROM vehicle_groups WHERE group_id = $1', [groupId]);
       candidates = res.rows.map(r => r.vehicle_id);
     } else if (orgId) {

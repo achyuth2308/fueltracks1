@@ -1,11 +1,10 @@
-import React, { useEffect, useState, useRef, useCallback, useMemo } from 'react';
+import React, { useEffect, useState, useRef, useCallback } from 'react';
 import { MapContainer, TileLayer, Polyline, CircleMarker, Popup, Marker, useMap, LayersControl } from 'react-leaflet';
 import { useLocation } from 'react-router-dom';
 import L from 'leaflet';
 import { createPinIcon } from '../../utils/markerUtils';
 import { formatSpeed } from '../../utils/formatUtils';
 import { formatLocalTime } from '../../utils/dateUtils';
-import { Eye, EyeOff, MapPin, Route, Loader2 } from 'lucide-react';
 import LocationDisplay from '../ui/LocationDisplay';
 import { useProfile } from '../../modules/profile/hooks/useProfile';
 // removed GoogleMutantLayer
@@ -21,41 +20,20 @@ const isValidCoord = (lat, lng) => {
     lo > 68.0 && lo < 98.0;
 };
 
-const FitBoundsToRoute = ({ points, follow }) => {
-  const map = useMap();
-
-  useEffect(() => {
-    // Only fit full route bounds if follow mode is OFF (Free Map mode)
-    if (!follow && points && points.length > 0) {
-      const validPoints = points.filter(p => p.lat != null && p.lng != null && isValidCoord(p.lat, p.lng));
-      if (validPoints.length > 0) {
-        const bounds = validPoints.map(p => [parseFloat(p.lat), parseFloat(p.lng)]);
-        map.fitBounds(bounds, { padding: [60, 60], maxZoom: 17 });
-      }
-    }
-  }, [points, follow, map]);
-
-  return null;
-};
-
 // Recenter Map dynamically to active vehicle marker at street-level zoom (18)
-const RecenterMap = ({ activePoint, points, follow, playbackSpeed, isPlaying, recenterTrigger }) => {
+const RecenterMap = ({ activePoint, points, playbackSpeed, isPlaying, rightPanelWidth = 0, isStoppageOpen = false }) => {
   const map = useMap();
-  const prevFollowRef = useRef(follow);
-  const prevTriggerRef = useRef(recenterTrigger);
+  const prevRightRef = useRef(rightPanelWidth);
+  const prevStopRef = useRef(isStoppageOpen);
 
   useEffect(() => {
-    if (!follow) {
-      prevFollowRef.current = follow;
-      return;
-    }
-
     const targetPoint = (activePoint && activePoint.lat && activePoint.lng && isValidCoord(activePoint.lat, activePoint.lng))
       ? activePoint
       : (points && points.length > 0 && isValidCoord(points[0].lat, points[0].lng) ? points[0] : null);
 
     if (!targetPoint) {
-      prevFollowRef.current = follow;
+      prevRightRef.current = rightPanelWidth;
+      prevStopRef.current = isStoppageOpen;
       return;
     }
 
@@ -63,25 +41,32 @@ const RecenterMap = ({ activePoint, points, follow, playbackSpeed, isPlaying, re
     const lng = parseFloat(targetPoint.lng);
     const currentZoom = map.getZoom();
     const targetZoom = 18;
-    const justTurnedOnFollow = !prevFollowRef.current && follow;
-    const triggerClicked = recenterTrigger !== prevTriggerRef.current;
-    prevFollowRef.current = follow;
-    prevTriggerRef.current = recenterTrigger;
+    const panelToggled = rightPanelWidth !== prevRightRef.current || isStoppageOpen !== prevStopRef.current;
+    prevRightRef.current = rightPanelWidth;
+    prevStopRef.current = isStoppageOpen;
 
-    if (justTurnedOnFollow || triggerClicked || currentZoom < 17) {
-      // Zoom to maximum street level (18) directly on the vehicle marker
-      map.setView([lat, lng], targetZoom, { animate: true, duration: 0.6 });
-    } else if (isPlaying) {
+    const getShiftedCenter = (zoomLevel) => {
+      const mapSize = map.getSize();
+      const effectiveRight = Math.min(rightPanelWidth, Math.max(0, mapSize.x - 280));
+      const leftStopOffset = isStoppageOpen ? Math.min(235, Math.max(0, mapSize.x - effectiveRight - 220)) : 0;
+      const shiftX = (effectiveRight - leftStopOffset) / 2;
+      const projected = map.project([lat, lng], zoomLevel);
+      return map.unproject(L.point(projected.x + shiftX, projected.y - 45), zoomLevel);
+    };
+
+    if (currentZoom < 17) {
+      map.setView(getShiftedCenter(targetZoom), targetZoom, { animate: true, duration: 0.6 });
+    } else if (isPlaying && !panelToggled) {
       let durationSec = 0.4;
       if (playbackSpeed === 'Slow') durationSec = 0.8;
       if (playbackSpeed === 'Fast') durationSec = 0.08;
 
-      // Smoothly pan to center active vehicle while staying zoomed in at street level
-      map.panTo([lat, lng], { animate: true, duration: durationSec, easeLinearity: 1 });
+      map.panTo(getShiftedCenter(currentZoom), { animate: true, duration: durationSec, easeLinearity: 1 });
     } else {
-      map.setView([lat, lng], Math.max(currentZoom, targetZoom), { animate: true, duration: 0.3 });
+      const nextZoom = Math.max(currentZoom, targetZoom);
+      map.setView(getShiftedCenter(nextZoom), nextZoom, { animate: true, duration: 0.3 });
     }
-  }, [activePoint, points, follow, isPlaying, map, playbackSpeed, recenterTrigger]);
+  }, [activePoint, points, isPlaying, map, playbackSpeed, rightPanelWidth, isStoppageOpen]);
 
   return null;
 };
@@ -132,13 +117,10 @@ const formatDuration = (ms) => {
   return parts.join(' ');
 };
 
-const RouteMap = ({ points = [], activePoint = null, vehicle = null, vehicleName = 'Vehicle', vehicleLastKnownPosition = null, playbackSpeed = 1, isPlaying = false, onSetGeofence = null, selectedStoppage = null }) => {
+const RouteMap = ({ points = [], activePoint = null, vehicle = null, vehicleName = 'Vehicle', vehicleLastKnownPosition = null, playbackSpeed = 1, isPlaying = false, onSetGeofence = null, selectedStoppage = null, rightPanelWidth = 0 }) => {
   const location = useLocation();
-  const [follow, setFollow] = useState(true);
-  const [recenterTrigger, setRecenterTrigger] = useState(0);
-  const [showEvents, setShowEvents] = useState(true);
 
-  // 3-second Stoppage Card overlay state & timer
+  // 5-second Stoppage Card overlay state & timer
   const [displayedStoppage, setDisplayedStoppage] = useState(null);
   const stoppageTimerRef = useRef(null);
 
@@ -148,7 +130,7 @@ const RouteMap = ({ points = [], activePoint = null, vehicle = null, vehicleName
     if (stoppageTimerRef.current) clearTimeout(stoppageTimerRef.current);
     stoppageTimerRef.current = setTimeout(() => {
       setDisplayedStoppage(null);
-    }, 3000);
+    }, 5000);
   }, []);
 
   const handleStoppageMouseEnter = () => {
@@ -162,7 +144,7 @@ const RouteMap = ({ points = [], activePoint = null, vehicle = null, vehicleName
     if (stoppageTimerRef.current) clearTimeout(stoppageTimerRef.current);
     stoppageTimerRef.current = setTimeout(() => {
       setDisplayedStoppage(null);
-    }, 3000);
+    }, 5000);
   };
 
   // Trigger when a stoppage row is clicked from HistoryPage
@@ -180,11 +162,11 @@ const RouteMap = ({ points = [], activePoint = null, vehicle = null, vehicleName
   }, []);
 
   const { profile } = useProfile();
+  const safeRightPadding = typeof window !== 'undefined' && window.innerWidth <= 960
+    ? 30
+    : Math.min(rightPanelWidth, Math.max(0, (typeof window !== 'undefined' ? window.innerWidth : 1280) - 420)) + 30;
   const apiKey = profile?.api_key || '';
 
-  const [snapToRoads, setSnapToRoads] = useState(false);
-  const [snappedSegments, setSnappedSegments] = useState([]);
-  const [isSnapping, setIsSnapping] = useState(false);
   const activeMarkerRef = useRef(null);
 
   useEffect(() => {
@@ -357,127 +339,6 @@ const RouteMap = ({ points = [], activePoint = null, vehicle = null, vehicleName
 
   const { routeSegments, gapSegments } = React.useMemo(() => splitIntoSegmentsAndGaps(validPoints), [validPoints]);
 
-  useEffect(() => {
-    let isMounted = true;
-    const fetchSnappedRoutes = async () => {
-      if (!snapToRoads) {
-        setSnappedSegments([]);
-        return;
-      }
-      setIsSnapping(true);
-
-      const newSnapped = [];
-
-      try {
-        // Use the shared splitIntoSegments algorithm for OSRM snapping too
-        const pointSegments = [];
-        let cur = [];
-        const sortedValid = [...validPoints].sort((a, b) =>
-          new Date(a.device_time).getTime() - new Date(b.device_time).getTime()
-        );
-        for (let i = 0; i < sortedValid.length; i++) {
-          const p = sortedValid[i];
-          if (cur.length > 0) {
-            const prev = cur[cur.length - 1];
-            const dist = getDistance(prev.lat, prev.lng, p.lat, p.lng);
-            const timeDiffMin = (new Date(p.device_time).getTime() - new Date(prev.device_time).getTime()) / 60000;
-            const vehicleWasStoppedBefore = (prev.speed || 0) <= 5;
-            const isGenuineSignalGap = timeDiffMin > 10 && vehicleWasStoppedBefore;
-            const movingGap = timeDiffMin > 10 && !vehicleWasStoppedBefore && dist > 2.0;
-            if (isGenuineSignalGap || movingGap || timeDiffMin < 0) {
-              pointSegments.push(cur);
-              cur = [p];
-              continue;
-            }
-          }
-          cur.push(p);
-        }
-        if (cur.length > 0) pointSegments.push(cur);
-
-        for (const segment of pointSegments) {
-          if (segment.length < 2) continue;
-
-          // OSRM match API limit is 100 points per request
-          const chunkSize = 100;
-          let currentSnappedSegment = [];
-
-          // Advance by 99 to ensure a 1-point overlap without exceeding 100 points
-          for (let i = 0; i < segment.length; i += chunkSize - 1) {
-            const chunk = segment.slice(i, i + chunkSize);
-            if (chunk.length < 2) continue;
-
-            // OSRM match expects lng,lat
-            const coordsStr = chunk.map(p => `${parseFloat(p.lng)},${parseFloat(p.lat)}`).join(';');
-            // Provide Unix timestamps (seconds) for better accuracy
-            const timestampsStr = chunk.map(p => Math.floor(new Date(p.device_time).getTime() / 1000)).join(';');
-            // 40 metre GPS accuracy radius (gives OSRM more leeway to snap properly)
-            const radiusesStr = chunk.map(() => '40').join(';');
-
-            const url = `https://router.project-osrm.org/match/v1/driving/${coordsStr}?geometries=geojson&overview=full&timestamps=${timestampsStr}&radiuses=${radiusesStr}&gaps=ignore`;
-
-            try {
-              const response = await fetch(url);
-              const data = await response.json();
-
-              if (data.code === 'Ok' && data.matchings && data.matchings.length > 0) {
-                // Combine all matchings for this chunk
-                for (const matching of data.matchings) {
-                  const coords = matching.geometry.coordinates;
-                  for (const c of coords) {
-                    const latLng = [c[1], c[0]];
-                    // Prevent pushing exact consecutive duplicates at overlapping seams
-                    if (currentSnappedSegment.length > 0) {
-                      const last = currentSnappedSegment[currentSnappedSegment.length - 1];
-                      if (last[0] === latLng[0] && last[1] === latLng[1]) continue;
-                    }
-                    currentSnappedSegment.push(latLng);
-                  }
-                }
-              } else {
-                // Fallback to raw points for this chunk
-                const fallbackPoints = chunk.map(p => [parseFloat(p.lat), parseFloat(p.lng)]);
-                for (const latLng of fallbackPoints) {
-                  if (currentSnappedSegment.length > 0) {
-                    const last = currentSnappedSegment[currentSnappedSegment.length - 1];
-                    if (last[0] === latLng[0] && last[1] === latLng[1]) continue;
-                  }
-                  currentSnappedSegment.push(latLng);
-                }
-              }
-            } catch {
-              // Fallback to raw points on network error
-              const fallbackPoints = chunk.map(p => [parseFloat(p.lat), parseFloat(p.lng)]);
-              for (const latLng of fallbackPoints) {
-                if (currentSnappedSegment.length > 0) {
-                  const last = currentSnappedSegment[currentSnappedSegment.length - 1];
-                  if (last[0] === latLng[0] && last[1] === latLng[1]) continue;
-                }
-                currentSnappedSegment.push(latLng);
-              }
-            }
-          }
-          if (currentSnappedSegment.length > 0) {
-            newSnapped.push(currentSnappedSegment);
-          }
-        }
-
-        if (isMounted) {
-          setSnappedSegments(newSnapped);
-        }
-      } catch (error) {
-        console.error("Failed to snap route:", error);
-      } finally {
-        if (isMounted) {
-          setIsSnapping(false);
-        }
-      }
-    };
-
-    fetchSnappedRoutes();
-
-    return () => { isMounted = false; };
-  }, [snapToRoads, validPoints]);
-
   const stoppages = React.useMemo(() => {
     if (!points || points.length === 0) return [];
     const stops = [];
@@ -544,7 +405,7 @@ const RouteMap = ({ points = [], activePoint = null, vehicle = null, vehicleName
     });
   }, [activePoint, stoppages]);
 
-  // When activePoint enters a stoppage during playback, display stoppage card for 3 seconds
+  // When activePoint enters a stoppage during playback, display stoppage card for 5 seconds
   const prevActiveStopKeyRef = useRef(null);
   useEffect(() => {
     if (activeStoppage) {
@@ -606,136 +467,25 @@ const RouteMap = ({ points = [], activePoint = null, vehicle = null, vehicleName
 
   return (
     <div style={{ width: '100%', height: '100%', position: 'relative', overflow: 'hidden' }}>
-      {/* Map Control Toolbar */}
-      {points.length > 0 && (
-        <div style={{ position: 'absolute', top: '16px', left: '72px', zIndex: 1000, display: 'flex', alignItems: 'center', gap: '8px' }}>
-          <button
-            onClick={() => {
-              if (!follow) {
-                setFollow(true);
-                setRecenterTrigger(c => c + 1);
-              } else {
-                // If clicked while already following, re-center & zoom directly into the marker
-                setRecenterTrigger(c => c + 1);
-              }
-            }}
-            title={follow ? 'Following vehicle at max zoom (Click to re-center & zoom)' : 'Follow Vehicle (Zooms into marker)'}
-            style={{
-              background: follow ? '#0ea5e9' : '#ffffff',
-              color: follow ? '#ffffff' : '#475569',
-              border: '1px solid #e2e8f0',
-              borderRadius: '8px',
-              padding: '8px 14px',
-              fontSize: '12px',
-              fontWeight: 700,
-              display: 'flex',
-              alignItems: 'center',
-              gap: '8px',
-              cursor: 'pointer',
-              boxShadow: '0 4px 12px rgba(0,0,0,0.08)',
-              transition: 'all 0.2s ease-in-out'
-            }}
-          >
-            {follow ? <Eye size={15} /> : <EyeOff size={15} />}
-            {follow ? 'Following Vehicle' : 'Follow Vehicle'}
-          </button>
-
-          {follow ? (
-            <button
-              onClick={() => setFollow(false)}
-              title="Show entire route on map (Free Map mode)"
-              style={{
-                background: '#ffffff',
-                color: '#64748b',
-                border: '1px solid #e2e8f0',
-                borderRadius: '8px',
-                padding: '8px 12px',
-                fontSize: '12px',
-                fontWeight: 600,
-                display: 'flex',
-                alignItems: 'center',
-                gap: '6px',
-                cursor: 'pointer',
-                boxShadow: '0 4px 12px rgba(0,0,0,0.08)',
-                transition: 'all 0.2s ease-in-out'
-              }}
-            >
-              <EyeOff size={14} /> Full Route
-            </button>
-          ) : (
-            <button
-              onClick={() => {
-                setFollow(true);
-                setRecenterTrigger(c => c + 1);
-              }}
-              title="Click to zoom in to vehicle marker"
-              style={{
-                background: '#f8fafc',
-                color: '#0ea5e9',
-                border: '1px solid #bae6fd',
-                borderRadius: '8px',
-                padding: '8px 12px',
-                fontSize: '12px',
-                fontWeight: 700,
-                display: 'flex',
-                alignItems: 'center',
-                gap: '6px',
-                cursor: 'pointer',
-                boxShadow: '0 4px 12px rgba(0,0,0,0.08)'
-              }}
-            >
-              Free Map (Click to Zoom In)
-            </button>
-          )}
-
-          <button
-            onClick={() => setSnapToRoads(!snapToRoads)}
-            disabled={isSnapping}
-            style={{
-              background: snapToRoads ? '#10B981' : '#ffffff',
-              color: snapToRoads ? '#ffffff' : '#475569',
-              border: '1px solid #e2e8f0',
-              borderRadius: '8px',
-              padding: '8px 14px',
-              fontSize: '12px',
-              fontWeight: 700,
-              display: 'flex',
-              alignItems: 'center',
-              gap: '8px',
-              cursor: isSnapping ? 'not-allowed' : 'pointer',
-              boxShadow: '0 4px 12px rgba(0,0,0,0.08)',
-              transition: 'all 0.2s ease-in-out',
-              opacity: isSnapping ? 0.7 : 1
-            }}
-          >
-            {isSnapping ? (
-              <Loader2 size={15} style={{ animation: 'spin 1s linear infinite' }} />
-            ) : (
-              <Route size={15} />
-            )}
-            {isSnapping ? 'Snapping...' : snapToRoads ? 'Snapped to Roads' : 'Raw GPS'}
-          </button>
-        </div>
-      )}
-
-
-
-      {/* 3-Second Stoppage Floating Card (Left side overlay) */}
+      {/* 5-Second Stoppage Floating Card (Bottom-left above gauges, clear of marker popup) */}
       {displayedStoppage && (
         <div
           onMouseEnter={handleStoppageMouseEnter}
           onMouseLeave={handleStoppageMouseLeave}
           style={{
             position: 'absolute',
-            top: '70px',
-            left: '72px',
-            zIndex: 1000,
+            bottom: activePoint ? '156px' : '16px',
+            left: '16px',
+            zIndex: 1100,
             background: '#ffffff',
             borderRadius: '10px',
-            padding: '16px',
-            boxShadow: '0 8px 24px rgba(0,0,0,0.18)',
-            border: '1px solid #e2e8f0',
-            width: '275px',
+            padding: '12px',
+            boxShadow: '0 8px 24px rgba(0,0,0,0.22)',
+            border: '1px solid #cbd5e1',
+            width: '220px',
+            maxWidth: 'calc(100% - 32px)',
+            maxHeight: 'calc(100% - 210px)',
+            overflowY: 'auto',
             fontFamily: 'system-ui, -apple-system, sans-serif',
             animation: 'fadeIn 0.25s ease-out'
           }}
@@ -843,21 +593,12 @@ const RouteMap = ({ points = [], activePoint = null, vehicle = null, vehicleName
               : center)
         }
         zoom={18}
-        maxZoom={19}
+        maxZoom={22}
         className="w-full h-full"
         zoomControl={false}
       >
         <LayersControl position="topleft">
-          <BaseLayer checked name="Modern Light">
-            <TileLayer
-              attribution='&copy; OpenStreetMap contributors'
-              url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-              maxNativeZoom={19}
-              maxZoom={19}
-            />
-          </BaseLayer>
-
-          <BaseLayer name="Google Maps">
+          <BaseLayer checked name="Google Maps">
             <TileLayer
               attribution='&copy; Google'
               url="https://mt1.google.com/vt/lyrs=m&x={x}&y={y}&z={z}"
@@ -873,32 +614,23 @@ const RouteMap = ({ points = [], activePoint = null, vehicle = null, vehicleName
               maxZoom={22}
             />
           </BaseLayer>
-          <BaseLayer name="Satellite">
-            <TileLayer
-              attribution='&copy; Esri'
-              url="https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"
-              maxNativeZoom={19}
-              maxZoom={19}
-            />
-          </BaseLayer>
         </LayersControl>
 
-        <FitBoundsToRoute points={points} follow={follow} />
         {points.length > 0 && (
           <RecenterMap
             activePoint={activePoint}
             points={points}
-            follow={follow}
             playbackSpeed={playbackSpeed}
             isPlaying={isPlaying}
-            recenterTrigger={recenterTrigger}
+            rightPanelWidth={rightPanelWidth}
+            isStoppageOpen={Boolean(displayedStoppage)}
           />
         )}
         <MapResizer />
 
 
         {/* Premium Modern Route Path (Base Line) */}
-        {(snapToRoads && snappedSegments.length > 0 ? snappedSegments : routeSegments).map((seg, idx) => seg.length > 1 && (
+        {routeSegments.map((seg, idx) => seg.length > 1 && (
           <React.Fragment key={`route-group-${idx}`}>
             {/* Soft shadow effect underneath the line */}
             <Polyline
@@ -909,10 +641,10 @@ const RouteMap = ({ points = [], activePoint = null, vehicle = null, vehicleName
               lineCap="round"
               lineJoin="round"
             />
-            {/* Crisp modern primary line (Blue for raw, Emerald for snapped) */}
+            {/* Crisp modern primary line */}
             <Polyline
               positions={seg}
-              color={snapToRoads ? "#10B981" : "#3B82F6"}
+              color="#3B82F6"
               weight={4}
               opacity={0.8}
               lineCap="round"
@@ -943,7 +675,12 @@ const RouteMap = ({ points = [], activePoint = null, vehicle = null, vehicleName
               lineCap="round"
               lineJoin="round"
             >
-              <Popup className="premium-popup modern-hover-card">
+              <Popup
+              className="premium-popup modern-hover-card"
+              autoPan={true}
+              autoPanPaddingTopLeft={[110, 75]}
+              autoPanPaddingBottomRight={[safeRightPadding, 30]}
+            >
                 <div style={{ fontFamily: 'system-ui, -apple-system, sans-serif', fontSize: '11.5px', padding: '6px', minWidth: '220px', background: '#FFFFFF' }}>
                   <div style={{ fontWeight: 700, color: '#ef4444', borderBottom: '1px solid #fee2e2', paddingBottom: '6px', marginBottom: '8px', fontSize: '12.5px', display: 'flex', alignItems: 'center', gap: '6px' }}>
                     <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#ef4444" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
@@ -985,7 +722,12 @@ const RouteMap = ({ points = [], activePoint = null, vehicle = null, vehicleName
                 iconAnchor: [10, 10]
               })}
             >
-              <Popup className="premium-popup modern-hover-card">
+              <Popup
+              className="premium-popup modern-hover-card"
+              autoPan={true}
+              autoPanPaddingTopLeft={[110, 75]}
+              autoPanPaddingBottomRight={[safeRightPadding, 30]}
+            >
                 <div style={{ fontFamily: 'system-ui, -apple-system, sans-serif', fontSize: '11.5px', padding: '6px', minWidth: '220px', background: '#FFFFFF' }}>
                   <div style={{ fontWeight: 700, color: '#ef4444', borderBottom: '1px solid #fee2e2', paddingBottom: '6px', marginBottom: '8px', fontSize: '12.5px', display: 'flex', alignItems: 'center', gap: '6px' }}>
                     <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#ef4444" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
@@ -1018,7 +760,7 @@ const RouteMap = ({ points = [], activePoint = null, vehicle = null, vehicleName
         ))}
 
         {/* Driven Path Trail Effect (Vibrant Green over the path already traveled) */}
-        {!snapToRoads && pastSegments.map((seg, idx) => seg.length > 1 && (
+        {pastSegments.map((seg, idx) => seg.length > 1 && (
           <Polyline
             key={`past-group-${idx}`}
             positions={seg}
@@ -1077,7 +819,12 @@ const RouteMap = ({ points = [], activePoint = null, vehicle = null, vehicleName
                   icon={L.divIcon({ html: arrowHtml, className: '', iconSize: [16, 16], iconAnchor: [8, 8] })}
                   interactive={true}
                 >
-                  <Popup className="premium-popup modern-hover-card">
+                  <Popup
+              className="premium-popup modern-hover-card"
+              autoPan={true}
+              autoPanPaddingTopLeft={[110, 75]}
+              autoPanPaddingBottomRight={[safeRightPadding, 30]}
+            >
                     <div style={{ fontFamily: 'system-ui, -apple-system, sans-serif', fontSize: '11.5px', padding: '6px', minWidth: '190px', background: '#FFFFFF' }}>
                       <div style={{ fontWeight: 700, color: '#1e293b', borderBottom: '1px solid #e2e8f0', paddingBottom: '6px', marginBottom: '8px', fontSize: '12.5px' }}>Route Point Details</div>
                       <table style={{ width: '100%', borderCollapse: 'collapse', color: '#334155', marginBottom: '8px' }}>
@@ -1205,7 +952,12 @@ const RouteMap = ({ points = [], activePoint = null, vehicle = null, vehicleName
               iconAnchor: [11, 11]
             })}
           >
-            <Popup className="premium-popup modern-hover-card">
+            <Popup
+              className="premium-popup modern-hover-card"
+              autoPan={true}
+              autoPanPaddingTopLeft={[110, 75]}
+              autoPanPaddingBottomRight={[safeRightPadding, 30]}
+            >
               <div style={{ fontFamily: 'system-ui, -apple-system, sans-serif', fontSize: '11.5px', padding: '6px', minWidth: '220px', background: '#FFFFFF' }}>
                 <div style={{ fontWeight: 700, color: '#ef4444', borderBottom: '1px solid #e2e8f0', paddingBottom: '6px', marginBottom: '8px', fontSize: '12.5px', display: 'flex', alignItems: 'center', gap: '4px' }}>
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>
@@ -1299,9 +1051,12 @@ const RouteMap = ({ points = [], activePoint = null, vehicle = null, vehicleName
                 }
               }}
             >
-              <Popup className="premium-popup modern-hover-card history-playback-popup" autoPan={false}>
+              <Popup
+                className="premium-popup modern-hover-card history-playback-popup"
+                autoPan={false}
+              >
                 <div style={{ fontFamily: 'system-ui, -apple-system, sans-serif', fontSize: '11.5px', padding: '6px', minWidth: '190px', background: '#FFFFFF' }}>
-                  <div style={{ fontWeight: 700, color: '#1e293b', borderBottom: '1px solid #e2e8f0', paddingBottom: '6px', marginBottom: '8px', fontSize: '12.5px' }}>Current Position</div>
+                  <div style={{ fontWeight: 700, color: '#1e293b', borderBottom: '1px solid #e2e8f0', paddingBottom: '6px', marginBottom: '8px', fontSize: '12.5px' }}>{vehicle?.name || vehicleName || 'Vehicle'}</div>
                   <table style={{ width: '100%', borderCollapse: 'collapse', color: '#334155', marginBottom: '8px' }}>
                     <tbody>
                       <tr>

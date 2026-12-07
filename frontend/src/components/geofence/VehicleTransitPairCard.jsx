@@ -275,8 +275,10 @@ const VehicleTransitPairCard = ({
           <PairMapAutoFitter latA={latA} lngA={lngA} latB={latB} lngB={lngB} />
 
           <TileLayer
-            attribution='&copy; <a href="https://www.openstreetmap.org/">OpenStreetMap</a>'
-            url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+            attribution='&copy; Google'
+            url="https://mt1.google.com/vt/lyrs=m&x={x}&y={y}&z={z}"
+            maxNativeZoom={20}
+            maxZoom={22}
           />
 
           {/* Location A Marker & Circle */}

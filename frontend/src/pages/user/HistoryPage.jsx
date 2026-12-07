@@ -6,6 +6,8 @@ import { Loader2, Play, Pause, Square, ChevronRight, ChevronLeft, Info, Link as 
 import * as vehicleApi from '../../api/vehicleApi';
 import axiosInstance, { adminApi } from '../../api/axios';
 import VehicleGeofenceEditorModal from '../../components/geofence/VehicleGeofenceEditorModal';
+import { hasPhysicalFuelSensor } from '../../utils/licenseUtils';
+import { getRoutePointFuelMeters } from '../../utils/tankUtils';
 
 const formatDurationText = (ms) => {
   if (!ms || ms < 0) return '0s';
@@ -530,14 +532,42 @@ const HistoryPage = ({ setAppVehicles }) => {
         'Fast': 70
       }[playbackSpeed] || 350;
 
+      const isZeroSpeed = (pt) => pt && Math.round(pt.speed || 0) === 0;
+
       timer = setInterval(() => {
         setCurrentPointIndex((prev) => {
           if (prev >= filteredPoints.length - 1) {
+            stopWatchTimeRef.current = 0;
             setIsPlaying(false);
             clearInterval(timer);
             return prev;
           }
-          return prev + 1;
+
+          let nextIndex = prev + 1;
+          const nextPoint = filteredPoints[nextIndex];
+
+          // When speed == 0, stay in the stationary block for only 5 seconds (5000ms), then skip to moving
+          if (isZeroSpeed(nextPoint)) {
+            stopWatchTimeRef.current += speedMs;
+
+            if (stopWatchTimeRef.current >= 5000) {
+              let skipIndex = nextIndex;
+              while (skipIndex < filteredPoints.length && isZeroSpeed(filteredPoints[skipIndex])) {
+                skipIndex++;
+              }
+              stopWatchTimeRef.current = 0;
+              if (skipIndex < filteredPoints.length) {
+                return skipIndex;
+              }
+              setIsPlaying(false);
+              clearInterval(timer);
+              return filteredPoints.length - 1;
+            }
+          } else {
+            stopWatchTimeRef.current = 0;
+          }
+
+          return nextIndex;
         });
       }, speedMs);
     }
@@ -603,6 +633,7 @@ const HistoryPage = ({ setAppVehicles }) => {
   };
 
   const handleStop = () => {
+    stopWatchTimeRef.current = 0;
     setIsPlaying(false);
     setCurrentPointIndex(0);
   };
@@ -632,17 +663,17 @@ const HistoryPage = ({ setAppVehicles }) => {
     const strokeDashoffset = circumference - (percentage * circumference);
 
     return (
-      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', width: '160px', padding: '8px' }}>
-        <div style={{ fontSize: '14px', fontWeight: 700, color: '#475569', marginBottom: '16px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>{label}</div>
+      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', width: '132px', padding: '4px', flexShrink: 0 }}>
+        <div style={{ fontSize: '12px', fontWeight: 700, color: '#475569', marginBottom: '10px', textTransform: 'uppercase', letterSpacing: '0.04em', whiteSpace: 'nowrap' }}>{label}</div>
 
-        <div style={{ position: 'relative', width: '120px', height: '65px' }}>
+        <div style={{ position: 'relative', width: '112px', height: '60px' }}>
           {/* Background Track */}
-          <svg width="120" height="60" viewBox="0 0 100 50" style={{ position: 'absolute', top: 0, left: 0 }}>
+          <svg width="112" height="56" viewBox="0 0 100 50" style={{ position: 'absolute', top: 0, left: 0 }}>
             <path d="M 10 50 A 40 40 0 0 1 90 50" fill="none" stroke="#E2E8F0" strokeWidth="10" strokeLinecap="round" />
           </svg>
 
           {/* Value Track */}
-          <svg width="120" height="60" viewBox="0 0 100 50" style={{ position: 'absolute', top: 0, left: 0 }}>
+          <svg width="112" height="56" viewBox="0 0 100 50" style={{ position: 'absolute', top: 0, left: 0 }}>
             <path
               d="M 10 50 A 40 40 0 0 1 90 50"
               fill="none"
@@ -656,10 +687,10 @@ const HistoryPage = ({ setAppVehicles }) => {
           </svg>
 
           {/* Text in the center of the arch */}
-          <div style={{ position: 'absolute', bottom: '-4px', left: 0, right: 0, textAlign: 'center', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'flex-end' }}>
-            <div style={{ display: 'flex', alignItems: 'baseline', gap: '4px' }}>
-              <span style={{ fontSize: '28px', fontWeight: 800, color: '#0F172A', lineHeight: '1' }}>{Math.round(value)}</span>
-              <span style={{ fontSize: '11px', fontWeight: 700, color: '#64748B' }}>{unit}</span>
+          <div style={{ position: 'absolute', bottom: '-2px', left: 0, right: 0, textAlign: 'center', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'flex-end' }}>
+            <div style={{ display: 'flex', alignItems: 'baseline', gap: '3px' }}>
+              <span style={{ fontSize: '24px', fontWeight: 800, color: '#0F172A', lineHeight: '1' }}>{Math.round(value)}</span>
+              <span style={{ fontSize: '10.5px', fontWeight: 700, color: '#64748B' }}>{unit}</span>
             </div>
           </div>
         </div>
@@ -727,6 +758,7 @@ const HistoryPage = ({ setAppVehicles }) => {
             isPlaying={isPlaying}
             onSetGeofence={handleOpenGeofenceModal}
             selectedStoppage={selectedStoppage}
+            rightPanelWidth={isRightPanelOpen ? 570 : 0}
             vehicleLastKnownPosition={
               vehicle && vehicle.lat != null && vehicle.lng != null
                 ? { lat: vehicle.lat, lng: vehicle.lng }
@@ -751,17 +783,32 @@ const HistoryPage = ({ setAppVehicles }) => {
         </button>
 
         {/* Floating Gauges (Legacy UI Style: Unified white box at bottom left) */}
-        {points.length > 0 && activePoint && (
-          <div style={{ position: 'absolute', bottom: '24px', left: '24px', zIndex: 999, background: 'rgba(255, 255, 255, 0.85)', borderRadius: '8px', padding: '16px', boxShadow: '0 4px 12px rgba(0,0,0,0.15)', display: 'flex', gap: '32px', border: '1px solid #D1D5DB' }}>
-            {/* Speed Gauge: 0-200 km/h, Green (0-60), Yellow (60-80), Red (80+) */}
-            {renderSemiCircle(activePoint.speed || 0, 200, 'Speed', 'Km/h', [
-              { max: 30, color: '#22c55e' },
-              { max: 40, color: '#eab308' },
-              { max: 100, color: '#ef4444' }
-            ])}
+        {points.length > 0 && activePoint && (() => {
+          const showFuelGauge = hasPhysicalFuelSensor(vehicle);
+          const fuelMeters = showFuelGauge ? getRoutePointFuelMeters(vehicle, activePoint, points) : [];
 
-          </div>
-        )}
+          return (
+            <div style={{ position: 'absolute', bottom: '16px', left: '16px', zIndex: 999, background: 'rgba(255, 255, 255, 0.9)', borderRadius: '10px', padding: '10px 14px', boxShadow: '0 4px 14px rgba(0,0,0,0.15)', display: 'flex', gap: '16px', border: '1px solid #D1D5DB', maxWidth: 'calc(100% - 32px)', overflowX: 'auto' }}>
+              {/* Speed Gauge: 0-200 km/h, Green (0-60), Yellow (60-80), Red (80+) */}
+              {renderSemiCircle(activePoint.speed || 0, 200, 'Speed', 'Km/h', [
+                { max: 30, color: '#22c55e' },
+                { max: 40, color: '#eab308' },
+                { max: 100, color: '#ef4444' }
+              ])}
+
+              {/* Dynamic Fuel Gauge(s): 1 per tank or sensor (Tank 1/2/3 or Sensor 1/2/3) */}
+              {fuelMeters.map((meter) => (
+                <React.Fragment key={meter.key}>
+                  {renderSemiCircle(meter.value, meter.max, meter.label, 'Ltrs', [
+                    { max: 20, color: '#ef4444' },
+                    { max: 45, color: '#eab308' },
+                    { max: 100, color: '#22c55e' }
+                  ])}
+                </React.Fragment>
+              ))}
+            </div>
+          );
+        })()}
       </div>
 
       {/* ═══════════ RIGHT PANEL: CONTROLS & TABLE ═══════════ */}
@@ -998,6 +1045,7 @@ const HistoryPage = ({ setAppVehicles }) => {
                         key={originalIndex}
                         id={`row-time-${p.device_time}`}
                         onClick={() => {
+                          stopWatchTimeRef.current = 0;
                           setCurrentPointIndex(originalIndex);
                         }}
                         style={{

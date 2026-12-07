@@ -189,6 +189,7 @@ const ReportGroupVehicleSidebar = ({
 
   return (
     <div
+      className="report-sidebar-shell"
       style={{
         width,
         minWidth: '150px',
@@ -261,7 +262,10 @@ const ReportGroupVehicleSidebar = ({
         }}
       >
         {/* Optional 'All Vehicles' row for consolidated / fleet-wide view */}
-        {showAllOption && (
+        {showAllOption && (() => {
+          const noSingleVehicle = !selectedVehicleId || selectedVehicleId === 'ALL' || selectedVehicleId === 'All';
+          const isAllActive = noSingleVehicle && (!selectedGroupId || selectedGroupId === 'All');
+          return (
           <div
             onClick={() => {
               if (onSelectGroup) onSelectGroup('All');
@@ -275,9 +279,9 @@ const ReportGroupVehicleSidebar = ({
               margin: '4px 6px',
               borderRadius: '4px',
               cursor: 'pointer',
-              background: (!selectedVehicleId && (!selectedGroupId || selectedGroupId === 'All')) ? '#EFF6FF' : '#F8FAFC',
-              border: (!selectedVehicleId && (!selectedGroupId || selectedGroupId === 'All')) ? '1px solid #3B82F6' : '1px solid #E2E8F0',
-              color: (!selectedVehicleId && (!selectedGroupId || selectedGroupId === 'All')) ? '#1D4ED8' : '#334155',
+              background: isAllActive ? '#EFF6FF' : '#F8FAFC',
+              border: isAllActive ? '1px solid #3B82F6' : '1px solid #E2E8F0',
+              color: isAllActive ? '#1D4ED8' : '#334155',
               fontSize: '11px',
               fontWeight: 700,
               transition: 'all 0.15s ease'
@@ -285,12 +289,13 @@ const ReportGroupVehicleSidebar = ({
             title={`Select all vehicles in fleet (${vehicles.length})`}
           >
             <div style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
-              <Layers size={12} color={(!selectedVehicleId && (!selectedGroupId || selectedGroupId === 'All')) ? '#2563EB' : '#64748B'} />
+              <Layers size={12} color={isAllActive ? '#2563EB' : '#64748B'} />
               <span>All Vehicles</span>
             </div>
             <span style={{ fontSize: '9.5px', color: '#64748B', fontWeight: 600 }}>({vehicles.length})</span>
           </div>
-        )}
+          );
+        })()}
         {filteredGroups.length === 0 ? (
           <div style={{ padding: '16px 8px', textAlign: 'center', color: '#94A3B8', fontSize: '11px' }}>
             No matching groups
@@ -385,7 +390,10 @@ const ReportGroupVehicleSidebar = ({
                     }}
                   >
                     {/* Optional All in Group selector */}
-                    {showAllOption && (
+                    {showAllOption && (() => {
+                      const noSingleVehicle = !selectedVehicleId || selectedVehicleId === 'ALL' || selectedVehicleId === 'All';
+                      const isGroupAllActive = noSingleVehicle && selectedGroupId === grp.name;
+                      return (
                       <div
                         onClick={() => {
                           if (onSelectGroup) onSelectGroup(grp.name, grp);
@@ -400,9 +408,9 @@ const ReportGroupVehicleSidebar = ({
                           margin: '2px 0 4px 0',
                           borderRadius: '4px',
                           cursor: 'pointer',
-                          background: (!selectedVehicleId && selectedGroupId === grp.name) ? '#EFF6FF' : '#FFFFFF',
-                          border: (!selectedVehicleId && selectedGroupId === grp.name) ? '1px solid #3B82F6' : '1px dashed #CBD5E1',
-                          color: (!selectedVehicleId && selectedGroupId === grp.name) ? '#1D4ED8' : '#475569',
+                          background: isGroupAllActive ? '#EFF6FF' : '#FFFFFF',
+                          border: isGroupAllActive ? '1px solid #3B82F6' : '1px dashed #CBD5E1',
+                          color: isGroupAllActive ? '#1D4ED8' : '#475569',
                           fontSize: '10.5px',
                           fontWeight: 700,
                           transition: 'all 0.12s ease'
@@ -410,14 +418,15 @@ const ReportGroupVehicleSidebar = ({
                         title={`Select all vehicles in ${grp.name} (${grp.vehicles.length})`}
                       >
                         <div style={{ display: 'flex', alignItems: 'center', gap: '5px', overflow: 'hidden' }}>
-                          <Layers size={11} color={(!selectedVehicleId && selectedGroupId === grp.name) ? '#2563EB' : '#64748B'} />
+                          <Layers size={11} color={isGroupAllActive ? '#2563EB' : '#64748B'} />
                           <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                             All in {grp.name}
                           </span>
                         </div>
                         <span style={{ fontSize: '9.5px', opacity: 0.85 }}>({grp.vehicles.length})</span>
                       </div>
-                    )}
+                      );
+                    })()}
                     {grp.vehicles.length === 0 ? (
                       <div style={{ padding: '6px 8px', fontSize: '10.5px', color: '#94A3B8' }}>
                         No vehicles in this group

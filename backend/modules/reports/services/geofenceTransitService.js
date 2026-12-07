@@ -141,6 +141,7 @@ class GeofenceTransitService {
   async getTransitReport(filters, startDate, endDate) {
     const {
       vehicleId,
+      vehicleIds: explicitVehicleIds,
       groupId,
       orgId,
       role,
@@ -149,6 +150,12 @@ class GeofenceTransitService {
       toGeofenceId,
       mode = 'all', // 'single_way' | 'two_way' | 'same_location' | 'all'
     } = filters;
+
+    const isUuid = (val) => typeof val === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(val.trim());
+    const cleanVehicleId = (vehicleId && vehicleId !== 'ALL' && vehicleId !== 'All') ? vehicleId : null;
+    const parsedExplicitIds = explicitVehicleIds
+      ? (Array.isArray(explicitVehicleIds) ? explicitVehicleIds : String(explicitVehicleIds).split(',').map(s => s.trim()).filter(Boolean))
+      : null;
 
     // 1. Resolve target vehicle(s)
     let vehicleIds = [];
@@ -161,11 +168,23 @@ class GeofenceTransitService {
         WHERE ug.user_id = $1 AND v.is_active = true
       `, [userId]);
       const allowed = res.rows.map(r => r.vehicle_id);
-      if (vehicleId) vehicleIds = allowed.filter(id => id === vehicleId);
-      else vehicleIds = allowed;
-    } else if (vehicleId) {
-      vehicleIds = [vehicleId];
-    } else if (groupId) {
+      if (cleanVehicleId) {
+        vehicleIds = allowed.filter(id => id === cleanVehicleId);
+      } else if (parsedExplicitIds && parsedExplicitIds.length > 0) {
+        const idSet = new Set(parsedExplicitIds);
+        vehicleIds = allowed.filter(id => idSet.has(id));
+      } else if (groupId && isUuid(groupId)) {
+        const gRes = await db.query('SELECT vehicle_id FROM vehicle_groups WHERE group_id = $1', [groupId]);
+        const groupSet = new Set(gRes.rows.map(r => r.vehicle_id));
+        vehicleIds = allowed.filter(id => groupSet.has(id));
+      } else {
+        vehicleIds = allowed;
+      }
+    } else if (cleanVehicleId) {
+      vehicleIds = [cleanVehicleId];
+    } else if (parsedExplicitIds && parsedExplicitIds.length > 0) {
+      vehicleIds = parsedExplicitIds;
+    } else if (groupId && isUuid(groupId)) {
       const gRes = await db.query('SELECT vehicle_id FROM vehicle_groups WHERE group_id = $1', [groupId]);
       vehicleIds = gRes.rows.map(r => r.vehicle_id);
     } else if (orgId) {

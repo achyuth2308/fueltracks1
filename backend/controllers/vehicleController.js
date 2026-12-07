@@ -1598,7 +1598,115 @@ const VehicleController = {
   async getIgnitionReport(req, res, next) {
     try {
       const { id } = req.params;
-      const { startDate, endDate } = req.query;
+      const { startDate, endDate, groupId, vehicleIds, orgId } = req.query;
+
+      if (id === 'ALL' || id === 'all') {
+        const reportService = require('../modules/reports/services/reportService');
+        const targetIds = await reportService.resolveVehicles({
+          groupId,
+          vehicleIds,
+          orgId: req.user.role !== 'superadmin' ? req.user.orgId : orgId,
+          isSuperAdmin: req.user.role === 'superadmin',
+          role: req.user.role,
+          userId: req.user.userId
+        });
+
+        const sessions = [];
+        let totalRunningMs = 0;
+        let totalParkedMs = 0;
+        let topSpeed = 0;
+        let topSpeedTime = null;
+        let totalDistance = 0;
+
+        const batchSize = 6;
+        for (let i = 0; i < targetIds.length; i += batchSize) {
+          const batch = targetIds.slice(i, i + batchSize);
+          const batchReports = await Promise.all(
+            batch.map(vId => GpsModel.getIgnitionReport(vId, { startDate, endDate }).catch(() => null))
+          );
+
+          for (const rep of batchReports) {
+            if (!rep) continue;
+            const vId = rep.vehicleInfo?.id;
+            const vName = rep.vehicleInfo?.name || rep.vehicleInfo?.plate || 'N/A';
+            const vPlate = rep.vehicleInfo?.plate || 'N/A';
+            const vGroup = rep.vehicleInfo?.vehicleGroup || 'Fleet';
+
+            totalRunningMs += rep.summary?.totalRunningMs || 0;
+            totalParkedMs += rep.summary?.totalParkedMs || 0;
+            totalDistance += parseFloat(rep.summary?.totalDistance || 0) || 0;
+            if ((rep.summary?.topSpeed || 0) > topSpeed) {
+              topSpeed = rep.summary.topSpeed;
+              topSpeedTime = rep.summary.topSpeedTime;
+            }
+
+            const rawEvents = (rep.events || []).map(ev => ({
+              ...ev,
+              vehicleId: vId,
+              vehicleName: vName,
+              vehiclePlate: vPlate,
+              vehicleGroup: vGroup
+            }));
+            const cleanEvents = (rawEvents.length > 0 && rawEvents[0].status === 'OFF')
+              ? rawEvents.slice(1)
+              : rawEvents;
+
+            let idx = 0;
+            while (idx < cleanEvents.length) {
+              const ev = cleanEvents[idx];
+              if (ev.status === 'ON' && idx + 1 < cleanEvents.length && cleanEvents[idx + 1].status === 'OFF') {
+                const pair = [ev, cleanEvents[idx + 1]];
+                sessions.push({
+                  startTimeMs: new Date(ev.time).getTime() || 0,
+                  isOngoing: false,
+                  events: pair
+                });
+                idx += 2;
+              } else {
+                const isOngoingOn = ev.status === 'ON' && (ev.isOngoing || idx === cleanEvents.length - 1);
+                sessions.push({
+                  startTimeMs: new Date(ev.time).getTime() || 0,
+                  isOngoing: Boolean(isOngoingOn),
+                  events: [ev]
+                });
+                idx += 1;
+              }
+            }
+          }
+        }
+
+        // Chronological ascending so client-side reverse() puts ongoing / newest sessions first while keeping ON/OFF pairs intact
+        sessions.sort((a, b) => {
+          if (a.isOngoing !== b.isOngoing) return a.isOngoing ? 1 : -1;
+          return a.startTimeMs - b.startTimeMs;
+        });
+
+        const combinedEvents = sessions.flatMap(s => s.events);
+
+        return res.status(200).json({
+          success: true,
+          data: {
+            isMultiVehicle: true,
+            vehicleCount: targetIds.length,
+            vehicleInfo: {
+              id: 'ALL',
+              name: `All Vehicles (${targetIds.length})`,
+              plate: `${targetIds.length} Vehicles`,
+              vehicleGroup: groupId ? 'Selected Group' : 'All Groups',
+              engineOnDetection: 'Per-Vehicle Setting'
+            },
+            events: combinedEvents,
+            summary: {
+              topSpeed,
+              topSpeedTime,
+              totalDistance: totalDistance.toFixed(2),
+              totalRunningMs,
+              totalParkedMs,
+              totalEvents: combinedEvents.length
+            }
+          }
+        });
+      }
 
       // Ownership check
       if (req.user.role !== 'superadmin') {

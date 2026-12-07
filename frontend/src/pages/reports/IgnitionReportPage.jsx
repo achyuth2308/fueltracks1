@@ -5,6 +5,11 @@ import * as vehicleApi from '../../api/vehicleApi';
 import ReportGroupVehicleSidebar from '../../components/reports/ReportGroupVehicleSidebar';
 import { exportToExcel, exportToPDF, exportToCSV } from '../../utils/exportUtils';
 import { getAddressFromCoordinates } from '../../utils/geocodeUtils';
+import {
+  parseSidebarVehicleSelection,
+  appendReportScopeParams,
+  getReportScopeSummary
+} from '../../utils/reportScopeUtils';
 
 const formatDuration = (ms) => {
   if (ms === null || ms === undefined || ms <= 0) return '';
@@ -50,6 +55,8 @@ const getTodayDateStr = () => new Date().toISOString().split('T')[0];
 const IgnitionReportPage = () => {
   const [loading, setLoading] = useState(false);
   const [vehicles, setVehicles] = useState([]);
+  const [selectedGroup, setSelectedGroup] = useState('All');
+  const [selectedGroupObj, setSelectedGroupObj] = useState(null);
   const [reportData, setReportData] = useState(null);
   const [addresses, setAddresses] = useState({});
 
@@ -86,8 +93,10 @@ const IgnitionReportPage = () => {
       .catch(console.error);
   }, []);
 
-  const fetchReport = async (customFilters = null) => {
+  const fetchReport = async (customFilters = null, overrideGroup = null, overrideGroupObj = null) => {
     const activeFilters = customFilters || filters;
+    const activeGroup = overrideGroup !== null ? overrideGroup : selectedGroup;
+    const activeGroupObj = overrideGroup !== null ? overrideGroupObj : selectedGroupObj;
     if (!activeFilters.vehicleId || !activeFilters.startDate || !activeFilters.endDate) {
       alert("Please select a vehicle.");
       return;
@@ -100,8 +109,18 @@ const IgnitionReportPage = () => {
       const params = new URLSearchParams();
       params.append('startDate', startIso);
       params.append('endDate', endIso);
+      const isAll = activeFilters.vehicleId === 'ALL' || activeFilters.vehicleId === 'All';
+      if (isAll) {
+        appendReportScopeParams(params, {
+          vehicleId: 'ALL',
+          groupName: activeGroup,
+          groupObj: activeGroupObj,
+          vehicles
+        });
+      }
 
-      const res = await axiosInstance.get(`/api/vehicles/${activeFilters.vehicleId}/ignition-report?${params.toString()}`);
+      const targetId = isAll ? 'ALL' : activeFilters.vehicleId;
+      const res = await axiosInstance.get(`/api/vehicles/${targetId}/ignition-report?${params.toString()}`);
       if (res.data.success) {
         const data = res.data.data;
         if (data && data.events && data.events.length > 0 && data.events[0].status === 'OFF') {
@@ -180,43 +199,59 @@ const IgnitionReportPage = () => {
   const prepareRowRenderSpecs = (rawEvents) => {
     if (!rawEvents || !rawEvents.length) return [];
     const events = (rawEvents.length > 0 && rawEvents[0].status === 'OFF') ? rawEvents.slice(1) : rawEvents;
-    const specs = [];
+    const sessions = [];
     let i = 0;
     while (i < events.length) {
       const ev = events[i];
-      if (ev.status === 'ON' && i + 1 < events.length && events[i + 1].status === 'OFF') {
+      if (ev.status === 'ON' && i + 1 < events.length && events[i + 1].status === 'OFF' && (!ev.vehicleId || !events[i + 1].vehicleId || ev.vehicleId === events[i + 1].vehicleId)) {
         const nextEv = events[i + 1];
         const durationText = formatDuration(nextEv.durationMs);
 
-        specs.push({
-          ev: ev,
-          renderDurationCell: true,
-          durationRowSpan: 2,
-          durationText: durationText
-        });
-
-        specs.push({
-          ev: nextEv,
-          renderDurationCell: false,
-          durationRowSpan: 0,
-          durationText: ''
-        });
+        sessions.push([
+          {
+            ev: ev,
+            renderDurationCell: true,
+            durationRowSpan: 2,
+            durationText: durationText,
+            isOngoing: false
+          },
+          {
+            ev: nextEv,
+            renderDurationCell: false,
+            durationRowSpan: 0,
+            durationText: '',
+            isOngoing: false
+          }
+        ]);
 
         i += 2;
       } else {
-        specs.push({
-          ev: ev,
-          renderDurationCell: true,
-          durationRowSpan: 1,
-          durationText: ev.durationMs ? formatDuration(ev.durationMs) : ''
-        });
+        const isOngoingOn = ev.status === 'ON' && (ev.isOngoing || (!ev.vehicleId && i === events.length - 1));
+        sessions.push([
+          {
+            ev: ev,
+            renderDurationCell: true,
+            durationRowSpan: 1,
+            durationText: ev.durationMs ? formatDuration(ev.durationMs) : '',
+            isOngoing: isOngoingOn
+          }
+        ]);
         i += 1;
       }
     }
-    return specs;
+
+    // Order newest/present sessions first, then earlier dates
+    return sessions.reverse().flat();
   };
 
   const selectedVehicleObj = vehicles.find(v => v.id === filters.vehicleId);
+  const scopeSummary = getReportScopeSummary({
+    vehicleId: filters.vehicleId,
+    groupName: selectedGroup,
+    groupObj: selectedGroupObj,
+    selectedVehicle: selectedVehicleObj,
+    vehicles
+  });
 
   const getExportData = () => {
     if (!reportData || !reportData.events) return [];
@@ -225,10 +260,14 @@ const IgnitionReportPage = () => {
       const ev = spec.ev;
       const coordKey = `${ev.lat},${ev.lng}`;
       const addr = addresses[coordKey] || (ev.lat && ev.lng ? `${ev.lat?.toFixed(5)}, ${ev.lng?.toFixed(5)}` : '-');
+      const durValue = spec.renderDurationCell
+        ? (spec.isOngoing ? (spec.durationText ? `${spec.durationText} (Still Running)` : 'Still Running') : spec.durationText)
+        : (ev.durationMs ? formatDuration(ev.durationMs) : '');
       return {
+        ...(scopeSummary.isMulti ? { 'Vehicle Name': ev.vehicleName || ev.vehiclePlate || '-' } : {}),
         'Date & Time': formatDateTime12(ev.time),
-        'Engine Status': ev.status,
-        'Duration': spec.renderDurationCell ? spec.durationText : (ev.durationMs ? formatDuration(ev.durationMs) : ''),
+        'Engine Status': spec.isOngoing ? 'ON (Still Running)' : ev.status,
+        'Duration': durValue,
         'Address': addr,
         'Latitude': ev.lat || '',
         'Longitude': ev.lng || ''
@@ -237,7 +276,7 @@ const IgnitionReportPage = () => {
   };
 
   return (
-    <div style={{
+    <div className="report-page-shell" style={{
       display: 'flex',
       flexDirection: 'row',
       width: '100%',
@@ -252,16 +291,21 @@ const IgnitionReportPage = () => {
       <ReportGroupVehicleSidebar
         vehicles={vehicles}
         selectedVehicleId={filters.vehicleId}
-        onSelectVehicle={(id) => {
-          const newF = { ...filters, vehicleId: id };
+        selectedGroupId={selectedGroup}
+        showAllOption={true}
+        onSelectVehicle={(id, meta) => {
+          const next = parseSidebarVehicleSelection(id, meta);
+          setSelectedGroup(next.groupName);
+          setSelectedGroupObj(next.groupObj);
+          const newF = { ...filters, vehicleId: next.vehicleId };
           setFilters(newF);
-          fetchReport(newF);
+          fetchReport(newF, next.groupName, next.groupObj);
         }}
         width="175px"
       />
 
       {/* ═══════════ RIGHT: REPORT WORKSPACE ═══════════ */}
-      <div style={{
+      <div className="report-workspace" style={{
         flex: 1,
         minWidth: 0,
         display: 'flex',
@@ -327,20 +371,20 @@ const IgnitionReportPage = () => {
             <button title="Export to CSV" onClick={() => exportToCSV(getExportData(), 'Engine_ON_Report')} disabled={!reportData.events?.length} style={{ padding: '5px 12px', borderRadius: '4px', background: '#10B981', color: '#FFF', border: 'none', cursor: reportData.events?.length ? 'pointer' : 'not-allowed', display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', fontWeight: 700, opacity: reportData.events?.length ? 1 : 0.5 }}>
               <FileText size={15} /> CSV
             </button>
-            <button title="Export to PDF" onClick={() => exportToPDF(['Date & Time', 'Engine Status', 'Duration', 'Address'], getExportData(), 'Engine ON Report', 'Engine_ON_Report')} disabled={!reportData.events?.length} style={{ padding: '5px 12px', borderRadius: '4px', background: '#EF4444', color: '#FFF', border: 'none', cursor: reportData.events?.length ? 'pointer' : 'not-allowed', display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', fontWeight: 700, opacity: reportData.events?.length ? 1 : 0.5 }}>
+            <button title="Export to PDF" onClick={() => exportToPDF(scopeSummary.isMulti ? ['Vehicle Name', 'Date & Time', 'Engine Status', 'Duration', 'Address'] : ['Date & Time', 'Engine Status', 'Duration', 'Address'], getExportData(), 'Engine ON Report', 'Engine_ON_Report')} disabled={!reportData.events?.length} style={{ padding: '5px 12px', borderRadius: '4px', background: '#EF4444', color: '#FFF', border: 'none', cursor: reportData.events?.length ? 'pointer' : 'not-allowed', display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', fontWeight: 700, opacity: reportData.events?.length ? 1 : 0.5 }}>
               <Download size={15} /> PDF
             </button>
           </div>
 
           {/* Summary Box */}
-          <div style={{ width: '100%', border: '1px solid #00A3AD', borderRadius: '2px', overflow: 'hidden', background: '#FFFFFF', flexShrink: 0 }}>
+          <div className="report-meta-banner" style={{ width: '100%', border: '1px solid #00A3AD', borderRadius: '2px', overflow: 'hidden', background: '#FFFFFF', flexShrink: 0 }}>
             <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px' }}>
               <tbody>
                 <tr style={{ borderBottom: '1px solid #E0F2FE' }}>
                   <td style={{ background: '#E0F2FE', padding: '8px 12px', width: '20%', fontWeight: 700, color: '#0F172A', borderRight: '1px solid #BAE6FD' }}>Vehicle Group</td>
-                  <td style={{ padding: '8px 12px', width: '30%', fontWeight: 700, color: '#334155', borderRight: '1px solid #BAE6FD' }}>{reportData.vehicleInfo?.vehicleGroup || selectedVehicleObj?.org_name || 'Fleet Group'}</td>
+                  <td style={{ padding: '8px 12px', width: '30%', fontWeight: 700, color: '#334155', borderRight: '1px solid #BAE6FD' }}>{scopeSummary.isMulti ? scopeSummary.groupLabel : (reportData.vehicleInfo?.vehicleGroup || selectedVehicleObj?.org_name || 'Fleet Group')}</td>
                   <td style={{ background: '#E0F2FE', padding: '8px 12px', width: '20%', fontWeight: 700, color: '#0F172A', borderRight: '1px solid #BAE6FD' }}>Vehicle Name / Id</td>
-                  <td style={{ padding: '8px 12px', width: '30%', fontWeight: 700, color: '#334155' }}>{selectedVehicleObj?.name} / {selectedVehicleObj?.name}</td>
+                  <td style={{ padding: '8px 12px', width: '30%', fontWeight: 700, color: '#334155' }}>{scopeSummary.isMulti ? `${scopeSummary.nameLabel} / ${scopeSummary.idLabel}` : `${selectedVehicleObj?.name} / ${selectedVehicleObj?.name}`}</td>
                 </tr>
                 <tr style={{ borderBottom: '1px solid #E0F2FE' }}>
                   <td style={{ background: '#E0F2FE', padding: '8px 12px', fontWeight: 700, color: '#0F172A', borderRight: '1px solid #BAE6FD' }}>Engine ON</td>
@@ -359,10 +403,13 @@ const IgnitionReportPage = () => {
           </div>
 
           {/* Engine ON Events Main Data Table */}
-          <div style={{ flex: 1, minHeight: 0, overflow: 'auto', border: '1px solid #CBD5E1', borderRadius: '2px', background: '#FFFFFF' }}>
+          <div className="report-table-wrap" style={{ flex: 1, minHeight: 0, overflowY: 'auto', overflowX: 'hidden', border: '1px solid #CBD5E1', borderRadius: '2px', background: '#FFFFFF' }}>
             <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px', textAlign: 'center' }}>
               <thead style={{ position: 'sticky', top: 0, zIndex: 10 }}>
                 <tr style={{ background: '#064E3B', borderBottom: '1px solid rgba(255,255,255,0.15)' }}>
+                  {scopeSummary.isMulti && (
+                    <th style={{ padding: '8px 12px', borderRight: '1px solid rgba(255,255,255,0.15)', fontWeight: 800, color: '#FFFFFF', fontSize: '11.5px', textTransform: 'uppercase', letterSpacing: '0.04em', width: '16%' }}>Vehicle Name</th>
+                  )}
                   <th style={{ padding: '8px 12px', borderRight: '1px solid rgba(255,255,255,0.15)', fontWeight: 800, color: '#FFFFFF', fontSize: '11.5px', textTransform: 'uppercase', letterSpacing: '0.04em', width: '20%' }}>Date & Time</th>
                   <th style={{ padding: '8px 12px', borderRight: '1px solid rgba(255,255,255,0.15)', fontWeight: 800, color: '#FFFFFF', fontSize: '11.5px', textTransform: 'uppercase', letterSpacing: '0.04em', width: '12%' }}>Engine Status</th>
                   <th style={{ padding: '8px 12px', borderRight: '1px solid rgba(255,255,255,0.15)', fontWeight: 800, color: '#FFFFFF', fontSize: '11.5px', textTransform: 'uppercase', letterSpacing: '0.04em', width: '15%' }}>Duration</th>
@@ -381,11 +428,20 @@ const IgnitionReportPage = () => {
 
                       return (
                         <tr key={idx} style={{ borderBottom: '1px solid #E2E8F0', background: idx % 2 === 0 ? '#FFFFFF' : '#F9FAFB' }}>
+                          {scopeSummary.isMulti && (
+                            <td style={{ padding: '8px 12px', borderRight: '1px solid #E2E8F0', color: '#0F172A', fontWeight: 700 }}>
+                              {ev.vehicleName || ev.vehiclePlate || '-'}
+                            </td>
+                          )}
                           <td style={{ padding: '8px 12px', borderRight: '1px solid #E2E8F0', color: '#1E293B', fontWeight: 500 }}>
                             {formatDateTime12(ev.time)}
                           </td>
-                          <td style={{ padding: '8px 12px', borderRight: '1px solid #E2E8F0', fontWeight: 800, color: ev.status === 'ON' ? '#1E293B' : '#64748B' }}>
-                            {ev.status}
+                          <td style={{ padding: '8px 12px', borderRight: '1px solid #E2E8F0', fontWeight: 800, color: spec.isOngoing ? '#16A34A' : (ev.status === 'ON' ? '#1E293B' : '#64748B') }}>
+                            {spec.isOngoing ? (
+                              <span style={{ color: '#16A34A', fontWeight: 800 }}>
+                                ON <span style={{ fontSize: '11px', fontWeight: 700 }}>(Still Running)</span>
+                              </span>
+                            ) : ev.status}
                           </td>
                           {spec.renderDurationCell && (
                             <td
@@ -393,13 +449,20 @@ const IgnitionReportPage = () => {
                               style={{
                                 padding: '8px 12px',
                                 borderRight: '1px solid #E2E8F0',
-                                color: '#0F172A',
-                                fontWeight: 600,
+                                color: spec.isOngoing ? '#16A34A' : '#0F172A',
+                                fontWeight: spec.isOngoing ? 800 : 600,
                                 fontFamily: 'monospace',
                                 verticalAlign: 'middle'
                               }}
                             >
-                              {spec.durationText}
+                              {spec.isOngoing ? (
+                                <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '2px' }}>
+                                  {spec.durationText && <span>{spec.durationText}</span>}
+                                  <span style={{ color: '#16A34A', fontFamily: "'Inter', sans-serif", fontSize: '11.5px', fontWeight: 800 }}>
+                                    Still Running
+                                  </span>
+                                </div>
+                              ) : spec.durationText}
                             </td>
                           )}
                           <td style={{ padding: '8px 12px', borderRight: '1px solid #E2E8F0', textAlign: 'left', color: '#334155' }}>
@@ -418,9 +481,9 @@ const IgnitionReportPage = () => {
                   })()
                 ) : (
                   <tr>
-                    <td colSpan={5} style={{ padding: '30px', color: '#64748B', fontSize: '13px', background: '#FFF' }}>
+                    <td colSpan={scopeSummary.isMulti ? 6 : 5} style={{ padding: '30px', color: '#64748B', fontSize: '13px', background: '#FFF' }}>
                       <Zap size={28} style={{ margin: '0 auto 6px', opacity: 0.3 }} />
-                      <div>No Engine ON events found for <strong>{selectedVehicleObj?.name}</strong> in the selected date range.</div>
+                      <div>No Engine ON events found for <strong>{scopeSummary.isMulti ? scopeSummary.nameLabel : selectedVehicleObj?.name}</strong> in the selected date range.</div>
                     </td>
                   </tr>
                 )}

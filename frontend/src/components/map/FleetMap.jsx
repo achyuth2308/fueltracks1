@@ -907,7 +907,7 @@ const FleetMap = ({
   const { profile } = useProfile();
   const apiKey = profile?.api_key || '';
 
-  const [mapType, setMapType] = useState('osm'); // 'osm' or 'google'
+  const [mapType, setMapType] = useState('google'); // 'google' or 'satellite'
 
 
 
@@ -950,7 +950,6 @@ const FleetMap = ({
             cursor: 'pointer'
           }}
         >
-          <option value="osm">OSM</option>
           <option value="google">Google</option>
           <option value="satellite">Satellite</option>
         </select>
@@ -969,12 +968,7 @@ const FleetMap = ({
         <ResizeMap />
 
         {/* Dynamic Tile Layer based on mapType */}
-        {mapType === 'osm' ? (
-          <TileLayer
-            attribution='&copy; OpenStreetMap contributors'
-            url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-          />
-        ) : mapType === 'satellite' ? (
+        {mapType === 'satellite' ? (
           <TileLayer
             attribution='&copy; Google'
             url="https://mt1.google.com/vt/lyrs=y&x={x}&y={y}&z={z}"

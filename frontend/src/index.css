@@ -1399,3 +1399,115 @@ select option:focus {
     grid-template-columns: 1fr !important;
   }
 }
+
+/* ============================================================
+   RESPONSIVE REPORTS VIEWPORT FIT (No Horizontal Scroll)
+   ============================================================ */
+.report-tabs-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  overflow-x: visible !important;
+}
+
+.report-page-shell {
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.report-workspace {
+  min-width: 0 !important;
+  max-width: 100% !important;
+  box-sizing: border-box;
+}
+
+.report-table-wrap {
+  width: 100%;
+  max-width: 100%;
+  overflow-y: auto !important;
+  overflow-x: hidden !important;
+}
+
+.report-workspace .report-table-wrap table,
+.report-table-fit {
+  width: 100% !important;
+  min-width: 0 !important;
+  max-width: 100% !important;
+  table-layout: auto;
+}
+
+.report-workspace .report-table-wrap thead th,
+.report-table-fit thead th {
+  white-space: normal !important;
+  word-break: break-word !important;
+  padding: 6px 5px !important;
+  font-size: 10px !important;
+  line-height: 1.2 !important;
+  letter-spacing: 0.01em !important;
+}
+
+.report-workspace .report-table-wrap tbody td,
+.report-table-fit tbody td {
+  white-space: normal !important;
+  word-break: break-word !important;
+  padding: 4px 5px !important;
+  font-size: 10.5px !important;
+  line-height: 1.25 !important;
+}
+
+.report-meta-banner td {
+  padding: 5px 7px !important;
+  font-size: 10.5px !important;
+  white-space: normal !important;
+  word-break: break-word !important;
+}
+
+@media (max-width: 960px) {
+  .report-page-shell {
+    flex-direction: column !important;
+    height: auto !important;
+    min-height: 100%;
+    overflow-y: auto !important;
+    overflow-x: hidden !important;
+  }
+
+  .report-sidebar-shell {
+    width: 100% !important;
+    max-width: 100% !important;
+    min-width: 0 !important;
+    height: auto !important;
+    max-height: 210px !important;
+  }
+
+  .report-workspace {
+    width: 100% !important;
+    flex: none !important;
+    overflow: visible !important;
+    padding: 8px !important;
+  }
+
+  .report-tabs-bar button {
+    padding: 5px 8px !important;
+    font-size: 11px !important;
+  }
+}
+
+@media (max-width: 640px) {
+  .report-workspace .report-table-wrap thead th,
+  .report-table-fit thead th {
+    padding: 4px 3px !important;
+    font-size: 9px !important;
+  }
+
+  .report-workspace .report-table-wrap tbody td,
+  .report-table-fit tbody td {
+    padding: 3px 3px !important;
+    font-size: 9.5px !important;
+  }
+
+  .report-meta-banner td {
+    padding: 4px 4px !important;
+    font-size: 9.5px !important;
+  }
+}

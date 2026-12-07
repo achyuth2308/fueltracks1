@@ -6,6 +6,11 @@ import axiosInstance from '../../api/axios';
 import { exportToExcel, exportToPDF, exportToCSV } from '../../utils/exportUtils';
 import * as vehicleApi from '../../api/vehicleApi';
 import ReportGroupVehicleSidebar from '../../components/reports/ReportGroupVehicleSidebar';
+import {
+  parseSidebarVehicleSelection,
+  appendReportScopeParams,
+  getReportScopeSummary
+} from '../../utils/reportScopeUtils';
 
 const getTodayDateStr = () => {
   const now = new Date();
@@ -21,6 +26,7 @@ const DailyDistanceReportPage = () => {
   const [selectedVehicleId, setSelectedVehicleId] = useState('');
   const [searchVehicle, setSearchVehicle] = useState('');
   const [selectedGroup, setSelectedGroup] = useState('All');
+  const [selectedGroupObj, setSelectedGroupObj] = useState(null);
 
   const [startDate, setStartDate] = useState(todayStr);
   const [endDate, setEndDate] = useState(todayStr);
@@ -42,12 +48,14 @@ const DailyDistanceReportPage = () => {
   }, []);
 
   // Fetch report data
-  const handleGenerate = useCallback(async (sDate, eDate, vId) => {
+  const handleGenerate = useCallback(async (sDate, eDate, vId, gName, gObj) => {
     const curStart = sDate || startDate;
     const curEnd = eDate || endDate;
-    const curVId = vId || selectedVehicleId;
+    const curVId = vId !== undefined ? vId : selectedVehicleId;
+    const curGroup = gName !== undefined ? gName : selectedGroup;
+    const curGroupObj = gObj !== undefined ? gObj : selectedGroupObj;
 
-    if (!curStart || !curEnd) return;
+    if (!curStart || !curEnd || !curVId) return;
     setLoading(true);
 
     try {
@@ -59,7 +67,12 @@ const DailyDistanceReportPage = () => {
       const params = new URLSearchParams();
       params.append('startDate', start.toISOString());
       params.append('endDate', end.toISOString());
-      if (curVId) params.append('vehicleId', curVId);
+      appendReportScopeParams(params, {
+        vehicleId: curVId,
+        groupName: curGroup,
+        groupObj: curGroupObj,
+        vehicles
+      });
 
       const res = await axiosInstance.get(`/api/reports/distance?${params.toString()}`);
       if (res.data?.success) {
@@ -73,7 +86,7 @@ const DailyDistanceReportPage = () => {
     } finally {
       setLoading(false);
     }
-  }, [startDate, endDate, selectedVehicleId]);
+  }, [startDate, endDate, selectedVehicleId, selectedGroup, selectedGroupObj, vehicles]);
 
   // Initial fetch on vehicle load
   useEffect(() => {
@@ -160,8 +173,16 @@ const DailyDistanceReportPage = () => {
 
     setStartDate(sDate);
     setEndDate(eDate);
-    handleGenerate(sDate, eDate, selectedVehicleId);
+    handleGenerate(sDate, eDate, selectedVehicleId, selectedGroup, selectedGroupObj);
   };
+
+  const scopeSummary = useMemo(() => getReportScopeSummary({
+    vehicleId: selectedVehicleId,
+    groupName: selectedGroup,
+    groupObj: selectedGroupObj,
+    selectedVehicle,
+    vehicles
+  }), [selectedVehicleId, selectedGroup, selectedGroupObj, selectedVehicle, vehicles]);
 
   // Metrics
   const totalDistance = useMemo(() => {
@@ -184,7 +205,7 @@ const DailyDistanceReportPage = () => {
   };
 
   return (
-    <div style={{
+    <div className="report-page-shell" style={{
       display: 'flex',
       flex: 1,
       height: '100%',
@@ -198,15 +219,20 @@ const DailyDistanceReportPage = () => {
       <ReportGroupVehicleSidebar
         vehicles={vehicles}
         selectedVehicleId={selectedVehicleId}
-        onSelectVehicle={(id) => {
-          setSelectedVehicleId(id);
-          handleGenerate(startDate, endDate, id);
+        selectedGroupId={selectedGroup}
+        showAllOption={true}
+        onSelectVehicle={(id, meta) => {
+          const next = parseSidebarVehicleSelection(id, meta);
+          setSelectedVehicleId(next.vehicleId);
+          setSelectedGroup(next.groupName);
+          setSelectedGroupObj(next.groupObj);
+          handleGenerate(startDate, endDate, next.vehicleId, next.groupName, next.groupObj);
         }}
         width="175px"
       />
 
       {/* ═══════════ RIGHT: EXCEL WORKSPACE ═══════════ */}
-      <div style={{
+      <div className="report-workspace" style={{
         flex: 1,
         minWidth: 0,
         display: 'flex',
@@ -255,7 +281,7 @@ const DailyDistanceReportPage = () => {
 
             {/* Generate Button */}
             <button
-              onClick={() => handleGenerate(startDate, endDate, selectedVehicleId)}
+              onClick={() => handleGenerate(startDate, endDate, selectedVehicleId, selectedGroup, selectedGroupObj)}
               disabled={loading}
               style={{
                 background: 'linear-gradient(135deg, #059669 0%, #047857 100%)',
@@ -404,13 +430,13 @@ const DailyDistanceReportPage = () => {
                   Vehicle Group :
                 </td>
                 <td style={{ width: '36%', padding: '6px 10px', fontWeight: 700, color: '#0F172A', borderRight: '1px solid #E2E8F0' }}>
-                  {selectedVehicle?.group_name || selectedVehicle?.group?.name || 'Default Group'}
+                  {scopeSummary.groupLabel}
                 </td>
                 <td style={{ width: '14%', padding: '6px 10px', fontWeight: 800, color: '#064E3B', background: '#ECFDF5', borderRight: '1px solid #E2E8F0', textTransform: 'uppercase', fontSize: '10.5px', letterSpacing: '0.03em' }}>
                   Vehicle Name :
                 </td>
                 <td style={{ width: '36%', padding: '6px 10px', fontWeight: 700, color: '#0F172A' }}>
-                  {selectedVehicle?.name || selectedVehicle?.plate || '-'}
+                  {scopeSummary.nameLabel}
                 </td>
               </tr>
               {/* Row 2 */}
@@ -419,7 +445,7 @@ const DailyDistanceReportPage = () => {
                   Vehicle Id :
                 </td>
                 <td style={{ padding: '6px 10px', fontWeight: 700, color: '#0F172A', borderRight: '1px solid #E2E8F0', fontFamily: 'monospace' }}>
-                  {selectedVehicle?.plate || selectedVehicle?.imei || selectedVehicle?.id || '-'}
+                  {scopeSummary.idLabel}
                 </td>
                 <td style={{ padding: '6px 10px', fontWeight: 800, color: '#064E3B', background: '#ECFDF5', borderRight: '1px solid #E2E8F0', textTransform: 'uppercase', fontSize: '10.5px', letterSpacing: '0.03em' }}>
                   Total Distance :
@@ -448,14 +474,15 @@ const DailyDistanceReportPage = () => {
         </div>
 
         {/* ── 4. Excel Format Data Table ── */}
-        <div style={{
+        <div className="report-table-wrap" style={{
           flex: 1,
           minHeight: 0,
           border: '1px solid #CBD5E1',
-          overflow: 'auto',
+          overflowY: 'auto',
+          overflowX: 'hidden',
           background: '#FFFFFF'
         }}>
-          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '11.5px', minWidth: '700px' }}>
+          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '11.5px' }}>
             <thead style={{ position: 'sticky', top: 0, zIndex: 10 }}>
               <tr style={{ background: '#064E3B', borderBottom: '1px solid rgba(255,255,255,0.15)' }}>
                 <th style={{ background: '#064E3B', color: '#FFFFFF', fontWeight: 800, fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.04em', padding: '8px 8px', border: '1px solid rgba(255,255,255,0.15)', width: '45px', textAlign: 'center' }}>#</th>
