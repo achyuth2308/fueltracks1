@@ -89,8 +89,8 @@ const FuelTheftReportPage = () => {
     setError('');
     try {
       const params = new URLSearchParams({
-        startDate: `${startDate}T00:00:00`,
-        endDate: `${endDate}T23:59:59`,
+        startDate: `${startDate}T00:00:00+05:30`,
+        endDate: `${endDate}T23:59:59.999+05:30`,
       });
       if (selectedVehicle && selectedVehicle !== 'ALL') {
         params.append('vehicleId', selectedVehicle);
@@ -99,8 +99,12 @@ const FuelTheftReportPage = () => {
         if (grp?.id) params.append('groupId', grp.id);
       }
       const res = await axiosInstance.get(`/api/reports/fuel-theft?${params.toString()}`);
-      const rows = res?.data?.data || [];
-      setEvents(Array.isArray(rows) ? rows : []);
+      const rows = Array.isArray(res?.data?.data) ? res.data.data : [];
+      const eventRows = rows.filter((ev) => ev && (ev.startTime || ev.liters != null));
+      if (rows.length > 0 && eventRows.length === 0) {
+        setError('Backend server returned legacy summary data instead of theft events. Please restart the backend server to apply the updated report routes.');
+      }
+      setEvents(eventRows);
     } catch (err) {
       console.error('Failed to fetch fuel theft report:', err);
       setError(err?.response?.data?.error || 'Failed to load fuel theft report');

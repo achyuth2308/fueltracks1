@@ -852,12 +852,17 @@ class ReportService {
     };
   }
 
-  async getFuelRefillEventsReport(orgId, role, userId, startDate, endDate, vehicleId, groupId) {
+  async _getFuelEventsReport(orgId, role, userId, startDate, endDate, vehicleId, groupId, eventType) {
     const data = await reportRepository.getConsolidatedActivity(orgId, role, userId, startDate, endDate, vehicleId, groupId);
     if (!data || data.length === 0) return [];
 
+    const parseMeta = (rawMeta) => {
+      if (typeof rawMeta !== 'string') return rawMeta || {};
+      try { return JSON.parse(rawMeta); } catch { return {}; }
+    };
+
     const hasFuelCap = (v) => {
-      const meta = typeof v.metadata === 'string' ? (() => { try { return JSON.parse(v.metadata); } catch { return {}; } })() : (v.metadata || {});
+      const meta = parseMeta(v.metadata);
       return (
         meta.hasFuel === true ||
         meta.hasFuel === 'true' ||
@@ -887,32 +892,34 @@ class ReportService {
     const vehicleIds = targetVehicles.map(v => v.vehicle_id);
     const pointsMap = await reportRepository.getGpsPointsForVehicles(vehicleIds, startDate, endDate);
 
+    const isTheft = eventType === 'theft';
     const allEvents = [];
     for (const v of targetVehicles) {
       const pts = pointsMap[v.vehicle_id] || [];
       if (pts.length === 0) continue;
 
-      const meta = typeof v.metadata === 'string' ? (() => { try { return JSON.parse(v.metadata); } catch { return {}; } })() : (v.metadata || {});
-      const tankCapacity = parseFloat(meta.fuelCapacity || meta.tankSize || meta.tank_size || meta.tankCapacity || 500) || 500;
-      const result = fuelFilterEngine.processVehicleFuelHistory(pts, { tankCapacity });
+      const meta = parseMeta(v.metadata);
+      // Pass full vehicle object with parsed metadata so fuelFilterEngine preserves calibrationPoints & thresholds
+      const result = fuelFilterEngine.processVehicleFuelHistory(pts, { ...v, metadata: meta });
+      const rawEvents = isTheft ? result?.thefts : result?.refuels;
 
-      if (result && Array.isArray(result.refuels)) {
-        for (const r of result.refuels) {
+      if (Array.isArray(rawEvents)) {
+        for (const ev of rawEvents) {
           allEvents.push({
-            id: `${v.vehicle_id}-${r.id}`,
+            id: isTheft ? `${v.vehicle_id}-theft-${ev.id}` : `${v.vehicle_id}-${ev.id}`,
             vehicle_id: v.vehicle_id,
             vehicle_name: v.vehicle_name || v.plate || `Vehicle ${v.vehicle_id}`,
             plate: v.plate || v.vehicle_name || '',
-            startTime: r.startTime,
-            endTime: r.endTime,
-            startFuel: r.startFuel,
-            endFuel: r.endFuel,
-            liters: r.liters,
-            durationMin: r.durationMin,
-            odometer: r.odometer,
-            lat: r.lat,
-            lng: r.lng,
-            engineOn: r.engineOn
+            startTime: ev.startTime,
+            endTime: ev.endTime,
+            startFuel: ev.startFuel,
+            endFuel: ev.endFuel,
+            liters: ev.liters,
+            durationMin: ev.durationMin,
+            odometer: ev.odometer,
+            lat: ev.lat,
+            lng: ev.lng,
+            engineOn: ev.engineOn
           });
         }
       }
@@ -922,74 +929,12 @@ class ReportService {
     return allEvents;
   }
 
+  async getFuelRefillEventsReport(orgId, role, userId, startDate, endDate, vehicleId, groupId) {
+    return this._getFuelEventsReport(orgId, role, userId, startDate, endDate, vehicleId, groupId, 'refill');
+  }
+
   async getFuelTheftEventsReport(orgId, role, userId, startDate, endDate, vehicleId, groupId) {
-    const data = await reportRepository.getConsolidatedActivity(orgId, role, userId, startDate, endDate, vehicleId, groupId);
-    if (!data || data.length === 0) return [];
-
-    const hasFuelCap = (v) => {
-      const meta = typeof v.metadata === 'string' ? (() => { try { return JSON.parse(v.metadata); } catch { return {}; } })() : (v.metadata || {});
-      return (
-        meta.hasFuel === true ||
-        meta.hasFuel === 'true' ||
-        meta.fuel_sensor === true ||
-        meta.has_fuel_sensor === true ||
-        meta.hasFuelSensor === true ||
-        meta.hasFuelSensor === 'YES' ||
-        meta.fuelSensor === true ||
-        meta.fuelSensor === 'YES' ||
-        meta.fuelCalibration != null ||
-        meta.fuelConfig != null ||
-        parseFloat(meta.fuelCapacity || meta.tankSize || meta.tank_size || meta.tankCapacity || 0) > 0 ||
-        (v.vehicle_name && (
-          v.vehicle_name.toLowerCase().includes('fuel') ||
-          v.vehicle_name.toLowerCase().includes('tanker') ||
-          v.vehicle_name.toLowerCase().includes('diesel')
-        ))
-      );
-    };
-
-    const targetVehicles = (vehicleId && vehicleId !== 'ALL' && vehicleId !== 'All')
-      ? data
-      : data.filter(hasFuelCap);
-
-    if (targetVehicles.length === 0) return [];
-
-    const vehicleIds = targetVehicles.map(v => v.vehicle_id);
-    const pointsMap = await reportRepository.getGpsPointsForVehicles(vehicleIds, startDate, endDate);
-
-    const allEvents = [];
-    for (const v of targetVehicles) {
-      const pts = pointsMap[v.vehicle_id] || [];
-      if (pts.length === 0) continue;
-
-      const meta = typeof v.metadata === 'string' ? (() => { try { return JSON.parse(v.metadata); } catch { return {}; } })() : (v.metadata || {});
-      const tankCapacity = parseFloat(meta.fuelCapacity || meta.tankSize || meta.tank_size || meta.tankCapacity || 500) || 500;
-      const result = fuelFilterEngine.processVehicleFuelHistory(pts, { tankCapacity });
-
-      if (result && Array.isArray(result.thefts)) {
-        for (const t of result.thefts) {
-          allEvents.push({
-            id: `${v.vehicle_id}-theft-${t.id}`,
-            vehicle_id: v.vehicle_id,
-            vehicle_name: v.vehicle_name || v.plate || `Vehicle ${v.vehicle_id}`,
-            plate: v.plate || v.vehicle_name || '',
-            startTime: t.startTime,
-            endTime: t.endTime,
-            startFuel: t.startFuel,
-            endFuel: t.endFuel,
-            liters: t.liters,
-            durationMin: t.durationMin,
-            odometer: t.odometer,
-            lat: t.lat,
-            lng: t.lng,
-            engineOn: t.engineOn
-          });
-        }
-      }
-    }
-
-    allEvents.sort((a, b) => new Date(b.startTime) - new Date(a.startTime));
-    return allEvents;
+    return this._getFuelEventsReport(orgId, role, userId, startDate, endDate, vehicleId, groupId, 'theft');
   }
 }
 
