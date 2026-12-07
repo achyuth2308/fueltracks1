@@ -48,6 +48,11 @@ const AddUserModal = ({ isOpen, onClose, onSave, editingUser = null, orgs = [] }
       setOrgId(editingUser.org_id || '');
       setSelectedGroups(editingUser.groups ? editingUser.groups.map(g => g.id) : []);
       setNoDataMinutes(editingUser.no_data_minutes !== undefined && editingUser.no_data_minutes !== null ? Number(editingUser.no_data_minutes) : 30);
+      setDealerValidityDays(
+        editingUser.metadata?.dealer_validity_days !== undefined && editingUser.metadata?.dealer_validity_days !== null
+          ? String(editingUser.metadata.dealer_validity_days)
+          : ''
+      );
       if (editingUser.device_limits && typeof editingUser.device_limits === 'object') {
         const cur = {
           Starter: Number(editingUser.device_limits.Starter) || 0,
@@ -80,6 +85,7 @@ const AddUserModal = ({ isOpen, onClose, onSave, editingUser = null, orgs = [] }
       setSelectedGroups([]);
       setDeviceLimits({ Starter: 0, Basic: 0, Advanced: 0, Premium: 0 });
       setNoDataMinutes(30);
+      setDealerValidityDays('');
     }
   }, [editingUser, isOpen, orgs]);
 
@@ -151,7 +157,9 @@ const AddUserModal = ({ isOpen, onClose, onSave, editingUser = null, orgs = [] }
       autoCreateGroup: true,
       noDataMinutes: Number(noDataMinutes) || 30,
       deviceLimits: finalDeviceLimits,
-      ...(role === 'dealer' && dealerValidityDays ? { dealerValidityDays: Number(dealerValidityDays) } : {})
+      ...(role === 'dealer'
+        ? { dealerValidityDays: dealerValidityDays ? Number(dealerValidityDays) : (editingUser ? '' : undefined) }
+        : {})
     };
 
     if (password) {

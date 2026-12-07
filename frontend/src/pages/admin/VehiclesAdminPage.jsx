@@ -632,6 +632,30 @@ const VehiclesAdminPage = () => {
               <span style={{ fontSize: '13px', lineHeight: 1, fontWeight: 900 }}>✕</span>
             </button>
           )}
+
+          {selectedGroupId && String(selectedGroupId) !== 'all' && (
+            <button
+              onClick={() => handleGroupChange('all')}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px',
+                padding: '6px 12px',
+                borderRadius: '8px',
+                fontSize: '11.5px',
+                fontWeight: 700,
+                background: '#FFEDD5',
+                color: '#C2410C',
+                border: '1px solid #FDBA74',
+                cursor: 'pointer',
+                transition: 'all 0.15s'
+              }}
+              title="Click to clear group filter"
+            >
+              <span>Group: {groups.find(g => String(g.id) === String(selectedGroupId))?.name || selectedGroupId}</span>
+              <span style={{ fontSize: '13px', lineHeight: 1, fontWeight: 900 }}>✕</span>
+            </button>
+          )}
         </div>
 
         {/* Full-width prominent Search Bar (Below Filters) */}
@@ -697,30 +721,6 @@ const VehiclesAdminPage = () => {
             </button>
           )}
         </div>
-
-          {selectedGroupId && String(selectedGroupId) !== 'all' && (
-            <button
-              onClick={() => handleGroupChange('all')}
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '6px',
-                padding: '6px 12px',
-                borderRadius: '8px',
-                fontSize: '11.5px',
-                fontWeight: 700,
-                background: '#FFEDD5',
-                color: '#C2410C',
-                border: '1px solid #FDBA74',
-                cursor: 'pointer',
-                transition: 'all 0.15s'
-              }}
-              title="Click to clear group filter"
-            >
-              <span>Group: {groups.find(g => String(g.id) === String(selectedGroupId))?.name || selectedGroupId}</span>
-              <span style={{ fontSize: '13px', lineHeight: 1, fontWeight: 900 }}>✕</span>
-            </button>
-          )}
       </div>
 
       {/* Main Content Layout */}

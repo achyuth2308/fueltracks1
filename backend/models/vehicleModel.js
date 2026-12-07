@@ -803,8 +803,20 @@ async function attachLiveTanksFromRedis(vehicles) {
       if (!raw) continue;
       try {
         const parsed = JSON.parse(raw);
-        if (parsed && parsed.tanks) {
-          withImei[i].tanks = parsed.tanks;
+        if (parsed) {
+          if (parsed.tanks) {
+            withImei[i].tanks = parsed.tanks;
+          }
+          if (parsed.tcpPort && !withImei[i].server_port) {
+            withImei[i].server_port = parsed.tcpPort;
+          }
+          if (parsed.protocolName && !withImei[i].detected_protocol) {
+            withImei[i].detected_protocol = parsed.protocolName;
+          }
+          if (parsed.detectedDeviceModel && (!withImei[i].device_type || withImei[i].device_type === 'GPS Tracker')) {
+            withImei[i].device_type = parsed.detectedDeviceModel;
+            withImei[i].deviceType = parsed.detectedDeviceModel;
+          }
         }
       } catch (_) {}
     }

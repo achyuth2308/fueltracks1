@@ -28,6 +28,65 @@ let distQueueDrops = 0;
 const MAX_DIST_CONCURRENCY = 2;
 const MAX_DIST_QUEUE_LEN = 5000;
 
+// In-memory deduplication so each active (imei, port) syncs DB metadata at most once per process.
+const syncedTelemetrySource = new Set();
+
+/**
+ * Automatically record detected TCP port and device model from live packets
+ * when a vehicle/device has empty or generic ('GPS Tracker') values.
+ * Non-blocking and bounded to at most once per IMEI+port per process lifetime.
+ */
+function syncTelemetrySourceIfNeeded(vehicle, data) {
+  const tcpPort = data && data.tcpPort ? String(data.tcpPort) : '';
+  const detectedModel = data && data.detectedDeviceModel ? String(data.detectedDeviceModel) : '';
+  const protocolName = data && data.protocolName ? String(data.protocolName) : '';
+  if (!vehicle || !vehicle.imei || !tcpPort || !detectedModel) return;
+
+  const cacheKey = `${vehicle.imei}:${tcpPort}`;
+  if (syncedTelemetrySource.has(cacheKey)) return;
+  if (syncedTelemetrySource.size > 10000) syncedTelemetrySource.clear();
+  syncedTelemetrySource.add(cacheKey);
+
+  const serverLabel = `fueltracks:${tcpPort}`;
+  const metaPatch = JSON.stringify({
+    detectedPort: tcpPort,
+    detectedProtocol: protocolName || detectedModel,
+    detectedDeviceModel: detectedModel,
+  });
+
+  Promise.all([
+    db.query(
+      `UPDATE devices
+       SET device_type = $2, updated_at = NOW()
+       WHERE device_id = $1
+         AND (device_type IS NULL OR TRIM(device_type) = '' OR device_type = 'GPS Tracker')`,
+      [vehicle.imei, detectedModel]
+    ),
+    db.query(
+      `UPDATE vehicles
+       SET server_name = COALESCE(NULLIF(TRIM(server_name), ''), $2),
+           device_version = COALESCE(NULLIF(NULLIF(TRIM(device_version), ''), 'GPS Tracker'), $3),
+           metadata = COALESCE(metadata, '{}'::jsonb) || $4::jsonb
+       WHERE id = $1
+         AND (
+           server_name IS NULL OR TRIM(server_name) = ''
+           OR device_version IS NULL OR TRIM(device_version) = '' OR device_version = 'GPS Tracker'
+           OR metadata->>'detectedPort' IS DISTINCT FROM $5
+         )`,
+      [vehicle.id, serverLabel, detectedModel, metaPatch, tcpPort]
+    ),
+  ])
+    .then(([, vRes]) => {
+      if (vRes && vRes.rowCount > 0) {
+        redis.del(`vehicle:imei:${vehicle.imei}`).catch(() => {});
+      }
+    })
+    .catch((err) => {
+      syncedTelemetrySource.delete(cacheKey);
+      console.warn(`[TELEMETRY-SOURCE] Auto-detect update failed for ${vehicle.imei}:`, err.message);
+    });
+}
+
 setInterval(() => {
   console.log(`[DIST_QUEUE] Length: ${distQueue.length}, Running: ${distQueueRunning}, Drops (last min): ${distQueueDrops}`);
   distQueueDrops = 0;
@@ -264,6 +323,9 @@ async function start(io) {
 
       const vehicleId = vehicle.id;
       const orgId = vehicle.org_id;
+
+      // Record detected TCP port & device model cleanly on first packet per IMEI/port
+      syncTelemetrySourceIfNeeded(vehicle, data);
 
       // 1a. Fetch previous state from Redis BEFORE processing new packet (for transition alerts & heartbeat guards)
       const prevStateRaw = await redis.get(`vehicle:state:${imei}`);

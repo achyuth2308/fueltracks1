@@ -64,7 +64,7 @@ const UserModel = {
     // Use LEFT JOIN + string_agg instead of a correlated subquery per user row
     const query = `
       SELECT u.id, u.org_id, u.email, u.username, u.role, u.name, u.phone, u.temp_password,
-             u.no_data_minutes,
+             u.no_data_minutes, u.metadata,
              u.is_active, u.last_login, u.created_at,
              o.name as org_name,
              o.device_limits as device_limits,
@@ -81,7 +81,7 @@ const UserModel = {
       LEFT JOIN groups g ON ug.group_id = g.id
       ${whereClause}
       GROUP BY u.id, u.org_id, u.email, u.username, u.role, u.name, u.phone, u.temp_password,
-               u.no_data_minutes,
+               u.no_data_minutes, u.metadata,
                u.is_active, u.last_login, u.created_at, o.name, o.device_limits
       ORDER BY u.created_at DESC
     `;

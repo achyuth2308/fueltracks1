@@ -10,11 +10,62 @@ const REDIS_HOST = process.env.REDIS_HOST || 'localhost';
 const REDIS_PORT = process.env.REDIS_PORT || 6379;
 
 let publisher = null;
+let connectedDevicesRef = null;
+
+const PROTOCOL_PORT_MAP = {
+  'BSTPL':      { port: 5000, model: 'BSTPL' },
+  'BSTPL-17':   { port: 5000, model: 'BSTPL' },
+  'BSTPL17IS':  { port: 5010, model: 'BSTPL-17IS' },
+  'AIS140':     { port: 5001, model: 'AIS140' },
+  'CONCOX':     { port: 5002, model: 'CONCOX' },
+  'AIS140V2':   { port: 5003, model: 'AIS140 V2' },
+  'VOLTY':      { port: 5004, model: 'VOLTY' },
+  'FMB920':     { port: 5005, model: 'FMB 920' },
+  'PT06':       { port: 5006, model: 'PT06' },
+  'EC08':       { port: 5007, model: 'EC08' },
+  'PN02':       { port: 5008, model: 'PN02' },
+  'V54G':       { port: 5009, model: 'V5 4G' },
+  'VOLTYFUEL':  { port: 5011, model: 'VOLTYFUEL' },
+  'APMK':       { port: 5012, model: 'APMK' },
+  'B20':        { port: 5013, model: 'B20' },
+};
+
+function inferProtocolFromPacketType(packetType) {
+  if (!packetType) return null;
+  const pt = String(packetType).trim().toUpperCase();
+  if (pt.startsWith('B20')) return 'B20';
+  if (pt.startsWith('VOLTYFUEL')) return 'VOLTYFUEL';
+  if (pt.startsWith('PN02')) return 'PN02';
+  if (pt.startsWith('PT06')) return 'PT06';
+  if (pt.startsWith('FMB920')) return 'FMB920';
+  if (pt.startsWith('APMK')) return 'APMK';
+  if (pt.startsWith('AIS140V2')) return 'AIS140V2';
+  if (pt.startsWith('BSTPL$')) return 'BSTPL17IS';
+  if (pt === '$10' || pt === '$11' || pt === '$LGN' || pt === '$HBT') return 'BSTPL-17';
+  if (pt === '$NRM' || pt === '$ALT' || pt === '$EPB') return 'AIS140';
+  if (pt.startsWith('CONCOX')) return 'CONCOX';
+  if (pt.startsWith('EC08')) return 'EC08';
+  return null;
+}
+
+function resolveTelemetrySource(imei, explicitProto, explicitPort, packetType) {
+  const connectedProto = imei && connectedDevicesRef ? connectedDevicesRef.get(imei)?.protocolName : null;
+  const rawProto = explicitProto || connectedProto || inferProtocolFromPacketType(packetType);
+  const mapped = rawProto ? PROTOCOL_PORT_MAP[String(rawProto).toUpperCase()] : null;
+  return {
+    protocolName: rawProto || null,
+    tcpPort: explicitPort || (mapped ? mapped.port : null),
+    detectedDeviceModel: mapped ? mapped.model : null,
+  };
+}
 
 /**
  * Initialize Redis publisher connection
  */
-function init() {
+function init(connectedDevices = null) {
+  if (connectedDevices) {
+    connectedDevicesRef = connectedDevices;
+  }
   publisher = new Redis({
     host: REDIS_HOST,
     port: REDIS_PORT,
@@ -104,6 +155,8 @@ async function publishLocation(parsed) {
     }
   }
 
+  const sourceMeta = resolveTelemetrySource(imei, parsed.protocolName, parsed.tcpPort, packetType);
+
   const payload = JSON.stringify({
     imei,
     lat,
@@ -135,6 +188,9 @@ async function publishLocation(parsed) {
     rawHex: actualRawHex,
     rawPacket: actualRawHex,
     packetType,
+    protocolName: sourceMeta.protocolName,
+    tcpPort: sourceMeta.tcpPort,
+    detectedDeviceModel: sourceMeta.detectedDeviceModel,
     serverTime: new Date().toISOString(),
   });
 
@@ -171,6 +227,8 @@ async function publishHeartbeat(imei, battery, gsmSignal, ignition, deviceTime, 
       ...prevNonFuelState
     } = prevState;
 
+    const sourceMeta = resolveTelemetrySource(imei, null, null, packetType);
+
     const payload = JSON.stringify({
       ...prevNonFuelState,
       imei: imei,
@@ -184,6 +242,9 @@ async function publishHeartbeat(imei, battery, gsmSignal, ignition, deviceTime, 
       deviceTime: deviceTime || prevState.deviceTime,
       rawHex: rawPacket || prevState.rawHex,
       packetType: packetType || prevState.packetType,
+      protocolName: sourceMeta.protocolName || prevState.protocolName || null,
+      tcpPort: sourceMeta.tcpPort || prevState.tcpPort || null,
+      detectedDeviceModel: sourceMeta.detectedDeviceModel || prevState.detectedDeviceModel || null,
       serverTime: new Date().toISOString(),
       isHeartbeat: true, // Special flag for subscriber
       isLive: true

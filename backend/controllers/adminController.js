@@ -675,6 +675,27 @@ const AdminController = {
         );
       }
 
+      // Persist or clear dealer validity duration (days) when updating a dealer
+      const effectiveRole = role || updated?.role || oldUser?.role;
+      if (effectiveRole === 'dealer' && req.body.dealerValidityDays !== undefined) {
+        const rawDays = req.body.dealerValidityDays;
+        if (rawDays === '' || rawDays === null) {
+          await db.query(
+            `UPDATE users SET metadata = COALESCE(metadata, '{}'::jsonb) - 'dealer_validity_days' - 'dealer_expires_at', updated_at = NOW() WHERE id = $1`,
+            [id]
+          );
+        } else {
+          const days = Math.max(1, parseInt(rawDays, 10));
+          if (!Number.isNaN(days)) {
+            const expiresAt = new Date(Date.now() + days * 86400000).toISOString();
+            await db.query(
+              `UPDATE users SET metadata = COALESCE(metadata, '{}'::jsonb) || $1::jsonb, updated_at = NOW() WHERE id = $2`,
+              [JSON.stringify({ dealer_validity_days: days, dealer_expires_at: expiresAt }), id]
+            );
+          }
+        }
+      }
+
       // Update user group assignments
       if (groupIds && Array.isArray(groupIds)) {
         const validGroupIds = [];

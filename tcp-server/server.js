@@ -213,8 +213,8 @@ function registerDeviceSocket(imei, socket, clientId, protocolName) {
   }
 }
 
-// Initialize Redis publisher
-publisher.init();
+// Initialize Redis publisher (with connectedDevices map for port/protocol attribution)
+publisher.init(connectedDevices);
 
 // Initialize Redis command subscriber for downlink commands (Immobilizer / Relay)
 let commandSubscriber = null;

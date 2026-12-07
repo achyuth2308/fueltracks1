@@ -457,6 +457,7 @@ async function bootstrap() {
       ALTER TABLE users ADD COLUMN IF NOT EXISTS aadhar VARCHAR(255);
       ALTER TABLE users ADD COLUMN IF NOT EXISTS no_data_minutes INT DEFAULT 30;
       ALTER TABLE users ADD COLUMN IF NOT EXISTS temp_password VARCHAR(255);
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS metadata JSONB DEFAULT '{}'::jsonb;
       ALTER TABLE organizations ADD COLUMN IF NOT EXISTS settings JSONB DEFAULT '{}'::jsonb;
       ALTER TABLE organizations ADD COLUMN IF NOT EXISTS device_limits JSONB DEFAULT '{"Starter":0,"Basic":0,"Advanced":0,"Premium":0}'::jsonb;
       ALTER TABLE organization_profiles ADD COLUMN IF NOT EXISTS brand_name VARCHAR(255);

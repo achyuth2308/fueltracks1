@@ -160,10 +160,10 @@ const OnboardController = {
         if (!/^\d{15}$/.test(imei)) {
           throw new Error(`Row ${i + 1}: Device Id (IMEI) must be exactly 15 numeric digits compulsory. Received ${imei.length} digits ("${imei}").`);
         }
-        const devType = String(d.deviceType || '').trim();
-        if (!devType) {
-          throw new Error(`Row ${i + 1}: Device Type is required. Please select a valid device type.`);
-        }
+        // Normalize deviceType: OnBoardDevicePage hides the manual dropdown for new IMEIs
+        // and auto-populates from inventory when available; live TCP packets resolve the real model/port.
+        const devType = String(d.deviceType || '').trim() || 'GPS Tracker';
+        d.deviceType = devType;
         const vehicleId = String(d.vehicleId || d.registrationNo || '').trim();
         if (!vehicleId) {
           throw new Error(`Row ${i + 1}: Vehicle ID is required.`);
@@ -297,6 +297,8 @@ const OnboardController = {
         // Auto-generate licenceId if not provided
         const licenceId = rawDeviceLicenceId || `ST${Date.now().toString(36).toUpperCase()}${Math.random().toString(36).substring(2, 6).toUpperCase()}`;
 
+        const deviceTypeVal = String(deviceType || '').trim() || 'GPS Tracker';
+
         // Upsert into devices table
         await client.query(
           `INSERT INTO devices 
@@ -309,7 +311,7 @@ const OnboardController = {
              vehicle_id = EXCLUDED.vehicle_id,
              assigned_user_id = EXCLUDED.assigned_user_id,
              assigned_group_id = EXCLUDED.assigned_group_id`,
-          [targetOrgId, deviceId, deviceType, licenceId, vehicleId, targetUserId, targetGroupId]
+          [targetOrgId, deviceId, deviceTypeVal, licenceId, vehicleId, targetUserId, targetGroupId]
         );
 
         // Also create a vehicle in the vehicles table
