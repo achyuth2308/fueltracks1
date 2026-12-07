@@ -120,7 +120,8 @@ function initB20Server(port, protocolStats, connectedDevices, publisher) {
         // Map 12-digit BCD JT808 terminal phone to 15-digit sticker IMEI if configured
         const B20_DEVICE_MAP = {
           '015222900165': '863372050228849', // OBD_TG07U0911
-          '015222900135': '863372050222883'  // OBD_TS07FL4958
+          '015222900135': '863372050222883', // OBD_TS07FL4958
+          '015222900361': '863372050222321'  // OBD_ELECTRIC CAR
         };
         let imei = B20_DEVICE_MAP[terminalId] || terminalId;
         if (terminalId && !B20_DEVICE_MAP[terminalId] && publisher && typeof publisher.getClient === 'function') {
