@@ -325,17 +325,17 @@ const Sidebar = ({ isOpen, toggleMobileSidebar, vehicles = [] }) => {
       },
       ...(hasFuelFeature ? [{
         name: 'Fuel Reports',
-        path: '/admin/reports/fuel-consumption',
+        path: '/admin/reports/fuel-refill',
         icon: Fuel,
         color: '#F97316',
         roles: ['customer'],
         subItems: [
-          { name: 'Fuel Consolidated', path: '/admin/reports/fuel-consolidated' },
           { name: 'Fuel Refill Report', path: '/admin/reports/fuel-refill' },
           { name: 'Fuel Consumption', path: '/admin/reports/fuel-consumption' },
-          { name: 'Fuel Theft Report', path: '/admin/reports/fuel-theft' },
           { name: 'KMPL Mileage Report', path: '/admin/reports/kmpl-mileage' },
-          { name: 'LPH Engine Burn Rate', path: '/admin/reports/lph-burn-rate' }
+          { name: 'LPH Engine Burn Rate', path: '/admin/reports/lph-burn-rate' },
+          { name: 'Fuel Theft Report', path: '/admin/reports/fuel-theft' },
+          { name: 'Fuel Consolidated', path: '/admin/reports/fuel-consolidated' }
         ]
       }] : []),
       ...(hasFuelFeature ? [fuelAnalyticsItem] : []),
@@ -824,7 +824,7 @@ const Sidebar = ({ isOpen, toggleMobileSidebar, vehicles = [] }) => {
                   } else if (item.path === '/admin/audit-logs') {
                     customIsActive = location.pathname === item.path && !location.search.includes('archived=true');
                   } else if (item.name === 'Reports') {
-                    customIsActive = location.pathname.startsWith('/admin/reports') && location.pathname !== '/admin/reports/dashboard' && !isTripReportPath(location.pathname);
+                    customIsActive = location.pathname.startsWith('/admin/reports') && location.pathname !== '/admin/reports/dashboard' && !isTripReportPath(location.pathname) && !isFuelReportPath(location.pathname);
                   } else if (item.name === 'Dashboard') {
                     customIsActive = location.pathname === '/dashboard' || (!isSuperAdminOrDealer && location.pathname === '/admin/reports/dashboard');
                   } else if (hasSubItems) {

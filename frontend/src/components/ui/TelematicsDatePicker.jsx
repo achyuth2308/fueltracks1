@@ -34,7 +34,7 @@ export const toIsoDate = (displayDate) => {
   return displayDate;
 };
 
-const TelematicsDatePicker = ({ value, onChange, placeholder = 'DD-MM-YYYY' }) => {
+const TelematicsDatePicker = ({ value, onChange, placeholder = 'DD-MM-YYYY', inputStyle = {} }) => {
   const [isOpen, setIsOpen] = useState(false);
   const containerRef = useRef(null);
 
@@ -157,7 +157,8 @@ const TelematicsDatePicker = ({ value, onChange, placeholder = 'DD-MM-YYYY' }) =
           textAlign: 'center',
           cursor: 'pointer',
           outline: 'none',
-          boxSizing: 'border-box'
+          boxSizing: 'border-box',
+          ...inputStyle
         }}
       />
 

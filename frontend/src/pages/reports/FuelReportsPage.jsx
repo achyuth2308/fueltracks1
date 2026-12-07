@@ -5,7 +5,8 @@ import TelematicsTimePicker, { to12Hour } from '../../components/ui/TelematicsTi
 import {
   FileSpreadsheet, FileText, FileCode, Search, Loader2, Calendar, Info,
   Droplets, Flame, Gauge, Zap, TrendingUp, TrendingDown,
-  Truck, ArrowUpRight, CheckCircle2, AlertTriangle, ShieldAlert, ArrowUpDown
+  Truck, ArrowUpRight, CheckCircle2, AlertTriangle, ShieldAlert, ArrowUpDown,
+  ChevronRight, ChevronDown
 } from 'lucide-react';
 import axiosInstance from '../../api/axios';
 import { exportToExcel, exportToCSV, exportToPDF } from '../../utils/exportUtils';
@@ -45,6 +46,12 @@ const formatBannerDateTime = (dateStr, timeStr) => {
   const formattedDate = (y && m && d) ? `${d}-${m}-${y}` : dateStr;
   const time12 = to12Hour(timeStr);
   return `${time12} ${formattedDate}`;
+};
+
+const formatDisplayDate = (isoDate) => {
+  if (!isoDate) return '-';
+  const parts = String(isoDate).split('-');
+  return parts.length === 3 ? `${parts[2]}-${parts[1]}-${parts[0]}` : isoDate;
 };
 
 const FuelReportsPage = ({ type: propType }) => {
@@ -106,6 +113,9 @@ const FuelReportsPage = ({ type: propType }) => {
   const [categoryFilter, setCategoryFilter] = useState('ALL');
   const [sortField, setSortField] = useState('vehicle_name');
   const [sortDir, setSortDir] = useState('asc');
+  const [expandedVehicles, setExpandedVehicles] = useState({});
+  const [dailyBreakdowns, setDailyBreakdowns] = useState({});
+  const [loadingBreakdowns, setLoadingBreakdowns] = useState({});
 
   const handleSort = (field) => {
     if (sortField === field) {
@@ -116,13 +126,13 @@ const FuelReportsPage = ({ type: propType }) => {
     }
   };
 
-  const defaultToday = getTodayString();
-  const [activePreset, setActivePreset] = useState('today');
+  const defaultDate = reportType === 'consolidated' ? getYesterdayString() : getTodayString();
+  const [activePreset, setActivePreset] = useState(reportType === 'consolidated' ? 'yesterday' : 'today');
   const [filters, setFilters] = useState(() => ({
     vehicleId: searchParams.get('vehicleId') || '',
-    startDate: defaultToday,
+    startDate: defaultDate,
     startTime: '00:00',
-    endDate: defaultToday,
+    endDate: defaultDate,
     endTime: '23:59'
   }));
 
@@ -167,12 +177,69 @@ const FuelReportsPage = ({ type: propType }) => {
       const res = await axiosInstance.get(`/api/reports/consolidated?${params.toString()}`);
       if (res.data?.success) {
         setData(res.data.data || []);
+        setExpandedVehicles({});
+        setDailyBreakdowns({});
       }
     } catch (err) {
       console.error('Error fetching fuel report:', err);
       alert('Failed to generate fuel report');
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleToggleConsolidatedVehicle = async (vId) => {
+    if (!vId) return;
+    const willExpand = !expandedVehicles[vId];
+    setExpandedVehicles(willExpand ? { [vId]: true } : {});
+
+    const cacheKey = `${vId}|${filters.startDate}|${filters.endDate}`;
+    if (!willExpand || dailyBreakdowns[cacheKey]) return;
+
+    setLoadingBreakdowns(prev => ({ ...prev, [vId]: true }));
+    try {
+      const [sY, sM, sD] = filters.startDate.split('-');
+      const [eY, eM, eD] = filters.endDate.split('-');
+      const startIso = `${sY}-${sM}-${sD}T00:00:00+05:30`;
+      const endIso = `${eY}-${eM}-${eD}T23:59:59.999+05:30`;
+
+      const params = new URLSearchParams();
+      params.append('vehicleId', vId);
+      params.append('startDate', startIso);
+      params.append('endDate', endIso);
+      params.append('groupByDate', 'true');
+
+      const res = await axiosInstance.get(`/api/reports/consolidated?${params.toString()}`);
+      const rows = res.data?.success && Array.isArray(res.data.data) ? res.data.data : [];
+      if (rows.length > 0 && rows.every(r => r.date)) {
+        setDailyBreakdowns(prev => ({ ...prev, [cacheKey]: rows }));
+      } else {
+        // Fallback when backend returns single summary without `date` field
+        const dayList = [];
+        let cur = Date.parse(`${filters.endDate}T00:00:00+05:30`);
+        const minT = Date.parse(`${filters.startDate}T00:00:00+05:30`);
+        const todayIst = getLocalDateString(new Date());
+        while (cur >= minT && dayList.length < 31) {
+          const dStr = new Date(cur).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+          if (dStr < todayIst) dayList.push(dStr);
+          cur -= 86400000;
+        }
+        const dayResults = await Promise.all(
+          dayList.map(async (dStr) => {
+            const dRes = await axiosInstance.get(
+              `/api/reports/consolidated?vehicleId=${vId}&startDate=${dStr}T00:00:00%2B05:30&endDate=${dStr}T23:59:59.999%2B05:30`
+            ).catch(() => ({ data: { data: [] } }));
+            const item = Array.isArray(dRes.data?.data) ? dRes.data.data[0] : null;
+            return item ? { ...item, date: dStr } : null;
+          })
+        );
+        setDailyBreakdowns(prev => ({ ...prev, [cacheKey]: dayResults.filter(Boolean) }));
+      }
+    } catch (err) {
+      console.error('Failed to load vehicle daily breakdown:', err);
+      setDailyBreakdowns(prev => ({ ...prev, [cacheKey]: [] }));
+    } finally {
+      setLoadingBreakdowns(prev => ({ ...prev, [vId]: false }));
     }
   };
 
@@ -198,14 +265,41 @@ const FuelReportsPage = ({ type: propType }) => {
           ? urlVId
           : (fuelOnly.length > 0 ? fuelOnly[0].id : vList[0].id);
 
-        setFilters(prev => {
-          const nextFilters = { ...prev, vehicleId: reportType === 'consolidated' ? 'ALL' : initialVId };
-          handleFetchReport(nextFilters);
-          return nextFilters;
-        });
+        if (reportType === 'consolidated') {
+          const yest = getYesterdayString();
+          setActivePreset('yesterday');
+          setFilters(prev => {
+            const nextFilters = {
+              ...prev,
+              vehicleId: 'ALL',
+              startDate: yest,
+              endDate: yest,
+              startTime: '00:00',
+              endTime: '23:59'
+            };
+            handleFetchReport(nextFilters);
+            return nextFilters;
+          });
+        } else {
+          setFilters(prev => {
+            const nextFilters = { ...prev, vehicleId: initialVId };
+            handleFetchReport(nextFilters);
+            return nextFilters;
+          });
+        }
       } else if (vRes.status === 'fulfilled' && vRes.value?.success && vRes.value?.data) {
         setVehicles(vRes.value.data);
-        handleFetchReport();
+        if (reportType === 'consolidated') {
+          const yest = getYesterdayString();
+          setActivePreset('yesterday');
+          setFilters(prev => {
+            const nextFilters = { ...prev, vehicleId: 'ALL', startDate: yest, endDate: yest, startTime: '00:00', endTime: '23:59' };
+            handleFetchReport(nextFilters);
+            return nextFilters;
+          });
+        } else {
+          handleFetchReport();
+        }
       }
     }).catch(err => {
       console.error(err);
@@ -295,9 +389,14 @@ const FuelReportsPage = ({ type: propType }) => {
         matchesGroup = resolvedG === selG || gName === selG || matchArr || matchStr || matchRawStr || (!vMeta && !rawG);
       }
 
-      return matchesSearch && matchesCat && matchesGroup;
+      let matchesVehicle = true;
+      if (reportType === 'consolidated' && filters.vehicleId && filters.vehicleId !== 'ALL' && filters.vehicleId !== 'All') {
+        matchesVehicle = String(item.vehicle_id) === String(filters.vehicleId);
+      }
+
+      return matchesSearch && matchesCat && matchesGroup && matchesVehicle;
     });
-  }, [data, searchQuery, categoryFilter, selectedGroup, resolveVehicleGroup, vehicles]);
+  }, [data, searchQuery, categoryFilter, selectedGroup, resolveVehicleGroup, vehicles, reportType, filters.vehicleId]);
 
   // Sort filtered data based on user selection
   const sortedData = useMemo(() => {
@@ -774,15 +873,15 @@ const FuelReportsPage = ({ type: propType }) => {
                   handleFetchReport(updated, newG);
                 }}
                 style={{
-                  padding: '5px 8px',
+                  padding: '6px 10px',
                   borderRadius: '5px',
-                  border: '1px solid #CBD5E1',
+                  border: '1.5px solid #334155',
                   background: '#FFFFFF',
                   color: '#0F172A',
-                  fontSize: '11.5px',
-                  fontWeight: 600,
+                  fontSize: '12px',
+                  fontWeight: 800,
                   outline: 'none',
-                  minWidth: '130px'
+                  minWidth: '140px'
                 }}
               >
                 {groupOptions.map(gName => (
@@ -792,37 +891,10 @@ const FuelReportsPage = ({ type: propType }) => {
                 ))}
               </select>
 
-              <span style={{ fontSize: '12px', fontWeight: 600, color: '#475569' }}>Select Date:</span>
-              <TelematicsDatePicker
-                value={filters.startDate}
-                onChange={(isoDate) => {
-                  setActivePreset(null);
-                  setFilters(prev => ({ ...prev, startDate: isoDate, endDate: isoDate }));
-                }}
-              />
-              <button
-                type="button"
-                onClick={() => handleFetchReport({ ...filters, vehicleId: 'ALL' })}
-                disabled={loading}
-                style={{
-                  padding: '5px 16px',
-                  borderRadius: '4px',
-                  border: '1px solid #94A3B8',
-                  background: '#F8FAFC',
-                  color: '#0F172A',
-                  fontSize: '12px',
-                  fontWeight: 700,
-                  cursor: loading ? 'wait' : 'pointer'
-                }}
-              >
-                {loading ? <Loader2 size={12} className="animate-spin" /> : null}
-                Submit
-              </button>
-            </div>
-
-            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-              <span style={{ width: '22px', height: '14px', background: '#DC2626', display: 'inline-block', borderRadius: '2px' }} />
-              <span style={{ fontSize: '12px', fontWeight: 700, color: '#0F172A' }}>No Data Vehicles</span>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                <span style={{ width: '22px', height: '14px', background: '#DC2626', display: 'inline-block', borderRadius: '2px' }} />
+                <span style={{ fontSize: '12px', fontWeight: 700, color: '#0F172A' }}>No Data Vehicles</span>
+              </div>
             </div>
           </div>
         ) : (
@@ -1294,7 +1366,118 @@ const FuelReportsPage = ({ type: propType }) => {
         </div>
       )}
 
-      {/* 3. Excel Format Data Table */}
+      {/* 2.5 Consolidated Search Bar & Dark/Bold Date Selection right after Summary */}
+      {reportType === 'consolidated' && (
+        <>
+          <style>{`.consolidated-dark-search::placeholder { color: #334155; font-weight: 700; opacity: 1; }`}</style>
+          <div style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: '10px',
+            background: '#FFFFFF',
+            borderRadius: '5px',
+            border: '1.5px solid #1E293B',
+            padding: '8px 12px',
+            boxShadow: '0 1px 3px rgba(15,23,42,0.08)',
+            flexShrink: 0
+          }}>
+            <div style={{ position: 'relative', display: 'flex', alignItems: 'center', flex: '1 1 240px', maxWidth: '340px' }}>
+              <Search size={15} color="#0F172A" strokeWidth={2.5} style={{ position: 'absolute', left: '10px', pointerEvents: 'none' }} />
+              <input
+                type="text"
+                className="consolidated-dark-search"
+                placeholder="Search vehicle / plate..."
+                value={searchQuery}
+                onChange={e => setSearchQuery(e.target.value)}
+                style={{
+                  width: '100%',
+                  padding: '7px 10px 7px 32px',
+                  borderRadius: '5px',
+                  border: '1.5px solid #1E293B',
+                  background: '#FFFFFF',
+                  color: '#0F172A',
+                  fontSize: '12.5px',
+                  fontWeight: 800,
+                  outline: 'none'
+                }}
+              />
+            </div>
+
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                <span style={{ fontSize: '12.5px', fontWeight: 800, color: '#0F172A' }}>From:</span>
+                <TelematicsDatePicker
+                  value={filters.startDate}
+                  onChange={(isoDate) => {
+                    setActivePreset(null);
+                    setFilters(prev => ({
+                      ...prev,
+                      startDate: isoDate,
+                      endDate: prev.endDate && isoDate > prev.endDate ? isoDate : prev.endDate,
+                    }));
+                  }}
+                  inputStyle={{
+                    border: '1.5px solid #1E293B',
+                    color: '#0F172A',
+                    fontWeight: 800,
+                    fontSize: '12.5px',
+                    padding: '6px 10px'
+                  }}
+                />
+              </div>
+
+              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                <span style={{ fontSize: '12.5px', fontWeight: 800, color: '#0F172A' }}>To:</span>
+                <TelematicsDatePicker
+                  value={filters.endDate}
+                  onChange={(isoDate) => {
+                    setActivePreset(null);
+                    setFilters(prev => ({
+                      ...prev,
+                      endDate: isoDate,
+                      startDate: prev.startDate && isoDate < prev.startDate ? isoDate : prev.startDate,
+                    }));
+                  }}
+                  inputStyle={{
+                    border: '1.5px solid #1E293B',
+                    color: '#0F172A',
+                    fontWeight: 800,
+                    fontSize: '12.5px',
+                    padding: '6px 10px'
+                  }}
+                />
+              </div>
+
+              <button
+                type="button"
+                onClick={() => handleFetchReport({ ...filters, vehicleId: 'ALL' })}
+                disabled={loading}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                  padding: '6px 18px',
+                  borderRadius: '5px',
+                  border: '1.5px solid #0F172A',
+                  background: '#0F172A',
+                  color: '#FFFFFF',
+                  fontSize: '12.5px',
+                  fontWeight: 800,
+                  cursor: loading ? 'wait' : 'pointer',
+                  letterSpacing: '0.02em'
+                }}
+              >
+                {loading ? <Loader2 size={13} className="animate-spin" /> : null}
+                Submit
+              </button>
+            </div>
+          </div>
+        </>
+      )}
+
+      {/* 3. Clean Excel Format Data Table (Every Vehicle Total Row + Single-Open Date Dropdown) */}
       <div style={{
         flex: 1,
         minHeight: 0,
@@ -1318,79 +1501,79 @@ const FuelReportsPage = ({ type: propType }) => {
             <div style={{ fontSize: '11.5px', color: '#64748B' }}>Try selecting another date range or vehicle.</div>
           </div>
         ) : (
-          <div className="report-table-wrap" style={{ flex: 1, minHeight: 0, overflowY: 'auto', overflowX: 'hidden' }}>
+          <div className="report-table-wrap" style={{ flex: 1, minHeight: 0, overflowY: 'auto', overflowX: 'auto' }}>
             <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '11px', color: '#0F172A' }}>
               <thead style={{ position: 'sticky', top: 0, zIndex: 10 }}>
                 {reportType === 'consolidated' ? (
                   <tr style={{ background: '#0F172A' }}>
-                    <th onClick={() => handleSort('org_name')} style={{ padding: '6px 8px', background: '#0F172A', color: '#FFFFFF', fontWeight: 800, fontSize: '10px', textTransform: 'uppercase', letterSpacing: '0.03em', border: '1px solid rgba(255,255,255,0.18)', cursor: 'pointer', userSelect: 'none', whiteSpace: 'nowrap' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '3px' }}>Organization Name <ArrowUpDown size={10} /></div>
+                    <th onClick={() => handleSort('org_name')} style={{ padding: '6px 8px', background: '#0F172A', color: '#FFFFFF', fontWeight: 800, fontSize: '10px', textTransform: 'uppercase', letterSpacing: '0.03em', border: '1px solid rgba(255,255,255,0.18)', cursor: 'pointer', userSelect: 'none', whiteSpace: 'normal', lineHeight: 1.2 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}><span>Organization<br />Name</span> <ArrowUpDown size={10} style={{ flexShrink: 0 }} /></div>
                     </th>
-                    <th onClick={() => handleSort('vehicle_name')} style={{ padding: '6px 8px', background: '#0F172A', color: '#FFFFFF', fontWeight: 800, fontSize: '10px', textTransform: 'uppercase', letterSpacing: '0.03em', border: '1px solid rgba(255,255,255,0.18)', cursor: 'pointer', userSelect: 'none', whiteSpace: 'nowrap' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '3px' }}>Vehicle Name <ArrowUpDown size={10} /></div>
+                    <th onClick={() => handleSort('vehicle_name')} style={{ padding: '6px 8px', background: '#0F172A', color: '#FFFFFF', fontWeight: 800, fontSize: '10px', textTransform: 'uppercase', letterSpacing: '0.03em', border: '1px solid rgba(255,255,255,0.18)', cursor: 'pointer', userSelect: 'none', whiteSpace: 'normal', lineHeight: 1.2 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}><span>Vehicle<br />Name</span> <ArrowUpDown size={10} style={{ flexShrink: 0 }} /></div>
                     </th>
-                    <th onClick={() => handleSort('vehicle_mode')} style={{ padding: '6px 8px', background: '#0F172A', color: '#FFFFFF', fontWeight: 800, fontSize: '10px', textTransform: 'uppercase', letterSpacing: '0.03em', border: '1px solid rgba(255,255,255,0.18)', cursor: 'pointer', userSelect: 'none', textAlign: 'center', whiteSpace: 'nowrap' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '3px' }}>Vehicle Mode <ArrowUpDown size={10} /></div>
+                    <th onClick={() => handleSort('vehicle_mode')} style={{ padding: '6px 8px', background: '#0F172A', color: '#FFFFFF', fontWeight: 800, fontSize: '10px', textTransform: 'uppercase', letterSpacing: '0.03em', border: '1px solid rgba(255,255,255,0.18)', cursor: 'pointer', userSelect: 'none', textAlign: 'center', whiteSpace: 'normal', lineHeight: 1.2 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '4px' }}><span>Vehicle<br />Mode</span> <ArrowUpDown size={10} style={{ flexShrink: 0 }} /></div>
                     </th>
-                    <th onClick={() => handleSort('vehicle_model')} style={{ padding: '6px 8px', background: '#0F172A', color: '#FFFFFF', fontWeight: 800, fontSize: '10px', textTransform: 'uppercase', letterSpacing: '0.03em', border: '1px solid rgba(255,255,255,0.18)', cursor: 'pointer', userSelect: 'none', textAlign: 'center', whiteSpace: 'nowrap' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '3px' }}>Vehicle Model <ArrowUpDown size={10} /></div>
+                    <th onClick={() => handleSort('vehicle_model')} style={{ padding: '6px 8px', background: '#0F172A', color: '#FFFFFF', fontWeight: 800, fontSize: '10px', textTransform: 'uppercase', letterSpacing: '0.03em', border: '1px solid rgba(255,255,255,0.18)', cursor: 'pointer', userSelect: 'none', textAlign: 'center', whiteSpace: 'normal', lineHeight: 1.2 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '4px' }}><span>Vehicle<br />Model</span> <ArrowUpDown size={10} style={{ flexShrink: 0 }} /></div>
                     </th>
                     <th style={{ padding: '6px 8px', background: '#0F172A', color: '#FFFFFF', fontWeight: 800, fontSize: '10px', textTransform: 'uppercase', letterSpacing: '0.03em', border: '1px solid rgba(255,255,255,0.18)', textAlign: 'center', whiteSpace: 'nowrap' }}>
                       Sensor
                     </th>
-                    <th onClick={() => handleSort('start_fuel')} style={{ padding: '6px 8px', background: '#0F172A', color: '#FFFFFF', fontWeight: 800, fontSize: '10px', textTransform: 'uppercase', letterSpacing: '0.03em', border: '1px solid rgba(255,255,255,0.18)', textAlign: 'right', cursor: 'pointer', userSelect: 'none', whiteSpace: 'nowrap' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '3px' }}>Start Fuel <ArrowUpDown size={10} /></div>
+                    <th onClick={() => handleSort('start_fuel')} style={{ padding: '6px 8px', background: '#0F172A', color: '#FFFFFF', fontWeight: 800, fontSize: '10px', textTransform: 'uppercase', letterSpacing: '0.03em', border: '1px solid rgba(255,255,255,0.18)', textAlign: 'right', cursor: 'pointer', userSelect: 'none', whiteSpace: 'normal', lineHeight: 1.2 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '4px' }}><span>Start<br />Fuel</span> <ArrowUpDown size={10} style={{ flexShrink: 0 }} /></div>
                     </th>
-                    <th onClick={() => handleSort('end_fuel')} style={{ padding: '6px 8px', background: '#0F172A', color: '#FFFFFF', fontWeight: 800, fontSize: '10px', textTransform: 'uppercase', letterSpacing: '0.03em', border: '1px solid rgba(255,255,255,0.18)', textAlign: 'right', cursor: 'pointer', userSelect: 'none', whiteSpace: 'nowrap' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '3px' }}>End Fuel <ArrowUpDown size={10} /></div>
+                    <th onClick={() => handleSort('end_fuel')} style={{ padding: '6px 8px', background: '#0F172A', color: '#FFFFFF', fontWeight: 800, fontSize: '10px', textTransform: 'uppercase', letterSpacing: '0.03em', border: '1px solid rgba(255,255,255,0.18)', textAlign: 'right', cursor: 'pointer', userSelect: 'none', whiteSpace: 'normal', lineHeight: 1.2 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '4px' }}><span>End<br />Fuel</span> <ArrowUpDown size={10} style={{ flexShrink: 0 }} /></div>
                     </th>
-                    <th onClick={() => handleSort('refill')} style={{ padding: '6px 8px', background: '#0F172A', color: '#FFFFFF', fontWeight: 800, fontSize: '10px', textTransform: 'uppercase', letterSpacing: '0.03em', border: '1px solid rgba(255,255,255,0.18)', textAlign: 'right', cursor: 'pointer', userSelect: 'none', whiteSpace: 'nowrap' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '3px' }}>Fuel Filling <ArrowUpDown size={10} /></div>
+                    <th onClick={() => handleSort('refill')} style={{ padding: '6px 8px', background: '#0F172A', color: '#FFFFFF', fontWeight: 800, fontSize: '10px', textTransform: 'uppercase', letterSpacing: '0.03em', border: '1px solid rgba(255,255,255,0.18)', textAlign: 'right', cursor: 'pointer', userSelect: 'none', whiteSpace: 'normal', lineHeight: 1.2 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '4px' }}><span>Fuel<br />Filling</span> <ArrowUpDown size={10} style={{ flexShrink: 0 }} /></div>
                     </th>
-                    <th onClick={() => handleSort('theft')} style={{ padding: '6px 8px', background: '#0F172A', color: '#FFFFFF', fontWeight: 800, fontSize: '10px', textTransform: 'uppercase', letterSpacing: '0.03em', border: '1px solid rgba(255,255,255,0.18)', textAlign: 'right', cursor: 'pointer', userSelect: 'none', whiteSpace: 'nowrap' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '3px' }}>Fuel Theft <ArrowUpDown size={10} /></div>
+                    <th onClick={() => handleSort('theft')} style={{ padding: '6px 8px', background: '#0F172A', color: '#FFFFFF', fontWeight: 800, fontSize: '10px', textTransform: 'uppercase', letterSpacing: '0.03em', border: '1px solid rgba(255,255,255,0.18)', textAlign: 'right', cursor: 'pointer', userSelect: 'none', whiteSpace: 'normal', lineHeight: 1.2 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '4px' }}><span>Fuel<br />Theft</span> <ArrowUpDown size={10} style={{ flexShrink: 0 }} /></div>
                     </th>
-                    <th onClick={() => handleSort('consumption')} style={{ padding: '6px 8px', background: '#0F172A', color: '#FFFFFF', fontWeight: 800, fontSize: '10px', textTransform: 'uppercase', letterSpacing: '0.03em', border: '1px solid rgba(255,255,255,0.18)', textAlign: 'right', cursor: 'pointer', userSelect: 'none', whiteSpace: 'nowrap' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '3px' }}>Fuel Consumption <ArrowUpDown size={10} /></div>
+                    <th onClick={() => handleSort('consumption')} style={{ padding: '6px 8px', background: '#0F172A', color: '#FFFFFF', fontWeight: 800, fontSize: '10px', textTransform: 'uppercase', letterSpacing: '0.03em', border: '1px solid rgba(255,255,255,0.18)', textAlign: 'right', cursor: 'pointer', userSelect: 'none', whiteSpace: 'normal', lineHeight: 1.2 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '4px' }}><span>Fuel<br />Consumption</span> <ArrowUpDown size={10} style={{ flexShrink: 0 }} /></div>
                     </th>
-                    <th style={{ padding: '6px 8px', background: '#0F172A', color: '#FFFFFF', fontWeight: 800, fontSize: '10px', textTransform: 'uppercase', letterSpacing: '0.03em', border: '1px solid rgba(255,255,255,0.18)', textAlign: 'right', whiteSpace: 'nowrap' }}>
-                      Start Kms
+                    <th style={{ padding: '6px 8px', background: '#0F172A', color: '#FFFFFF', fontWeight: 800, fontSize: '10px', textTransform: 'uppercase', letterSpacing: '0.03em', border: '1px solid rgba(255,255,255,0.18)', textAlign: 'right', whiteSpace: 'normal', lineHeight: 1.2 }}>
+                      Start<br />Kms
                     </th>
-                    <th style={{ padding: '6px 8px', background: '#0F172A', color: '#FFFFFF', fontWeight: 800, fontSize: '10px', textTransform: 'uppercase', letterSpacing: '0.03em', border: '1px solid rgba(255,255,255,0.18)', textAlign: 'right', whiteSpace: 'nowrap' }}>
-                      End Kms
+                    <th style={{ padding: '6px 8px', background: '#0F172A', color: '#FFFFFF', fontWeight: 800, fontSize: '10px', textTransform: 'uppercase', letterSpacing: '0.03em', border: '1px solid rgba(255,255,255,0.18)', textAlign: 'right', whiteSpace: 'normal', lineHeight: 1.2 }}>
+                      End<br />Kms
                     </th>
-                    <th onClick={() => handleSort('distance')} style={{ padding: '6px 8px', background: '#0F172A', color: '#FFFFFF', fontWeight: 800, fontSize: '10px', textTransform: 'uppercase', letterSpacing: '0.03em', border: '1px solid rgba(255,255,255,0.18)', textAlign: 'right', cursor: 'pointer', userSelect: 'none', whiteSpace: 'nowrap' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '3px' }}>Distance Travelled <ArrowUpDown size={10} /></div>
+                    <th onClick={() => handleSort('distance')} style={{ padding: '6px 8px', background: '#0F172A', color: '#FFFFFF', fontWeight: 800, fontSize: '10px', textTransform: 'uppercase', letterSpacing: '0.03em', border: '1px solid rgba(255,255,255,0.18)', textAlign: 'right', cursor: 'pointer', userSelect: 'none', whiteSpace: 'normal', lineHeight: 1.2 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '4px' }}><span>Distance<br />Travelled</span> <ArrowUpDown size={10} style={{ flexShrink: 0 }} /></div>
                     </th>
                     <th onClick={() => handleSort('kmpl')} style={{ padding: '6px 8px', background: '#0F172A', color: '#FFFFFF', fontWeight: 800, fontSize: '10px', textTransform: 'uppercase', letterSpacing: '0.03em', border: '1px solid rgba(255,255,255,0.18)', textAlign: 'center', cursor: 'pointer', userSelect: 'none', whiteSpace: 'nowrap' }}>
                       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '3px' }}>Kmpl <ArrowUpDown size={10} /></div>
                     </th>
-                    <th onClick={() => handleSort('running_sec')} style={{ padding: '6px 8px', background: '#0F172A', color: '#FFFFFF', fontWeight: 800, fontSize: '10px', textTransform: 'uppercase', letterSpacing: '0.03em', border: '1px solid rgba(255,255,255,0.18)', textAlign: 'center', cursor: 'pointer', userSelect: 'none', whiteSpace: 'nowrap' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '3px' }}>Running Hrs <ArrowUpDown size={10} /></div>
+                    <th onClick={() => handleSort('running_sec')} style={{ padding: '6px 8px', background: '#0F172A', color: '#FFFFFF', fontWeight: 800, fontSize: '10px', textTransform: 'uppercase', letterSpacing: '0.03em', border: '1px solid rgba(255,255,255,0.18)', textAlign: 'center', cursor: 'pointer', userSelect: 'none', whiteSpace: 'normal', lineHeight: 1.2 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '4px' }}><span>Running<br />Hrs</span> <ArrowUpDown size={10} style={{ flexShrink: 0 }} /></div>
                     </th>
-                    <th onClick={() => handleSort('engine_sec')} style={{ padding: '6px 8px', background: '#0F172A', color: '#FFFFFF', fontWeight: 800, fontSize: '10px', textTransform: 'uppercase', letterSpacing: '0.03em', border: '1px solid rgba(255,255,255,0.18)', textAlign: 'center', cursor: 'pointer', userSelect: 'none', whiteSpace: 'nowrap' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '3px' }}>Engine ON Hours <ArrowUpDown size={10} /></div>
+                    <th onClick={() => handleSort('engine_sec')} style={{ padding: '6px 8px', background: '#0F172A', color: '#FFFFFF', fontWeight: 800, fontSize: '10px', textTransform: 'uppercase', letterSpacing: '0.03em', border: '1px solid rgba(255,255,255,0.18)', textAlign: 'center', cursor: 'pointer', userSelect: 'none', whiteSpace: 'normal', lineHeight: 1.2 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '4px' }}><span>Engine ON<br />Hours</span> <ArrowUpDown size={10} style={{ flexShrink: 0 }} /></div>
                     </th>
-                    <th style={{ padding: '6px 8px', background: '#0F172A', color: '#FFFFFF', fontWeight: 800, fontSize: '10px', textTransform: 'uppercase', letterSpacing: '0.03em', border: '1px solid rgba(255,255,255,0.18)', textAlign: 'center', whiteSpace: 'nowrap' }}>
-                      Secondary Engine Hrs
+                    <th style={{ padding: '6px 8px', background: '#0F172A', color: '#FFFFFF', fontWeight: 800, fontSize: '10px', textTransform: 'uppercase', letterSpacing: '0.03em', border: '1px solid rgba(255,255,255,0.18)', textAlign: 'center', whiteSpace: 'normal', lineHeight: 1.2 }}>
+                      Secondary<br />Engine Hrs
                     </th>
-                    <th onClick={() => handleSort('idle_sec')} style={{ padding: '6px 8px', background: '#0F172A', color: '#FFFFFF', fontWeight: 800, fontSize: '10px', textTransform: 'uppercase', letterSpacing: '0.03em', border: '1px solid rgba(255,255,255,0.18)', textAlign: 'center', cursor: 'pointer', userSelect: 'none', whiteSpace: 'nowrap' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '3px' }}>Engine Idle Hrs <ArrowUpDown size={10} /></div>
+                    <th onClick={() => handleSort('idle_sec')} style={{ padding: '6px 8px', background: '#0F172A', color: '#FFFFFF', fontWeight: 800, fontSize: '10px', textTransform: 'uppercase', letterSpacing: '0.03em', border: '1px solid rgba(255,255,255,0.18)', textAlign: 'center', cursor: 'pointer', userSelect: 'none', whiteSpace: 'normal', lineHeight: 1.2 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '4px' }}><span>Engine<br />Idle Hrs</span> <ArrowUpDown size={10} style={{ flexShrink: 0 }} /></div>
                     </th>
-                    <th onClick={() => handleSort('lph')} style={{ padding: '6px 8px', background: '#0F172A', color: '#FFFFFF', fontWeight: 800, fontSize: '10px', textTransform: 'uppercase', letterSpacing: '0.03em', border: '1px solid rgba(255,255,255,0.18)', textAlign: 'center', cursor: 'pointer', userSelect: 'none', whiteSpace: 'nowrap' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '3px' }}>Ltr Per Hr <ArrowUpDown size={10} /></div>
+                    <th onClick={() => handleSort('lph')} style={{ padding: '6px 8px', background: '#0F172A', color: '#FFFFFF', fontWeight: 800, fontSize: '10px', textTransform: 'uppercase', letterSpacing: '0.03em', border: '1px solid rgba(255,255,255,0.18)', textAlign: 'center', cursor: 'pointer', userSelect: 'none', whiteSpace: 'normal', lineHeight: 1.2 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '4px' }}><span>Ltr Per<br />Hr</span> <ArrowUpDown size={10} style={{ flexShrink: 0 }} /></div>
                     </th>
-                    <th style={{ padding: '6px 8px', background: '#0F172A', color: '#FFFFFF', fontWeight: 800, fontSize: '10px', textTransform: 'uppercase', letterSpacing: '0.03em', border: '1px solid rgba(255,255,255,0.18)', textAlign: 'center', whiteSpace: 'nowrap' }}>
-                      Start Loc
+                    <th style={{ padding: '6px 8px', background: '#0F172A', color: '#FFFFFF', fontWeight: 800, fontSize: '10px', textTransform: 'uppercase', letterSpacing: '0.03em', border: '1px solid rgba(255,255,255,0.18)', textAlign: 'center', whiteSpace: 'normal', lineHeight: 1.2 }}>
+                      Start<br />Loc
                     </th>
-                    <th style={{ padding: '6px 8px', background: '#0F172A', color: '#FFFFFF', fontWeight: 800, fontSize: '10px', textTransform: 'uppercase', letterSpacing: '0.03em', border: '1px solid rgba(255,255,255,0.18)', textAlign: 'center', whiteSpace: 'nowrap' }}>
-                      End Loc
+                    <th style={{ padding: '6px 8px', background: '#0F172A', color: '#FFFFFF', fontWeight: 800, fontSize: '10px', textTransform: 'uppercase', letterSpacing: '0.03em', border: '1px solid rgba(255,255,255,0.18)', textAlign: 'center', whiteSpace: 'normal', lineHeight: 1.2 }}>
+                      End<br />Loc
                     </th>
-                    <th style={{ padding: '6px 8px', background: '#0F172A', color: '#FFFFFF', fontWeight: 800, fontSize: '10px', textTransform: 'uppercase', letterSpacing: '0.03em', border: '1px solid rgba(255,255,255,0.18)', textAlign: 'center', whiteSpace: 'nowrap' }}>
-                      Driver Name
+                    <th style={{ padding: '6px 8px', background: '#0F172A', color: '#FFFFFF', fontWeight: 800, fontSize: '10px', textTransform: 'uppercase', letterSpacing: '0.03em', border: '1px solid rgba(255,255,255,0.18)', textAlign: 'center', whiteSpace: 'normal', lineHeight: 1.2 }}>
+                      Driver<br />Name
                     </th>
-                    <th style={{ padding: '6px 8px', background: '#0F172A', color: '#FFFFFF', fontWeight: 800, fontSize: '10px', textTransform: 'uppercase', letterSpacing: '0.03em', border: '1px solid rgba(255,255,255,0.18)', textAlign: 'center', whiteSpace: 'nowrap' }}>
-                      Driver Mobile Number
+                    <th style={{ padding: '6px 8px', background: '#0F172A', color: '#FFFFFF', fontWeight: 800, fontSize: '10px', textTransform: 'uppercase', letterSpacing: '0.03em', border: '1px solid rgba(255,255,255,0.18)', textAlign: 'center', whiteSpace: 'normal', lineHeight: 1.2 }}>
+                      Driver Mobile<br />Number
                     </th>
                     <th style={{ padding: '6px 8px', background: '#0F172A', color: '#FFFFFF', fontWeight: 800, fontSize: '10px', textTransform: 'uppercase', letterSpacing: '0.03em', border: '1px solid rgba(255,255,255,0.18)', textAlign: 'left', whiteSpace: 'nowrap' }}>
                       Remarks
@@ -1445,7 +1628,7 @@ const FuelReportsPage = ({ type: propType }) => {
                         <th style={{ padding: '6px 8px', background: '#0F172A', color: '#FFFFFF', fontWeight: 800, fontSize: '10.5px', textTransform: 'uppercase', letterSpacing: '0.03em', border: '1px solid rgba(255,255,255,0.18)', textAlign: 'center' }}>Working Time</th>
                         <th style={{ padding: '6px 8px', background: '#0F172A', color: '#FFFFFF', fontWeight: 800, fontSize: '10.5px', textTransform: 'uppercase', letterSpacing: '0.03em', border: '1px solid rgba(255,255,255,0.18)', textAlign: 'center' }}>Idle Time</th>
                         <th style={{ padding: '6px 8px', background: '#0F172A', color: '#FFFFFF', fontWeight: 800, fontSize: '10.5px', textTransform: 'uppercase', letterSpacing: '0.03em', border: '1px solid rgba(255,255,255,0.18)', textAlign: 'right' }}>Fuel Consumed</th>
-                        <th style={{ padding: '6px 8px', background: '#0F172A', color: '#FFFFFF', fontWeight: 800, fontSize: '10.5px', textTransform: 'uppercase', letterSpacing: '0.03em', border: '1px solid rgba(255,255,255,0.18)', textAlign: 'center' }}>Burn Rate</th>
+                        <th style={{ padding: '6px 8px', background: '#0F172A', color: '#FFFFFF', fontWeight: 800, fontSize: '10.5px', textTransform: 'uppercase', letterSpacing: '0.03em', border: '1px solid rgba(255,255,255,0.18)', textAlign: 'center' }}>Burn Rate (L/h)</th>
                         <th style={{ padding: '6px 8px', background: '#0F172A', color: '#FFFFFF', fontWeight: 800, fontSize: '10.5px', textTransform: 'uppercase', letterSpacing: '0.03em', border: '1px solid rgba(255,255,255,0.18)', textAlign: 'center' }}>Efficiency</th>
                         <th style={{ padding: '6px 8px', background: '#0F172A', color: '#FFFFFF', fontWeight: 800, fontSize: '10.5px', textTransform: 'uppercase', letterSpacing: '0.03em', border: '1px solid rgba(255,255,255,0.18)', textAlign: 'right' }}>Current Fuel</th>
                       </>
@@ -1490,137 +1673,285 @@ const FuelReportsPage = ({ type: propType }) => {
 
                       const textColor = isNoData ? '#DC2626' : undefined;
                       const bg = idx % 2 === 0 ? '#FFFFFF' : '#F8FAFC';
+                      const vId = row.vehicle_id;
+                      const isExpanded = !!expandedVehicles[vId];
+                      const isLoadingDays = !!loadingBreakdowns[vId];
+                      const cacheKey = `${vId}|${filters.startDate}|${filters.endDate}`;
+                      const dayRows = dailyBreakdowns[cacheKey] || [];
+                      const driverName = vMeta?.driver_name || row.driver_name || '-';
+                      const driverPhone = vMeta?.driver_phone || row.driver_phone || '-';
 
                       return (
-                        <tr
-                          key={row.vehicle_id || idx}
-                          style={{
-                            background: bg,
-                            color: textColor || '#0F172A',
-                            transition: 'background 0.1s ease'
-                          }}
-                          onMouseEnter={e => e.currentTarget.style.background = isNoData ? '#FEE2E2' : '#F0F9FF'}
-                          onMouseLeave={e => e.currentTarget.style.background = bg}
-                        >
-                          {/* 1. Organization Name */}
-                          <td style={{ padding: '6px 8px', border: '1px solid #CBD5E1', color: textColor || '#0F172A', fontWeight: 600, whiteSpace: 'nowrap' }}>
-                            {resolveVehicleGroup(row.vehicle_id, row)}
-                          </td>
-                          {/* 2. Vehicle Name */}
-                          <td style={{ padding: '6px 8px', border: '1px solid #CBD5E1', color: textColor || '#0F172A', fontWeight: 700, whiteSpace: 'nowrap' }}>
-                            {row.vehicle_name || row.plate || '-'}
-                          </td>
-                          {/* 3. Vehicle Mode */}
-                          <td style={{ padding: '6px 8px', border: '1px solid #CBD5E1', color: textColor || '#475569', textAlign: 'center', fontSize: '11px', whiteSpace: 'nowrap' }}>
-                            {cat === 'moving' ? 'Moving Vehicle' : cat === 'generator' ? 'Generator DG' : cat === 'machinery' ? 'Machinery Asset' : 'Dispenser Bowser'}
-                          </td>
-                          {/* 4. Vehicle Model */}
-                          <td style={{ padding: '6px 8px', border: '1px solid #CBD5E1', color: textColor || '#334155', textAlign: 'center', fontSize: '11px', whiteSpace: 'nowrap' }}>
-                            {vModel}
-                          </td>
-                          {/* 5. Sensor */}
-                          <td style={{ padding: '6px 8px', border: '1px solid #CBD5E1', color: textColor || '#334155', textAlign: 'center', fontFamily: 'monospace' }}>
-                            {vMeta?.metadata?.sensorCount || 1}
-                          </td>
-                          {/* 6. Start Fuel */}
-                          <td style={{ padding: '6px 8px', border: '1px solid #CBD5E1', color: textColor || '#0F172A', textAlign: 'right', fontFamily: 'monospace' }}>
-                            {row.start_fuel != null ? parseFloat(row.start_fuel).toFixed(2) : '0.00'}
-                          </td>
-                          {/* 7. End Fuel */}
-                          <td style={{ padding: '6px 8px', border: '1px solid #CBD5E1', color: textColor || '#0F172A', textAlign: 'right', fontFamily: 'monospace' }}>
-                            {row.end_fuel != null ? parseFloat(row.end_fuel).toFixed(2) : '0.00'}
-                          </td>
-                          {/* 8. Fuel Filling */}
-                          <td style={{ padding: '6px 8px', border: '1px solid #CBD5E1', color: textColor || '#059669', textAlign: 'right', fontFamily: 'monospace', fontWeight: refill > 0 ? 700 : 400 }}>
-                            {refill.toFixed(2)}
-                          </td>
-                          {/* 9. Fuel Theft */}
-                          <td style={{ padding: '6px 8px', border: '1px solid #CBD5E1', color: textColor || (theft > 0 ? '#DC2626' : '#64748B'), textAlign: 'right', fontFamily: 'monospace', fontWeight: theft > 0 ? 700 : 400 }}>
-                            {theft.toFixed(2)}
-                          </td>
-                          {/* 10. Fuel Consumption */}
-                          <td style={{ padding: '6px 8px', border: '1px solid #CBD5E1', color: textColor || '#EA580C', textAlign: 'right', fontFamily: 'monospace', fontWeight: consumed > 0 ? 700 : 400 }}>
-                            {consumed != null ? parseFloat(consumed).toFixed(2) : '0.00'}
-                          </td>
-                          {/* 11. Start Kms */}
-                          <td style={{ padding: '6px 8px', border: '1px solid #CBD5E1', color: textColor || '#334155', textAlign: 'right', fontFamily: 'monospace' }}>
-                            {startKms}
-                          </td>
-                          {/* 12. End Kms */}
-                          <td style={{ padding: '6px 8px', border: '1px solid #CBD5E1', color: textColor || '#334155', textAlign: 'right', fontFamily: 'monospace' }}>
-                            {endKms}
-                          </td>
-                          {/* 13. Distance Travelled */}
-                          <td style={{ padding: '6px 8px', border: '1px solid #CBD5E1', color: textColor || '#0F172A', textAlign: 'right', fontFamily: 'monospace', fontWeight: dist > 0 ? 700 : 400 }}>
-                            {dist > 0 ? (dist % 1 === 0 ? dist.toFixed(0) : dist.toFixed(1)) : '0'}
-                          </td>
-                          {/* 14. Kmpl */}
-                          <td style={{ padding: '6px 8px', border: '1px solid #CBD5E1', color: textColor || '#4F46E5', textAlign: 'center', fontFamily: 'monospace', fontWeight: kmpl > 0 ? 700 : 400 }}>
-                            {kmpl != null && kmpl > 0 ? kmpl.toFixed(2) : '-'}
-                          </td>
-                          {/* 15. Running Hrs */}
-                          <td style={{ padding: '6px 8px', border: '1px solid #CBD5E1', color: textColor || '#0F172A', textAlign: 'center', fontFamily: 'monospace' }}>
-                            {formatHMS(row.running_seconds)}
-                          </td>
-                          {/* 16. Engine ON Hours */}
-                          <td style={{ padding: '6px 8px', border: '1px solid #CBD5E1', color: textColor || '#0284C7', textAlign: 'center', fontFamily: 'monospace' }}>
-                            {formatHMS(row.engine_on_seconds || ((parseFloat(row.running_seconds) || 0) + (parseFloat(row.idle_seconds) || 0)))}
-                          </td>
-                          {/* 17. Secondary Engine Hrs */}
-                          <td style={{ padding: '6px 8px', border: '1px solid #CBD5E1', color: textColor || '#64748B', textAlign: 'center', fontFamily: 'monospace' }}>
-                            00:00:00
-                          </td>
-                          {/* 18. Engine Idle Hrs */}
-                          <td style={{ padding: '6px 8px', border: '1px solid #CBD5E1', color: textColor || '#D97706', textAlign: 'center', fontFamily: 'monospace' }}>
-                            {formatHMS(row.idle_seconds)}
-                          </td>
-                          {/* 19. Ltr Per Hr */}
-                          <td style={{ padding: '6px 8px', border: '1px solid #CBD5E1', color: textColor || '#0F766E', textAlign: 'center', fontFamily: 'monospace' }}>
-                            {lph != null && lph > 0 ? (lph % 1 === 0 ? lph.toFixed(0) : lph.toFixed(2)) : '0'}
-                          </td>
-                          {/* 20. Start Loc */}
-                          <td style={{ padding: '6px 8px', border: '1px solid #CBD5E1', textAlign: 'center', fontSize: '11px', whiteSpace: 'nowrap' }}>
-                            {row.start_lat && row.start_lng ? (
-                              <a
-                                href={`https://www.google.com/maps?q=${row.start_lat},${row.start_lng}`}
-                                target="_blank"
-                                rel="noreferrer"
-                                style={{ color: '#0284C7', textDecoration: 'underline', fontWeight: 600 }}
-                              >
-                                Link
-                              </a>
+                        <React.Fragment key={vId || idx}>
+                          <tr
+                            onClick={() => handleToggleConsolidatedVehicle(vId)}
+                            title="Click anywhere on this vehicle row to view/hide date-wise breakdown"
+                            style={{
+                              background: isExpanded ? '#EFF6FF' : bg,
+                              color: textColor || '#0F172A',
+                              cursor: 'pointer',
+                              transition: 'background 0.1s ease'
+                            }}
+                            onMouseEnter={e => {
+                              if (!isExpanded) e.currentTarget.style.background = isNoData ? '#FEE2E2' : '#F0F9FF';
+                            }}
+                            onMouseLeave={e => {
+                              if (!isExpanded) e.currentTarget.style.background = bg;
+                            }}
+                          >
+                            {/* 1. Organization Name */}
+                            <td style={{ padding: '6px 8px', border: '1px solid #CBD5E1', color: textColor || '#0F172A', fontWeight: 600, whiteSpace: 'nowrap' }}>
+                              {resolveVehicleGroup(row.vehicle_id, row)}
+                            </td>
+                            {/* 2. Vehicle Name (with expand chevron) */}
+                            <td style={{ padding: '6px 8px', border: '1px solid #CBD5E1', color: textColor || '#0F172A', fontWeight: 700, whiteSpace: 'nowrap' }}>
+                              <div style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
+                                {isExpanded ? <ChevronDown size={13} color="#0284C7" /> : <ChevronRight size={13} color="#475569" />}
+                                <span>{row.vehicle_name || row.plate || '-'}</span>
+                              </div>
+                            </td>
+                            {/* 3. Vehicle Mode */}
+                            <td style={{ padding: '6px 8px', border: '1px solid #CBD5E1', color: textColor || '#475569', textAlign: 'center', fontSize: '11px', whiteSpace: 'nowrap' }}>
+                              {cat === 'moving' ? 'Moving Vehicle' : cat === 'generator' ? 'Generator DG' : cat === 'machinery' ? 'Machinery Asset' : 'Dispenser Bowser'}
+                            </td>
+                            {/* 4. Vehicle Model */}
+                            <td style={{ padding: '6px 8px', border: '1px solid #CBD5E1', color: textColor || '#334155', textAlign: 'center', fontSize: '11px', whiteSpace: 'nowrap' }}>
+                              {vModel}
+                            </td>
+                            {/* 5. Sensor */}
+                            <td style={{ padding: '6px 8px', border: '1px solid #CBD5E1', color: textColor || '#334155', textAlign: 'center', fontFamily: 'monospace' }}>
+                              {vMeta?.metadata?.sensorCount || 1}
+                            </td>
+                            {/* 6. Start Fuel */}
+                            <td style={{ padding: '6px 8px', border: '1px solid #CBD5E1', color: textColor || '#0F172A', textAlign: 'right', fontFamily: 'monospace' }}>
+                              {row.start_fuel != null ? parseFloat(row.start_fuel).toFixed(2) : '0.00'}
+                            </td>
+                            {/* 7. End Fuel */}
+                            <td style={{ padding: '6px 8px', border: '1px solid #CBD5E1', color: textColor || '#0F172A', textAlign: 'right', fontFamily: 'monospace' }}>
+                              {row.end_fuel != null ? parseFloat(row.end_fuel).toFixed(2) : '0.00'}
+                            </td>
+                            {/* 8. Fuel Filling */}
+                            <td style={{ padding: '6px 8px', border: '1px solid #CBD5E1', color: textColor || '#059669', textAlign: 'right', fontFamily: 'monospace', fontWeight: refill > 0 ? 700 : 400 }}>
+                              {refill.toFixed(2)}
+                            </td>
+                            {/* 9. Fuel Theft */}
+                            <td style={{ padding: '6px 8px', border: '1px solid #CBD5E1', color: textColor || (theft > 0 ? '#DC2626' : '#64748B'), textAlign: 'right', fontFamily: 'monospace', fontWeight: theft > 0 ? 700 : 400 }}>
+                              {theft.toFixed(2)}
+                            </td>
+                            {/* 10. Fuel Consumption */}
+                            <td style={{ padding: '6px 8px', border: '1px solid #CBD5E1', color: textColor || '#EA580C', textAlign: 'right', fontFamily: 'monospace', fontWeight: consumed > 0 ? 700 : 400 }}>
+                              {consumed != null ? parseFloat(consumed).toFixed(2) : '0.00'}
+                            </td>
+                            {/* 11. Start Kms */}
+                            <td style={{ padding: '6px 8px', border: '1px solid #CBD5E1', color: textColor || '#334155', textAlign: 'right', fontFamily: 'monospace' }}>
+                              {startKms}
+                            </td>
+                            {/* 12. End Kms */}
+                            <td style={{ padding: '6px 8px', border: '1px solid #CBD5E1', color: textColor || '#334155', textAlign: 'right', fontFamily: 'monospace' }}>
+                              {endKms}
+                            </td>
+                            {/* 13. Distance Travelled */}
+                            <td style={{ padding: '6px 8px', border: '1px solid #CBD5E1', color: textColor || '#0F172A', textAlign: 'right', fontFamily: 'monospace', fontWeight: dist > 0 ? 700 : 400 }}>
+                              {dist > 0 ? (dist % 1 === 0 ? dist.toFixed(0) : dist.toFixed(1)) : '0'}
+                            </td>
+                            {/* 14. Kmpl */}
+                            <td style={{ padding: '6px 8px', border: '1px solid #CBD5E1', color: textColor || '#4F46E5', textAlign: 'center', fontFamily: 'monospace', fontWeight: kmpl > 0 ? 700 : 400 }}>
+                              {kmpl != null && kmpl > 0 ? kmpl.toFixed(2) : '-'}
+                            </td>
+                            {/* 15. Running Hrs */}
+                            <td style={{ padding: '6px 8px', border: '1px solid #CBD5E1', color: textColor || '#0F172A', textAlign: 'center', fontFamily: 'monospace' }}>
+                              {formatHMS(row.running_seconds)}
+                            </td>
+                            {/* 16. Engine ON Hours */}
+                            <td style={{ padding: '6px 8px', border: '1px solid #CBD5E1', color: textColor || '#0284C7', textAlign: 'center', fontFamily: 'monospace' }}>
+                              {formatHMS(row.engine_on_seconds || ((parseFloat(row.running_seconds) || 0) + (parseFloat(row.idle_seconds) || 0)))}
+                            </td>
+                            {/* 17. Secondary Engine Hrs */}
+                            <td style={{ padding: '6px 8px', border: '1px solid #CBD5E1', color: textColor || '#64748B', textAlign: 'center', fontFamily: 'monospace' }}>
+                              00:00:00
+                            </td>
+                            {/* 18. Engine Idle Hrs */}
+                            <td style={{ padding: '6px 8px', border: '1px solid #CBD5E1', color: textColor || '#D97706', textAlign: 'center', fontFamily: 'monospace' }}>
+                              {formatHMS(row.idle_seconds)}
+                            </td>
+                            {/* 19. Ltr Per Hr */}
+                            <td style={{ padding: '6px 8px', border: '1px solid #CBD5E1', color: textColor || '#0F766E', textAlign: 'center', fontFamily: 'monospace' }}>
+                              {lph != null && lph > 0 ? (lph % 1 === 0 ? lph.toFixed(0) : lph.toFixed(2)) : '0'}
+                            </td>
+                            {/* 20. Start Loc */}
+                            <td style={{ padding: '6px 8px', border: '1px solid #CBD5E1', textAlign: 'center', fontSize: '11px', whiteSpace: 'nowrap' }}>
+                              {row.start_lat && row.start_lng ? (
+                                <a
+                                  href={`https://www.google.com/maps?q=${row.start_lat},${row.start_lng}`}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  onClick={(e) => e.stopPropagation()}
+                                  style={{ color: '#0284C7', textDecoration: 'underline', fontWeight: 600 }}
+                                >
+                                  Link
+                                </a>
+                              ) : (
+                                <span style={{ color: textColor || '#94A3B8' }}>Link</span>
+                              )}
+                            </td>
+                            {/* 21. End Loc */}
+                            <td style={{ padding: '6px 8px', border: '1px solid #CBD5E1', textAlign: 'center', fontSize: '11px', whiteSpace: 'nowrap' }}>
+                              {row.end_lat && row.end_lng ? (
+                                <a
+                                  href={`https://www.google.com/maps?q=${row.end_lat},${row.end_lng}`}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  onClick={(e) => e.stopPropagation()}
+                                  style={{ color: '#0284C7', textDecoration: 'underline', fontWeight: 600 }}
+                                >
+                                  Link
+                                </a>
+                              ) : (
+                                <span style={{ color: textColor || '#94A3B8' }}>Link</span>
+                              )}
+                            </td>
+                            {/* 22. Driver Name */}
+                            <td style={{ padding: '6px 8px', border: '1px solid #CBD5E1', color: textColor || '#334155', textAlign: 'center', whiteSpace: 'nowrap' }}>
+                              {driverName}
+                            </td>
+                            {/* 23. Driver Mobile Number */}
+                            <td style={{ padding: '6px 8px', border: '1px solid #CBD5E1', color: textColor || '#334155', textAlign: 'center', whiteSpace: 'nowrap' }}>
+                              {driverPhone}
+                            </td>
+                            {/* 24. Remarks */}
+                            <td style={{ padding: '6px 8px', border: '1px solid #CBD5E1', color: textColor || '#475569', fontSize: '10.5px', whiteSpace: 'nowrap' }}>
+                              {vMeta?.metadata?.sensor_id ? `SENSOR: ${vMeta.metadata.sensor_id}` : (row.remarks || '-')}
+                            </td>
+                          </tr>
+
+                          {/* Expanded Date-Wise Rows for This Vehicle */}
+                          {isExpanded && (
+                            isLoadingDays ? (
+                              <tr style={{ background: '#F8FAFC' }}>
+                                <td colSpan={24} style={{ padding: '8px 14px', border: '1px solid #CBD5E1', borderLeft: '3px solid #0284C7', fontSize: '11.5px', color: '#0284C7', fontWeight: 600 }}>
+                                  <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
+                                    <Loader2 size={13} className="animate-spin" />
+                                    <span>Loading date-wise breakdown for {row.vehicle_name || row.plate}...</span>
+                                  </div>
+                                </td>
+                              </tr>
+                            ) : dayRows.length === 0 ? (
+                              <tr style={{ background: '#F8FAFC' }}>
+                                <td colSpan={24} style={{ padding: '8px 14px', border: '1px solid #CBD5E1', borderLeft: '3px solid #94A3B8', fontSize: '11px', color: '#64748B', fontWeight: 600 }}>
+                                  No completed daily records found in {filters.startDate} to {filters.endDate}.
+                                </td>
+                              </tr>
                             ) : (
-                              <span style={{ color: textColor || '#94A3B8' }}>Link</span>
-                            )}
-                          </td>
-                          {/* 21. End Loc */}
-                          <td style={{ padding: '6px 8px', border: '1px solid #CBD5E1', textAlign: 'center', fontSize: '11px', whiteSpace: 'nowrap' }}>
-                            {row.end_lat && row.end_lng ? (
-                              <a
-                                href={`https://www.google.com/maps?q=${row.end_lat},${row.end_lng}`}
-                                target="_blank"
-                                rel="noreferrer"
-                                style={{ color: '#0284C7', textDecoration: 'underline', fontWeight: 600 }}
-                              >
-                                Link
-                              </a>
-                            ) : (
-                              <span style={{ color: textColor || '#94A3B8' }}>Link</span>
-                            )}
-                          </td>
-                          {/* 22. Driver Name */}
-                          <td style={{ padding: '6px 8px', border: '1px solid #CBD5E1', color: textColor || '#334155', textAlign: 'center', whiteSpace: 'nowrap' }}>
-                            {vMeta?.driver_name || row.driver_name || '-'}
-                          </td>
-                          {/* 23. Driver Mobile Number */}
-                          <td style={{ padding: '6px 8px', border: '1px solid #CBD5E1', color: textColor || '#334155', textAlign: 'center', whiteSpace: 'nowrap' }}>
-                            {vMeta?.driver_phone || row.driver_phone || '-'}
-                          </td>
-                          {/* 24. Remarks */}
-                          <td style={{ padding: '6px 8px', border: '1px solid #CBD5E1', color: textColor || '#475569', fontSize: '10.5px', whiteSpace: 'nowrap' }}>
-                            {vMeta?.metadata?.sensor_id ? `SENSOR: ${vMeta.metadata.sensor_id}` : (row.remarks || '-')}
-                          </td>
-                        </tr>
+                              dayRows.map((dRow, dIdx) => {
+                                const dRefill = parseFloat(dRow.total_refill || 0);
+                                const dTheft = parseFloat(dRow.total_theft || 0);
+                                const dConsumed = dRow.consumption != null ? parseFloat(dRow.consumption) : 0;
+                                const dKmpl = dRow.kmpl != null ? parseFloat(dRow.kmpl) : null;
+                                const dLph = dRow.lph != null ? parseFloat(dRow.lph) : null;
+                                const dStartKms = dRow.start_odometer || 0;
+                                const dDist = parseFloat(dRow.distance_travelled || 0);
+                                const dEndKms = dRow.end_odometer || (dStartKms > 0 ? (dStartKms + Math.round(dDist)) : Math.round(dDist));
+                                const dIsNoData = dDist === 0 && dConsumed === 0 && dRefill === 0 && (!dRow.start_fuel || Number(dRow.start_fuel) === 0);
+                                const dBg = dIdx % 2 === 0 ? '#F0F9FF' : '#F8FAFC';
+
+                                return (
+                                  <tr key={`${vId}-day-${dRow.date}`} style={{ background: dBg, color: dIsNoData ? '#DC2626' : '#0F172A', fontSize: '10.5px' }}>
+                                    <td style={{ padding: '5px 8px', border: '1px solid #CBD5E1', borderLeft: '3px solid #0284C7', whiteSpace: 'nowrap' }}>
+                                      <span style={{
+                                        display: 'inline-block',
+                                        padding: '1px 6px',
+                                        borderRadius: '4px',
+                                        background: '#E0F2FE',
+                                        color: '#0369A1',
+                                        fontWeight: 800,
+                                        fontSize: '10px',
+                                      }}>
+                                        DATE
+                                      </span>
+                                    </td>
+                                    <td style={{ padding: '5px 8px', border: '1px solid #CBD5E1', color: '#0369A1', fontWeight: 800, fontFamily: 'monospace', whiteSpace: 'nowrap' }}>
+                                      {formatDisplayDate(dRow.date)}
+                                    </td>
+                                    <td style={{ padding: '5px 8px', border: '1px solid #CBD5E1', color: '#475569', textAlign: 'center', whiteSpace: 'nowrap' }}>
+                                      {cat === 'moving' ? 'Moving Vehicle' : cat === 'generator' ? 'Generator DG' : cat === 'machinery' ? 'Machinery Asset' : 'Dispenser Bowser'}
+                                    </td>
+                                    <td style={{ padding: '5px 8px', border: '1px solid #CBD5E1', color: '#334155', textAlign: 'center', whiteSpace: 'nowrap' }}>
+                                      {vModel}
+                                    </td>
+                                    <td style={{ padding: '5px 8px', border: '1px solid #CBD5E1', textAlign: 'center', fontFamily: 'monospace' }}>
+                                      {vMeta?.metadata?.sensorCount || 1}
+                                    </td>
+                                    <td style={{ padding: '5px 8px', border: '1px solid #CBD5E1', textAlign: 'right', fontFamily: 'monospace' }}>
+                                      {dRow.start_fuel != null ? parseFloat(dRow.start_fuel).toFixed(2) : '0.00'}
+                                    </td>
+                                    <td style={{ padding: '5px 8px', border: '1px solid #CBD5E1', textAlign: 'right', fontFamily: 'monospace' }}>
+                                      {dRow.end_fuel != null ? parseFloat(dRow.end_fuel).toFixed(2) : '0.00'}
+                                    </td>
+                                    <td style={{ padding: '5px 8px', border: '1px solid #CBD5E1', textAlign: 'right', fontFamily: 'monospace', color: '#059669', fontWeight: dRefill > 0 ? 700 : 400 }}>
+                                      {dRefill.toFixed(2)}
+                                    </td>
+                                    <td style={{ padding: '5px 8px', border: '1px solid #CBD5E1', textAlign: 'right', fontFamily: 'monospace', color: dTheft > 0 ? '#DC2626' : '#64748B', fontWeight: dTheft > 0 ? 700 : 400 }}>
+                                      {dTheft.toFixed(2)}
+                                    </td>
+                                    <td style={{ padding: '5px 8px', border: '1px solid #CBD5E1', textAlign: 'right', fontFamily: 'monospace', color: '#EA580C', fontWeight: dConsumed > 0 ? 700 : 400 }}>
+                                      {dConsumed.toFixed(2)}
+                                    </td>
+                                    <td style={{ padding: '5px 8px', border: '1px solid #CBD5E1', textAlign: 'right', fontFamily: 'monospace' }}>
+                                      {dStartKms}
+                                    </td>
+                                    <td style={{ padding: '5px 8px', border: '1px solid #CBD5E1', textAlign: 'right', fontFamily: 'monospace' }}>
+                                      {dEndKms}
+                                    </td>
+                                    <td style={{ padding: '5px 8px', border: '1px solid #CBD5E1', textAlign: 'right', fontFamily: 'monospace', fontWeight: dDist > 0 ? 700 : 400 }}>
+                                      {dDist > 0 ? (dDist % 1 === 0 ? dDist.toFixed(0) : dDist.toFixed(1)) : '0'}
+                                    </td>
+                                    <td style={{ padding: '5px 8px', border: '1px solid #CBD5E1', textAlign: 'center', fontFamily: 'monospace', color: '#4F46E5' }}>
+                                      {dKmpl != null && dKmpl > 0 ? dKmpl.toFixed(2) : '-'}
+                                    </td>
+                                    <td style={{ padding: '5px 8px', border: '1px solid #CBD5E1', textAlign: 'center', fontFamily: 'monospace' }}>
+                                      {formatHMS(dRow.running_seconds)}
+                                    </td>
+                                    <td style={{ padding: '5px 8px', border: '1px solid #CBD5E1', textAlign: 'center', fontFamily: 'monospace', color: '#0284C7' }}>
+                                      {formatHMS(dRow.engine_on_seconds || ((parseFloat(dRow.running_seconds) || 0) + (parseFloat(dRow.idle_seconds) || 0)))}
+                                    </td>
+                                    <td style={{ padding: '5px 8px', border: '1px solid #CBD5E1', textAlign: 'center', fontFamily: 'monospace', color: '#64748B' }}>
+                                      00:00:00
+                                    </td>
+                                    <td style={{ padding: '5px 8px', border: '1px solid #CBD5E1', textAlign: 'center', fontFamily: 'monospace', color: '#D97706' }}>
+                                      {formatHMS(dRow.idle_seconds)}
+                                    </td>
+                                    <td style={{ padding: '5px 8px', border: '1px solid #CBD5E1', textAlign: 'center', fontFamily: 'monospace', color: '#0F766E' }}>
+                                      {dLph != null && dLph > 0 ? (dLph % 1 === 0 ? dLph.toFixed(0) : dLph.toFixed(2)) : '0'}
+                                    </td>
+                                    <td style={{ padding: '5px 8px', border: '1px solid #CBD5E1', textAlign: 'center', whiteSpace: 'nowrap' }}>
+                                      {dRow.start_lat && dRow.start_lng ? (
+                                        <a href={`https://www.google.com/maps?q=${dRow.start_lat},${dRow.start_lng}`} target="_blank" rel="noreferrer" style={{ color: '#0284C7', textDecoration: 'underline', fontWeight: 600 }}>
+                                          Link
+                                        </a>
+                                      ) : <span style={{ color: '#94A3B8' }}>Link</span>}
+                                    </td>
+                                    <td style={{ padding: '5px 8px', border: '1px solid #CBD5E1', textAlign: 'center', whiteSpace: 'nowrap' }}>
+                                      {dRow.end_lat && dRow.end_lng ? (
+                                        <a href={`https://www.google.com/maps?q=${dRow.end_lat},${dRow.end_lng}`} target="_blank" rel="noreferrer" style={{ color: '#0284C7', textDecoration: 'underline', fontWeight: 600 }}>
+                                          Link
+                                        </a>
+                                      ) : <span style={{ color: '#94A3B8' }}>Link</span>}
+                                    </td>
+                                    <td style={{ padding: '5px 8px', border: '1px solid #CBD5E1', textAlign: 'center', whiteSpace: 'nowrap' }}>
+                                      {driverName}
+                                    </td>
+                                    <td style={{ padding: '5px 8px', border: '1px solid #CBD5E1', textAlign: 'center', whiteSpace: 'nowrap' }}>
+                                      {driverPhone}
+                                    </td>
+                                    <td style={{ padding: '5px 8px', border: '1px solid #CBD5E1', color: '#475569', whiteSpace: 'nowrap' }}>
+                                      {vMeta?.metadata?.sensor_id ? `SENSOR: ${vMeta.metadata.sensor_id}` : (dRow.remarks || '-')}
+                                    </td>
+                                  </tr>
+                                );
+                              })
+                            )
+                          )}
+                        </React.Fragment>
                       );
                     })}
                   </tbody>

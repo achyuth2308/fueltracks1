@@ -148,8 +148,11 @@ class ReportController {
       const vehicleId = req.query.vehicleId || null;
       const groupId = req.query.groupId || null;
       const allowToday = Boolean(includeToday || req.query.includeToday === 'true');
-      
-      const data = await reportService.getConsolidatedReport(orgId, role, userId, start, end, vehicleId, groupId, allowToday);
+      const groupByDate = req.query.groupByDate === 'true';
+
+      const data = groupByDate
+        ? await reportService.getConsolidatedDailyBreakdown(orgId, role, userId, start, end, vehicleId, groupId, allowToday)
+        : await reportService.getConsolidatedReport(orgId, role, userId, start, end, vehicleId, groupId, allowToday);
       res.json({ success: true, data });
     } catch (err) {
       next(err);

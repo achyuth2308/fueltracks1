@@ -172,6 +172,7 @@ const VehicleGeofenceEditorModal = ({
   onClose,
   vehicle,
   geofenceToEdit = null,
+  initialMode = null,
   onSave
 }) => {
   if (!isOpen) return null;
@@ -181,7 +182,7 @@ const VehicleGeofenceEditorModal = ({
   const defaultLng = geofenceToEdit?.center_lng || vehicle?.lng || 78.486671;
 
   // Setup Mode: 'single' (1 Place) | 'trip' (Two-Way, Round-Trip, or One-Way)
-  const [setupMode, setSetupMode] = useState(geofenceToEdit ? 'single' : 'trip');
+  const [setupMode, setSetupMode] = useState(initialMode || (geofenceToEdit ? 'single' : 'trip'));
 
   // Trip Transit Options:
   // 'two_way' (A ⇄ B Outbound & Return)
@@ -1004,7 +1005,7 @@ const VehicleGeofenceEditorModal = ({
             <div>
               <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
                 <h2 style={{ margin: 0, fontSize: '17px', fontWeight: 800, color: '#FFFFFF', letterSpacing: '-0.01em' }}>
-                  {geofenceToEdit ? 'Edit Geofence' : 'Vehicle Geofence & Transit Setup'}
+                  {geofenceToEdit?.id ? 'Edit Geofence' : (geofenceToEdit ? 'Set Geofence' : 'Vehicle Geofence & Transit Setup')}
                 </h2>
                 <span
                   style={{

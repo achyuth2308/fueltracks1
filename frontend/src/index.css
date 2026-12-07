@@ -1426,41 +1426,43 @@ select option:focus {
   width: 100%;
   max-width: 100%;
   overflow-y: auto !important;
-  overflow-x: hidden !important;
+  overflow-x: auto !important;
+  -webkit-overflow-scrolling: touch;
 }
 
 .report-workspace .report-table-wrap table,
 .report-table-fit {
-  width: 100% !important;
-  min-width: 0 !important;
-  max-width: 100% !important;
+  width: 100%;
+  min-width: 100%;
   table-layout: auto;
 }
 
 .report-workspace .report-table-wrap thead th,
 .report-table-fit thead th {
-  white-space: normal !important;
-  word-break: break-word !important;
-  padding: 6px 5px !important;
-  font-size: 10px !important;
-  line-height: 1.2 !important;
-  letter-spacing: 0.01em !important;
+  white-space: normal;
+  word-break: normal !important;
+  overflow-wrap: normal !important;
+  padding: 6px 8px;
+  font-size: 10.5px;
+  line-height: 1.25;
+  letter-spacing: 0.02em;
 }
 
 .report-workspace .report-table-wrap tbody td,
 .report-table-fit tbody td {
-  white-space: normal !important;
-  word-break: break-word !important;
-  padding: 4px 5px !important;
-  font-size: 10.5px !important;
-  line-height: 1.25 !important;
+  word-break: normal;
+  overflow-wrap: break-word;
+  padding: 6px 8px;
+  font-size: 11px;
+  line-height: 1.3;
 }
 
 .report-meta-banner td {
-  padding: 5px 7px !important;
-  font-size: 10.5px !important;
-  white-space: normal !important;
-  word-break: break-word !important;
+  padding: 5px 8px;
+  font-size: 11px;
+  white-space: normal;
+  word-break: normal;
+  overflow-wrap: break-word;
 }
 
 @media (max-width: 960px) {
@@ -1496,18 +1498,18 @@ select option:focus {
 @media (max-width: 640px) {
   .report-workspace .report-table-wrap thead th,
   .report-table-fit thead th {
-    padding: 4px 3px !important;
-    font-size: 9px !important;
+    padding: 6px 7px;
+    font-size: 10px;
   }
 
   .report-workspace .report-table-wrap tbody td,
   .report-table-fit tbody td {
-    padding: 3px 3px !important;
-    font-size: 9.5px !important;
+    padding: 5px 6px;
+    font-size: 10.5px;
   }
 
   .report-meta-banner td {
-    padding: 4px 4px !important;
-    font-size: 9.5px !important;
+    padding: 4px 6px;
+    font-size: 10px;
   }
 }
