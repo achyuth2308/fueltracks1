@@ -425,6 +425,13 @@ const AdminController = {
         }
 
         if (existingOrg && existingOrg.rows.length > 0) {
+          if (role === 'dealer') {
+            return res.status(409).json({
+              success: false,
+              error: `A dealer account with the name "${finalOrgName}" already exists.`,
+              code: 'DUPLICATE_DEALER_NAME'
+            });
+          }
           targetOrgId = existingOrg.rows[0].id;
         } else {
           const createdOrg = await OrgModel.create({
@@ -475,6 +482,18 @@ const AdminController = {
           'UPDATE organizations SET device_limits = $1::jsonb, updated_at = NOW() WHERE id = $2',
           [JSON.stringify(sanitizedLimits), targetOrgId]
         );
+      }
+
+      // Persist dealer validity duration (days) if provided
+      if (role === 'dealer' && req.body.dealerValidityDays) {
+        const days = Math.max(1, parseInt(req.body.dealerValidityDays, 10));
+        if (!Number.isNaN(days)) {
+          const expiresAt = new Date(Date.now() + days * 86400000).toISOString();
+          await db.query(
+            `UPDATE users SET metadata = COALESCE(metadata, '{}'::jsonb) || $1::jsonb, updated_at = NOW() WHERE id = $2`,
+            [JSON.stringify({ dealer_validity_days: days, dealer_expires_at: expiresAt }), newUser.id]
+          );
+        }
       }
 
       // Handle user group assignments

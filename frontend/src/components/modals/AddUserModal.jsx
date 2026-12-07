@@ -1,8 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import { X, Loader2, Search, Cpu, Eye, EyeOff } from 'lucide-react';
 import * as adminApi from '../../api/adminApi';
+import { useAuth } from '../../context/AuthContext';
 
 const AddUserModal = ({ isOpen, onClose, onSave, editingUser = null, orgs = [] }) => {
+  const { user: currentUser } = useAuth();
+  const isSuperAdmin = currentUser?.role === 'superadmin';
   const [name, setName] = useState('');
   const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
@@ -23,6 +26,7 @@ const AddUserModal = ({ isOpen, onClose, onSave, editingUser = null, orgs = [] }
   const [newOrgName, setNewOrgName] = useState('');
   const [autoCreateGroup, setAutoCreateGroup] = useState(false);
   const [noDataMinutes, setNoDataMinutes] = useState(30);
+  const [dealerValidityDays, setDealerValidityDays] = useState('');
 
   // Extra UI Fields
   const [altEmail, setAltEmail] = useState('');
@@ -146,7 +150,8 @@ const AddUserModal = ({ isOpen, onClose, onSave, editingUser = null, orgs = [] }
       groupIds: role === 'dealer' ? [] : selectedGroups,
       autoCreateGroup: true,
       noDataMinutes: Number(noDataMinutes) || 30,
-      deviceLimits: finalDeviceLimits
+      deviceLimits: finalDeviceLimits,
+      ...(role === 'dealer' && dealerValidityDays ? { dealerValidityDays: Number(dealerValidityDays) } : {})
     };
 
     if (password) {
@@ -573,7 +578,8 @@ const AddUserModal = ({ isOpen, onClose, onSave, editingUser = null, orgs = [] }
               </select>
             </div>
 
-            {/* Password Field - Shown for New User (required) & Edit User (optional) */}
+            {/* Password Field - Shown for New User (required) & Edit User (superadmin only) */}
+            {(!editingUser || isSuperAdmin) && (
             <div>
               <label style={labelStyle}>
                 {editingUser ? 'New Password (leave blank to keep current)' : 'Password'}
@@ -611,9 +617,25 @@ const AddUserModal = ({ isOpen, onClose, onSave, editingUser = null, orgs = [] }
                 </button>
               </div>
             </div>
+            )}
           </div>
 
           {/* Device Limits — only shown when creating a NEW Dealer role */}
+          {role === 'dealer' && (
+            <div style={{ marginTop: '12px', marginBottom: '12px', padding: '12px', background: '#F8FAFC', borderRadius: '8px', border: '1px solid #E2E8F0' }}>
+              <label style={labelStyle}>
+                Dealer Account Validity (Days — leave blank for unlimited)
+              </label>
+              <input
+                type="number"
+                min="1"
+                value={dealerValidityDays}
+                onChange={(e) => setDealerValidityDays(e.target.value)}
+                placeholder="e.g. 30, 90, 365 (blank = unlimited)"
+                style={inputStyle}
+              />
+            </div>
+          )}
           {role === 'dealer' && (
             <div style={{ marginTop: '4px' }}>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '6px' }}>
@@ -737,8 +759,9 @@ const AddUserModal = ({ isOpen, onClose, onSave, editingUser = null, orgs = [] }
                       <input
                         type="number"
                         min="0"
-                        value={deviceLimits[tier]}
-                        onChange={e => setDeviceLimits(prev => ({ ...prev, [tier]: parseInt(e.target.value) || 0 }))}
+                        placeholder="0"
+                        value={deviceLimits[tier] === 0 ? '' : deviceLimits[tier]}
+                        onChange={e => setDeviceLimits(prev => ({ ...prev, [tier]: e.target.value === '' ? 0 : (parseInt(e.target.value, 10) || 0) }))}
                         style={{ ...inputStyle, height: '30px', fontSize: '12px' }}
                       />
                     </div>

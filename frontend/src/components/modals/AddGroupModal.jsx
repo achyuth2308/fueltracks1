@@ -219,12 +219,12 @@ const AddGroupModal = ({ isOpen, onClose, onSave, orgs = [], editingGroup = null
           <div>
             <label style={{
               display: 'block',
-              fontSize: '11px',
+              fontSize: '13px',
               fontWeight: 800,
-              color: '#475569',
+              color: '#000000',
               textTransform: 'uppercase',
               letterSpacing: '0.04em',
-              marginBottom: '5px'
+              marginBottom: '6px'
             }}>
               Group Name *
             </label>
@@ -236,12 +236,13 @@ const AddGroupModal = ({ isOpen, onClose, onSave, orgs = [], editingGroup = null
               placeholder="e.g. MADHU or North Zone Fleet"
               style={{
                 width: '100%',
-                padding: '9px 12px',
-                fontSize: '13px',
+                padding: '12px 14px',
+                fontSize: '16px',
+                fontWeight: 700,
                 background: '#FFFFFF',
-                border: '1px solid #CBD5E1',
+                border: '2px solid #000000',
                 borderRadius: '8px',
-                color: '#0F172A',
+                color: '#000000',
                 outline: 'none',
                 boxSizing: 'border-box'
               }}
@@ -258,66 +259,73 @@ const AddGroupModal = ({ isOpen, onClose, onSave, orgs = [], editingGroup = null
             flexWrap: 'wrap',
             gap: '12px'
           }}>
+            {/* Search Input Box */}
+            <div style={{ display: 'flex', alignItems: 'center' }}>
+              <style>{`.group-vehicle-search::placeholder { color: #000000; opacity: 1; font-weight: 700; }`}</style>
+              <input 
+                type="text"
+                className="group-vehicle-search"
+                placeholder="Search vehicles..."
+                value={searchQuery}
+                onChange={e => setSearchQuery(e.target.value)}
+                style={{
+                  width: '320px',
+                  height: '44px',
+                  padding: '0 14px',
+                  fontSize: '15px',
+                  fontWeight: 700,
+                  border: '2px solid #000000',
+                  borderRight: 'none',
+                  borderTopLeftRadius: '8px',
+                  borderBottomLeftRadius: '8px',
+                  outline: 'none',
+                  color: '#000000',
+                  background: '#FFFFFF',
+                  boxSizing: 'border-box'
+                }}
+              />
+              <button
+                type="button"
+                style={{
+                  height: '44px',
+                  padding: '0 14px',
+                  background: '#EA580C',
+                  color: '#FFFFFF',
+                  border: '2px solid #EA580C',
+                  borderTopRightRadius: '8px',
+                  borderBottomRightRadius: '8px',
+                  cursor: 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  boxSizing: 'border-box'
+                }}
+              >
+                <Search size={18} />
+              </button>
+            </div>
+
             <label style={{
               display: 'flex',
               alignItems: 'center',
               gap: '8px',
               cursor: 'pointer',
-              fontSize: '13px',
-              fontWeight: 600,
-              color: '#334155',
+              fontSize: '15px',
+              fontWeight: 700,
+              color: '#000000',
               userSelect: 'none'
             }}>
               <input 
                 type="checkbox" 
                 checked={isAllSelected}
                 onChange={handleSelectAll}
-                style={{ width: '16px', height: '16px', accentColor: '#EA580C', cursor: 'pointer' }}
+                style={{ width: '18px', height: '18px', accentColor: '#EA580C', cursor: 'pointer' }}
               />
               <span>Select all Vehicles</span>
-              <span style={{ fontSize: '12px', color: '#64748B', fontWeight: 500 }}>
+              <span style={{ fontSize: '13px', color: '#334155', fontWeight: 700 }}>
                 ({selectedVehicleIds.size} / {availableVehicles.length} selected)
               </span>
             </label>
-            
-            {/* Search Input Box */}
-            <div style={{ display: 'flex', alignItems: 'center' }}>
-              <input 
-                type="text"
-                placeholder="Search vehicles..."
-                value={searchQuery}
-                onChange={e => setSearchQuery(e.target.value)}
-                style={{
-                  width: '220px',
-                  padding: '7px 12px',
-                  fontSize: '12px',
-                  border: '1px solid #CBD5E1',
-                  borderRight: 'none',
-                  borderTopLeftRadius: '6px',
-                  borderBottomLeftRadius: '6px',
-                  outline: 'none',
-                  color: '#0F172A',
-                  background: '#FFFFFF'
-                }}
-              />
-              <button
-                type="button"
-                style={{
-                  padding: '7px 12px',
-                  background: '#EA580C',
-                  color: '#FFFFFF',
-                  border: '1px solid #EA580C',
-                  borderTopRightRadius: '6px',
-                  borderBottomRightRadius: '6px',
-                  cursor: 'pointer',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center'
-                }}
-              >
-                <Search size={14} />
-              </button>
-            </div>
           </div>
 
           {/* Main Scrollable Vehicle Sections Container */}

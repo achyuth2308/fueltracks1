@@ -68,6 +68,17 @@ const AuthController = {
         });
       }
 
+      // Check dealer account expiry
+      if (user.role === 'dealer' && user.metadata?.dealer_expires_at) {
+        if (new Date(user.metadata.dealer_expires_at) < new Date()) {
+          return res.status(403).json({
+            success: false,
+            error: 'Your dealer account has expired. Please contact Super Admin.',
+            code: 'DEALER_EXPIRED'
+          });
+        }
+      }
+
       // Generate JWT — include all display fields so /me never needs a DB query
       const token = jwt.sign(
         {

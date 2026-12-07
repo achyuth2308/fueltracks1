@@ -235,22 +235,24 @@ const DevicesAdminPage = () => {
         display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '12px',
       }}>
         {/* Search Input */}
-        <div style={{ position: 'relative', width: '100%', maxWidth: '340px' }}>
-          <Search style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: '#94a3b8' }} size={16} />
+        <div style={{ position: 'relative', width: '100%', maxWidth: '580px' }}>
+          <style>{`.devices-search-input::placeholder { color: #000000; opacity: 1; font-weight: 700; }`}</style>
+          <Search style={{ position: 'absolute', left: '16px', top: '50%', transform: 'translateY(-50%)', color: '#000000' }} size={20} />
           <input
             type="text"
+            className="devices-search-input"
             placeholder="Search IMEI, Vehicle, or Model..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             style={{
-              width: '100%', padding: '8px 12px 8px 36px',
-              borderRadius: '8px', border: '1px solid #cbd5e1',
+              width: '100%', padding: '14px 16px 14px 48px',
+              borderRadius: '10px', border: '2px solid #000000',
               background: '#ffffff',
-              fontSize: '13px', outline: 'none', color: '#334155', boxSizing: 'border-box',
+              fontSize: '17px', fontWeight: 700, outline: 'none', color: '#000000', boxSizing: 'border-box',
               transition: 'all 0.2s'
             }}
             onFocus={(e) => { e.target.style.borderColor = '#3b82f6'; }}
-            onBlur={(e) => { e.target.style.borderColor = '#cbd5e1'; }}
+            onBlur={(e) => { e.target.style.borderColor = '#000000'; }}
           />
           {searchQuery && (
             <button

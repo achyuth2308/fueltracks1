@@ -516,76 +516,21 @@ const VehiclesAdminPage = () => {
         background: '#FFFFFF', borderRadius: '12px', border: '1px solid #E2E8F0',
         padding: '12px', marginBottom: '12px', display: 'flex', flexDirection: 'column', gap: '10px'
       }}>
-        {/* Full-width prominent Search Bar */}
-        <div style={{ position: 'relative', width: '100%' }}>
-          <Search size={18} color="#94A3B8" style={{ position: 'absolute', left: '14px', top: '50%', transform: 'translateY(-50%)' }} />
-          <input
-            type="text"
-            placeholder="Search by Vehicle Name, Plate, IMEI, Owner, Group, SIM..."
-            value={searchQuery}
-            onChange={e => handleSearchChange(e.target.value)}
-            style={{
-              width: '100%',
-              height: '42px',
-              padding: searchQuery ? '0 40px 0 42px' : '0 16px 0 42px',
-              borderRadius: '8px',
-              border: '1.5px solid #CBD5E1',
-              fontSize: '14px',
-              fontWeight: 500,
-              outline: 'none',
-              background: '#F8FAFC',
-              color: '#0F172A',
-              boxSizing: 'border-box',
-              transition: 'all 0.15s ease'
-            }}
-            onFocus={e => {
-              e.target.style.borderColor = '#ea580c';
-              e.target.style.background = '#FFFFFF';
-              e.target.style.boxShadow = '0 0 0 3px rgba(234, 88, 12, 0.12)';
-            }}
-            onBlur={e => {
-              e.target.style.borderColor = '#CBD5E1';
-              e.target.style.background = '#F8FAFC';
-              e.target.style.boxShadow = 'none';
-            }}
-          />
-          {searchQuery && (
-            <button
-              type="button"
-              onClick={handleClearSearch}
-              style={{
-                position: 'absolute',
-                right: '12px',
-                top: '50%',
-                transform: 'translateY(-50%)',
-                background: '#E2E8F0',
-                border: 'none',
-                borderRadius: '50%',
-                width: '22px',
-                height: '22px',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                cursor: 'pointer',
-                color: '#475569',
-                fontSize: '12px',
-                fontWeight: 700,
-                padding: 0
-              }}
-              title="Clear search"
-            >
-              ✕
-            </button>
-          )}
-        </div>
+        <style>{`
+          .vehicles-search-input::placeholder { color: #000000; opacity: 1; font-weight: 700; }
+          .vehicles-filters-row > div button,
+          .vehicles-filters-row > div span,
+          .vehicles-filters-row > div input { font-weight: 700 !important; font-size: 14px !important; color: #000000 !important; }
+          .vehicles-filters-row > div > div > div { border-color: #000000 !important; border-width: 2px !important; }
+        `}</style>
 
-        {/* Filters Row */}
-        <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap', width: '100%' }}>
+        {/* Filters Row (Above Search Bar) */}
+        <div className="vehicles-filters-row" style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap', width: '100%' }}>
           {/* Org Filter (for Superadmin/Dealer) */}
           {(isSuperAdmin || user?.role === 'dealer') && orgs.length > 0 && (
             <div style={{ width: '210px', flex: '1 1 180px' }}>
               <FuelTracksSelect
-                height={34}
+                height={42}
                 value={selectedOrgId}
                 onChange={handleOrgChange}
                 placeholder="All Organizations"
@@ -605,7 +550,7 @@ const VehiclesAdminPage = () => {
           {groups.length > 0 && (
             <div style={{ width: '180px', flex: '1 1 150px' }}>
               <FuelTracksSelect
-                height={34}
+                height={42}
                 value={String(selectedGroupId)}
                 onChange={handleGroupChange}
                 placeholder="All Groups"
@@ -624,7 +569,7 @@ const VehiclesAdminPage = () => {
           {/* License Tier Filter */}
           <div style={{ width: '185px', flex: '1 1 150px' }}>
             <FuelTracksSelect
-              height={34}
+              height={42}
               value={selectedLicenseTier}
               onChange={handleLicenseTierChange}
               placeholder="All Licenses"
@@ -643,13 +588,13 @@ const VehiclesAdminPage = () => {
             type="button"
             onClick={() => setShowDates(prev => !prev)}
             style={{
-              height: '34px',
-              padding: '0 12px',
-              borderRadius: '6px',
-              border: showDates ? '1px solid #000000' : '1px solid #CBD5E1',
+              height: '42px',
+              padding: '0 14px',
+              borderRadius: '8px',
+              border: '2px solid #000000',
               background: showDates ? '#000000' : '#FFFFFF',
               color: showDates ? '#FFFFFF' : '#000000',
-              fontSize: '11.5px',
+              fontSize: '14px',
               fontWeight: 700,
               display: 'inline-flex',
               alignItems: 'center',
@@ -660,7 +605,7 @@ const VehiclesAdminPage = () => {
             }}
             title={showDates ? "Click to hide license & onboard date columns" : "Click to show license & onboard date columns"}
           >
-            <Calendar size={14} color={showDates ? '#FFFFFF' : '#000000'} />
+            <Calendar size={16} color={showDates ? '#FFFFFF' : '#000000'} />
             <span>{showDates ? 'Dates: Showing' : 'Show Dates'}</span>
           </button>
 
@@ -687,6 +632,71 @@ const VehiclesAdminPage = () => {
               <span style={{ fontSize: '13px', lineHeight: 1, fontWeight: 900 }}>✕</span>
             </button>
           )}
+        </div>
+
+        {/* Full-width prominent Search Bar (Below Filters) */}
+        <div style={{ position: 'relative', width: '100%' }}>
+          <Search size={20} color="#000000" style={{ position: 'absolute', left: '16px', top: '50%', transform: 'translateY(-50%)' }} />
+          <input
+            type="text"
+            className="vehicles-search-input"
+            placeholder="Search by Vehicle Name, Plate, IMEI, Owner, Group, SIM..."
+            value={searchQuery}
+            onChange={e => handleSearchChange(e.target.value)}
+            style={{
+              width: '100%',
+              height: '52px',
+              padding: searchQuery ? '0 44px 0 48px' : '0 16px 0 48px',
+              borderRadius: '10px',
+              border: '2px solid #000000',
+              fontSize: '17px',
+              fontWeight: 700,
+              outline: 'none',
+              background: '#FFFFFF',
+              color: '#000000',
+              boxSizing: 'border-box',
+              transition: 'all 0.15s ease'
+            }}
+            onFocus={e => {
+              e.target.style.borderColor = '#ea580c';
+              e.target.style.background = '#FFFFFF';
+              e.target.style.boxShadow = '0 0 0 3px rgba(234, 88, 12, 0.12)';
+            }}
+            onBlur={e => {
+              e.target.style.borderColor = '#000000';
+              e.target.style.background = '#FFFFFF';
+              e.target.style.boxShadow = 'none';
+            }}
+          />
+          {searchQuery && (
+            <button
+              type="button"
+              onClick={handleClearSearch}
+              style={{
+                position: 'absolute',
+                right: '14px',
+                top: '50%',
+                transform: 'translateY(-50%)',
+                background: '#E2E8F0',
+                border: 'none',
+                borderRadius: '50%',
+                width: '24px',
+                height: '24px',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                cursor: 'pointer',
+                color: '#000000',
+                fontSize: '12px',
+                fontWeight: 700,
+                padding: 0
+              }}
+              title="Clear search"
+            >
+              ✕
+            </button>
+          )}
+        </div>
 
           {selectedGroupId && String(selectedGroupId) !== 'all' && (
             <button
@@ -711,7 +721,6 @@ const VehiclesAdminPage = () => {
               <span style={{ fontSize: '13px', lineHeight: 1, fontWeight: 900 }}>✕</span>
             </button>
           )}
-        </div>
       </div>
 
       {/* Main Content Layout */}

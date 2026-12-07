@@ -52,7 +52,7 @@ const MigrationPage = () => {
         const v = vehRes.data || vehRes;
         setVehicle(v);
         setVehicleId(v.plate || v.name || v.imei || '');
-        setDeviceImei('');
+        setDeviceImei(v.imei || '');
         setReassignOrgId(v.org_id || '');
         setReassignModel(v.model || 'truck');
         setOrgs(Array.isArray(orgRes.data) ? orgRes.data : (Array.isArray(orgRes) ? orgRes : []));
@@ -397,20 +397,6 @@ const MigrationPage = () => {
                   />
                 </div>
 
-                {/* Current Hardware Hint */}
-                {vehicle?.imei && (
-                  <div style={{
-                    marginLeft: '200px',
-                    fontSize: '11.5px',
-                    color: '#64748b',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '6px'
-                  }}>
-                    <span>Current Active IMEI:</span>
-                    <strong style={{ fontFamily: 'monospace', color: '#0f172a' }}>{vehicle.imei}</strong>
-                  </div>
-                )}
 
                 {/* Field 2: Device Id / IMEI No */}
                 <div style={{ display: 'flex', alignItems: 'center', gap: '20px' }}>

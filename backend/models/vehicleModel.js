@@ -229,7 +229,10 @@ const VehicleModel = {
        WHERE v.id = $1`,
       [vehicleId]
     );
-    return result.rows[0] ? enrichVehicleFuel(result.rows[0]) : null;
+    if (!result.rows[0]) return null;
+    const enriched = enrichVehicleFuel(result.rows[0]);
+    await attachLiveTanksFromRedis([enriched]);
+    return enriched;
   },
 
   /**
@@ -378,8 +381,11 @@ const VehicleModel = {
       params
     );
 
+    const vehicles = result.rows.map(enrichVehicleFuel);
+    await attachLiveTanksFromRedis(vehicles);
+
     return {
-      vehicles: result.rows.map(enrichVehicleFuel),
+      vehicles,
       pagination: {
         page,
         limit,
@@ -778,5 +784,33 @@ const VehicleModel = {
     return result.rows[0] || null;
   }
 };
+
+/**
+ * Attach per-tank live telemetry (`tanks`) from Redis `vehicle:state:{imei}`
+ * so multi-tank vehicles report each tank's actual sensor reading instead of
+ * falling back to proportional capacity splitting on the frontend.
+ */
+async function attachLiveTanksFromRedis(vehicles) {
+  if (!Array.isArray(vehicles) || vehicles.length === 0) return;
+  const withImei = vehicles.filter(v => v && v.imei);
+  if (withImei.length === 0) return;
+
+  try {
+    const keys = withImei.map(v => `vehicle:state:${v.imei}`);
+    const rawStates = await redis.mget(...keys);
+    for (let i = 0; i < withImei.length; i++) {
+      const raw = rawStates[i];
+      if (!raw) continue;
+      try {
+        const parsed = JSON.parse(raw);
+        if (parsed && parsed.tanks) {
+          withImei[i].tanks = parsed.tanks;
+        }
+      } catch (_) {}
+    }
+  } catch (_) {
+    // Non-critical: frontend falls back gracefully if Redis is unavailable
+  }
+}
 
 module.exports = VehicleModel;

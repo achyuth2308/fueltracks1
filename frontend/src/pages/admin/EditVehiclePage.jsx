@@ -663,6 +663,7 @@ const EditVehiclePage = () => {
       fuelBatteryVolt: 'NO',
       // Configuration Details
       deviceOdo: 'NO',
+      odoManipulation: 'NO',
       assetTrack: 'NO',
       safetyPark: 'NO',
       rigMode: 'NO',
@@ -714,7 +715,9 @@ const EditVehiclePage = () => {
         .then(res => {
           const v = res.data;
           const meta = v.metadata || {};
-          const currentDeviceModel = resolveDeviceModel(v.device_type)
+          const serverPort = v.server_port || v.port || (v.server_name && String(v.server_name).includes(':') ? String(v.server_name).split(':').pop() : '') || meta.portNo || '';
+          const currentDeviceModel = resolveDeviceModel(serverPort)
+            || resolveDeviceModel(v.device_type)
             || resolveDeviceModel(meta.deviceModel)
             || resolveDeviceModel(v.device_version)
             || 'VOLTY';
@@ -767,7 +770,7 @@ const EditVehiclePage = () => {
               iccid: expandScientificNotation(meta.iccid || ''),
               sim2: expandScientificNotation(meta.sim2 || meta.gpsSimNo2 || meta.simNo2 || ''),
               telecomOperator: meta.telecomOperator || 'AIRCEL',
-              installationDate: meta.installationDate || meta.installedDate || '',
+              installationDate: meta.installationDate || meta.installedDate || (v.licence_issued_date ? new Date(v.licence_issued_date).toISOString().split('T')[0] : (meta.licenceIssuedDate ? new Date(meta.licenceIssuedDate).toISOString().split('T')[0] : '')),
               onboardDate: meta.onboardDate || meta.onboardingDate || (v.created_at ? new Date(v.created_at).toISOString().split('T')[0] : ''),
               licenceId: meta.licenceId || meta.licenceNo || v.licenceId || v.licence_no || '',
               // Fuel Sensor Details
@@ -788,6 +791,7 @@ const EditVehiclePage = () => {
               fuelBatteryVolt: meta.fuelBatteryVolt || 'NO',
               // Configuration Details
               deviceOdo: meta.deviceOdo || 'NO',
+              odoManipulation: meta.odoManipulation || 'NO',
               assetTrack: meta.assetTrack || 'NO',
               safetyPark: meta.safetyPark || 'NO',
               rigMode: meta.rigMode || 'NO',
@@ -1491,7 +1495,7 @@ const EditVehiclePage = () => {
             label="GPS Sim Number 1"
             value={form.gpsSimNo}
             onChange={e => { updateField('gpsSimNo', e.target.value); updateMeta('sim1', e.target.value); }}
-            placeholder="0123456789"
+            placeholder="Sim Number"
             focused={focusedField === 'sim1'}
             onFocus={() => setFocusedField('sim1')}
             onBlur={() => setFocusedField(null)}
@@ -1520,7 +1524,22 @@ const EditVehiclePage = () => {
             label="Installation Date"
             type="date"
             value={form.metadata.installationDate}
-            onChange={e => updateMeta('installationDate', e.target.value)}
+            onChange={e => {
+              const newDate = e.target.value;
+              const newExpiry = calculateLicenceExpiryDate(newDate);
+              setForm(prev => ({
+                ...prev,
+                licenceIssuedDate: newDate,
+                licenceExpireDate: newExpiry,
+                metadata: {
+                  ...prev.metadata,
+                  installationDate: newDate,
+                  installedDate: newDate,
+                  licenceIssuedDate: newDate,
+                  licenceExpireDate: newExpiry
+                }
+              }));
+            }}
             focused={focusedField === 'instDate'}
             onFocus={() => setFocusedField('instDate')}
             onBlur={() => setFocusedField(null)}
@@ -1570,6 +1589,8 @@ const EditVehiclePage = () => {
                 licenceExpireDate: newExpiry,
                 metadata: {
                   ...prev.metadata,
+                  installationDate: newIssued,
+                  installedDate: newIssued,
                   licenceIssuedDate: newIssued,
                   licenceExpireDate: newExpiry
                 }
@@ -1712,6 +1733,12 @@ const EditVehiclePage = () => {
             tooltip="Use device odometer packets"
           />
           <PillToggle
+            label="Odo Manipulation"
+            active={form.metadata.odoManipulation}
+            onChange={val => updateMeta('odoManipulation', val)}
+            tooltip="Enable odometer manipulation / adjustment"
+          />
+          <PillToggle
             label="Asset Tracker ..."
             active={form.metadata.assetTrack}
             onChange={val => updateMeta('assetTrack', val)}
@@ -1806,7 +1833,7 @@ const EditVehiclePage = () => {
             type="number"
             value={form.metadata.idleDurationAlert || ''}
             onChange={e => updateMeta('idleDurationAlert', e.target.value)}
-            placeholder="60 (default 1 hr)"
+            placeholder="60 mins"
             focused={focusedField === 'idleDurAlert'}
             onFocus={() => setFocusedField('idleDurAlert')}
             onBlur={() => setFocusedField(null)}
@@ -1816,7 +1843,7 @@ const EditVehiclePage = () => {
             type="number"
             value={form.metadata.parkingDurationAlert || ''}
             onChange={e => updateMeta('parkingDurationAlert', e.target.value)}
-            placeholder="60 (default 1 hr)"
+            placeholder="60 mins"
             focused={focusedField === 'parkDurAlert'}
             onFocus={() => setFocusedField('parkDurAlert')}
             onBlur={() => setFocusedField(null)}

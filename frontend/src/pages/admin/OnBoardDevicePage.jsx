@@ -345,11 +345,14 @@ const OnBoardDevicePage = () => {
   };
 
   useEffect(() => {
-    // Fetch data for dropdowns
-    adminApi.getOrgs?.().then(res => setOrgs(res.data)).catch(console.error);
-    adminApi.getUsers?.().then(res => setUsers(res.data)).catch(console.error);
+    // Load groups immediately for initial view; defer heavier dropdowns/IMEI list so page opens instantly
     adminApi.getGroups?.().then(res => setGroups(res.data)).catch(console.error);
-    loadKnownImeis();
+    const timer = setTimeout(() => {
+      adminApi.getOrgs?.().then(res => setOrgs(res.data)).catch(console.error);
+      adminApi.getUsers?.().then(res => setUsers(res.data)).catch(console.error);
+      loadKnownImeis();
+    }, 300);
+    return () => clearTimeout(timer);
   }, []);
 
   // Fetch quota for dealer users when licenceType changes
@@ -643,12 +646,6 @@ const OnBoardDevicePage = () => {
           seenVids.add(vid);
         }
 
-        // Validate Device Type is selected for all rows
-        for (let i = 0; i < devices.length; i++) {
-          if (!devices[i].deviceType || !String(devices[i].deviceType).trim()) {
-            throw new Error(`Row ${i + 1}: Please select a Device Type.`);
-          }
-        }
 
         for (let i = 0; i < devices.length; i++) {
           const did = String(devices[i].deviceId || '').trim();
@@ -1161,9 +1158,6 @@ const OnBoardDevicePage = () => {
                       </th>
                       <th style={{ padding: '7px 8px', fontSize: '11.5px', fontWeight: 700, width: '120px', borderRight: '1px solid #E2E8F0' }}>GPS SIM 1</th>
                       <th style={{ padding: '7px 8px', fontSize: '11.5px', fontWeight: 700, width: '120px', borderRight: '1px solid #E2E8F0' }}>GPS SIM 2</th>
-                      <th style={{ padding: '7px 8px', fontSize: '11.5px', fontWeight: 700, width: '165px', borderRight: '1px solid #E2E8F0' }}>
-                        Device Type <span style={{ color: '#EF4444' }}>*</span>
-                      </th>
                       <th style={{ padding: '7px 8px', fontSize: '11.5px', fontWeight: 700, width: '135px', borderRight: '1px solid #E2E8F0' }}>Vehicle Type</th>
                       <th style={{ padding: '7px 8px', fontSize: '11.5px', fontWeight: 700, textAlign: 'center', width: '120px' }}>Action</th>
                     </tr>
@@ -1267,25 +1261,6 @@ const OnBoardDevicePage = () => {
                               type="text" placeholder="GPS SIM 2" value={device.gpsSimNo2 || ''}
                               onChange={(e) => updateDevice(idx, 'gpsSimNo2', e.target.value)}
                               style={{ ...inputStyle, height: '32px', padding: '3px 8px', fontSize: '11.5px' }}
-                            />
-                          </td>
-                          <td style={{ padding: '6px 6px', borderRight: '1px solid #E2E8F0', width: '165px' }}>
-                            <SearchableSelect
-                              options={DEVICE_TYPE_OPTIONS}
-                              value={device.deviceType}
-                              onChange={(val) => updateDevice(idx, 'deviceType', val || '')}
-                              placeholder="-- Select Device Type --"
-                              searchPlaceholder="Search type..."
-                              emptyMessage="No type found"
-                              usePortal={true}
-                              triggerStyle={{
-                                height: '32px',
-                                padding: '3px 8px',
-                                fontSize: '11.5px',
-                                borderColor: '#CBD5E1',
-                                borderRadius: '5px',
-                                background: '#FFFFFF'
-                              }}
                             />
                           </td>
                           <td style={{ padding: '6px 6px', borderRight: '1px solid #E2E8F0', width: '135px' }}>

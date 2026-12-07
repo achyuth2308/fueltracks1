@@ -544,23 +544,26 @@ const BillingAdminPage = () => {
 
         {/* Toolbar: Search & Clean Export Button */}
         <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 p-2.5 sm:px-4 border-b border-slate-200">
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', width: '100%', maxWidth: '420px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', width: '100%', maxWidth: '580px' }}>
             {/* Search Input */}
             <div style={{ position: 'relative', flex: '1', minWidth: '220px' }}>
-              <Search style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: '#94A3B8' }} size={15} />
+              <style>{`.billing-search-input::placeholder { color: #000000; opacity: 1; font-weight: 700; }`}</style>
+              <Search style={{ position: 'absolute', left: '16px', top: '50%', transform: 'translateY(-50%)', color: '#000000' }} size={20} />
               <input
                 type="text"
+                className="billing-search-input"
                 placeholder={activeTab === 'transactions' ? "Search transaction ID, vehicle, user..." : "Search by licence, vehicle, IMEI, SIM, org..."}
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 style={{
                   width: '100%',
-                  padding: '7px 30px 7px 34px',
-                  borderRadius: '8px',
-                  border: '1px solid #CBD5E1',
-                  fontSize: '12.5px',
+                  padding: '14px 36px 14px 48px',
+                  borderRadius: '10px',
+                  border: '2px solid #000000',
+                  fontSize: '17px',
+                  fontWeight: 700,
                   outline: 'none',
-                  color: '#111827',
+                  color: '#000000',
                   boxSizing: 'border-box'
                 }}
               />
