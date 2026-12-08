@@ -965,6 +965,22 @@ class ReportRepository {
     const maxPoints = 500;
     const spanMs = Math.max(0, new Date(endDate).getTime() - new Date(startDate).getTime());
     const useBucketSampling = spanMs > 2 * 86400000;
+    const shortRangeQuery = `
+      WITH ranked AS (
+        SELECT vehicle_id, device_time, fuel, speed, ignition, lat, lng, odometer,
+               ROW_NUMBER() OVER (ORDER BY device_time ASC) AS rn,
+               COUNT(*) OVER () AS total_cnt
+        FROM gps_points
+        WHERE vehicle_id = $1 AND device_time BETWEEN $2 AND $3
+      )
+      SELECT vehicle_id, device_time, fuel, speed, ignition, lat, lng, odometer
+      FROM ranked
+      WHERE total_cnt <= $4
+         OR rn = 1
+         OR rn = total_cnt
+         OR rn % GREATEST(1, (total_cnt / $4)) = 0
+      ORDER BY device_time ASC
+    `;
     const multiDayBucketQuery = `
       WITH req AS (
         SELECT ($2::timestamptz AT TIME ZONE 'UTC') AS req_s,
