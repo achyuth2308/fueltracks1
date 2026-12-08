@@ -526,8 +526,14 @@ function processVehicleFuelHistory(points, vehicle) {
       }
     }
 
-      // Motion & consumption rules
+      // Motion & consumption rules (scale EMA decay by elapsed minutes so sampled multi-day curves don't lag)
       if (!rampHandled) {
+        const dtMin = i > 0
+          ? Math.max(1, Math.min(20, (new Date(pt.device_time).getTime() - new Date(sorted[i - 1].device_time).getTime()) / 60000))
+          : 1;
+        const moveAlpha = 1 - Math.pow(0.88, dtMin);
+        const idleAlpha = 1 - Math.pow(0.92, dtMin);
+
         if (rawSpeed > 6.0) {
           if (diff >= refuelThreshold) {
             let sustainedCount = 0;
@@ -544,7 +550,7 @@ function processVehicleFuelHistory(points, vehicle) {
               currentNormalized = fVal;
             }
           } else if (diff < 0) {
-            currentNormalized = (0.88 * currentNormalized) + (0.12 * fVal);
+            currentNormalized = ((1 - moveAlpha) * currentNormalized) + (moveAlpha * fVal);
           }
         } else if (ign) {
           if (diff >= refuelThreshold) {
@@ -562,11 +568,11 @@ function processVehicleFuelHistory(points, vehicle) {
               currentNormalized = fVal;
             }
           } else if (diff < 0) {
-            currentNormalized = (0.92 * currentNormalized) + (0.08 * fVal);
+            currentNormalized = ((1 - idleAlpha) * currentNormalized) + (idleAlpha * fVal);
           }
         } else {
           if (diff < 0 || Math.abs(diff) < refuelThreshold) {
-            currentNormalized = (0.88 * currentNormalized) + (0.12 * fVal);
+            currentNormalized = ((1 - moveAlpha) * currentNormalized) + (moveAlpha * fVal);
           }
         }
       }

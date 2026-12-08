@@ -965,57 +965,51 @@ class ReportRepository {
     const maxPoints = 500;
     const spanMs = Math.max(0, new Date(endDate).getTime() - new Date(startDate).getTime());
     const useBucketSampling = spanMs > 2 * 86400000;
-    const bucketSec = Math.max(300, Math.ceil(spanMs / 1000 / 480));
-
-    const shortRangeQuery = `
-      WITH ranked AS (
-        SELECT vehicle_id, device_time, fuel, speed, ignition, lat, lng, odometer,
-               ROW_NUMBER() OVER (ORDER BY device_time ASC) AS rn,
-               COUNT(*) OVER () AS total_cnt
-        FROM gps_points
-        WHERE vehicle_id = $1 AND device_time BETWEEN $2 AND $3
-      )
-      SELECT vehicle_id, device_time, fuel, speed, ignition, lat, lng, odometer
-      FROM ranked
-      WHERE total_cnt <= $4
-         OR rn = 1
-         OR rn = total_cnt
-         OR rn % GREATEST(1, (total_cnt / $4)) = 0
-      ORDER BY device_time ASC
-    `;
-
     const multiDayBucketQuery = `
-      WITH bounds AS (
-        SELECT ($2::timestamptz AT TIME ZONE 'UTC') AS s_ts,
-               ($3::timestamptz AT TIME ZONE 'UTC') AS e_ts
+      WITH req AS (
+        SELECT ($2::timestamptz AT TIME ZONE 'UTC') AS req_s,
+               ($3::timestamptz AT TIME ZONE 'UTC') AS req_e
+      ),
+      bounds AS (
+        SELECT
+          (SELECT p.device_time FROM gps_points p, req WHERE p.vehicle_id = $1 AND p.device_time >= req.req_s AND p.device_time <= req.req_e ORDER BY p.device_time ASC LIMIT 1) AS s_ts,
+          (SELECT p.device_time FROM gps_points p, req WHERE p.vehicle_id = $1 AND p.device_time >= req.req_s AND p.device_time <= req.req_e ORDER BY p.device_time DESC LIMIT 1) AS e_ts
+      ),
+      step_cfg AS (
+        SELECT
+          s_ts,
+          e_ts,
+          GREATEST(120, CEIL(EXTRACT(EPOCH FROM (e_ts - s_ts)) / 480.0))::int AS step_sec
+        FROM bounds
+        WHERE s_ts IS NOT NULL AND e_ts IS NOT NULL
       ),
       grid AS (
-        SELECT gs
-        FROM bounds,
-             generate_series(bounds.s_ts, bounds.e_ts, ($4 || ' seconds')::interval) gs
+        SELECT gs, step_cfg.e_ts, step_cfg.step_sec
+        FROM step_cfg,
+             generate_series(step_cfg.s_ts, step_cfg.e_ts, (step_cfg.step_sec || ' seconds')::interval) gs
       ),
       probed AS (
         (SELECT p.vehicle_id, p.device_time, p.fuel, p.speed, p.ignition, p.lat, p.lng, p.odometer
-         FROM bounds, gps_points p
-         WHERE p.vehicle_id = $1 AND p.device_time >= bounds.s_ts AND p.device_time <= bounds.e_ts
-         ORDER BY p.device_time ASC LIMIT 1)
+         FROM step_cfg, gps_points p
+         WHERE p.vehicle_id = $1 AND p.device_time = step_cfg.s_ts
+         LIMIT 1)
         UNION
         (SELECT p.vehicle_id, p.device_time, p.fuel, p.speed, p.ignition, p.lat, p.lng, p.odometer
-         FROM grid, bounds
+         FROM grid
          CROSS JOIN LATERAL (
            SELECT vehicle_id, device_time, fuel, speed, ignition, lat, lng, odometer
            FROM gps_points
            WHERE vehicle_id = $1
              AND device_time >= grid.gs
-             AND device_time < LEAST(bounds.e_ts + interval '1 millisecond', grid.gs + ($4 || ' seconds')::interval)
+             AND device_time < LEAST(grid.e_ts + interval '1 millisecond', grid.gs + (grid.step_sec || ' seconds')::interval)
            ORDER BY device_time ASC
            LIMIT 1
          ) p)
         UNION
         (SELECT p.vehicle_id, p.device_time, p.fuel, p.speed, p.ignition, p.lat, p.lng, p.odometer
-         FROM bounds, gps_points p
-         WHERE p.vehicle_id = $1 AND p.device_time >= bounds.s_ts AND p.device_time <= bounds.e_ts
-         ORDER BY p.device_time DESC LIMIT 1)
+         FROM step_cfg, gps_points p
+         WHERE p.vehicle_id = $1 AND p.device_time = step_cfg.e_ts
+         LIMIT 1)
       )
       SELECT vehicle_id, device_time, fuel, speed, ignition, lat, lng, odometer
       FROM probed
@@ -1024,7 +1018,7 @@ class ReportRepository {
 
     const results = await this._runPerVehicle(vehicleIds, 'getGpsPointsForVehicles', async (vId) => {
       const res = useBucketSampling
-        ? await db.reportQuery(multiDayBucketQuery, [vId, startDate, endDate, bucketSec])
+        ? await db.reportQuery(multiDayBucketQuery, [vId, startDate, endDate])
         : await db.reportQuery(shortRangeQuery, [vId, startDate, endDate, maxPoints]);
       return { vId, rows: res.rows };
     }, useBucketSampling ? 8 : 4);
