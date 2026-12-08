@@ -218,12 +218,65 @@ const RouteMap = ({ points = [], activePoint = null, vehicle = null, vehicleName
       new Date(a.device_time).getTime() - new Date(b.device_time).getTime()
     );
 
+    // Step 1b: Clamp stationary GPS starburst/drift on the map trail only (leaves table & P pins untouched)
+    const DRIFT_RADIUS_KM = 0.025; // 25 meters
+    const SPIKE_BOUNCE_KM = 0.05;  // 50 meters single-packet shed bounce
+    const trailPoints = [];
+    let stationaryAnchor = null;
+
+    for (let i = 0; i < sorted.length; i++) {
+      const p = sorted[i];
+      const spd = Number(p.speed) || 0;
+      const isMovingConfirmed = spd > 2 && p.ignition !== false;
+
+      if (isMovingConfirmed) {
+        stationaryAnchor = null;
+        trailPoints.push(p);
+        continue;
+      }
+
+      if (!stationaryAnchor) {
+        stationaryAnchor = trailPoints.length > 0
+          ? trailPoints[trailPoints.length - 1]
+          : p;
+        trailPoints.push(p);
+        continue;
+      }
+
+      const distFromAnchorKm = getDistance(
+        parseFloat(stationaryAnchor.lat),
+        parseFloat(stationaryAnchor.lng),
+        parseFloat(p.lat),
+        parseFloat(p.lng)
+      );
+
+      if (distFromAnchorKm < DRIFT_RADIUS_KM) {
+        continue;
+      }
+
+      if (distFromAnchorKm < SPIKE_BOUNCE_KM && i + 1 < sorted.length) {
+        const nextPt = sorted[i + 1];
+        const nextDistFromAnchorKm = getDistance(
+          parseFloat(stationaryAnchor.lat),
+          parseFloat(stationaryAnchor.lng),
+          parseFloat(nextPt.lat),
+          parseFloat(nextPt.lng)
+        );
+        if (nextDistFromAnchorKm < DRIFT_RADIUS_KM) {
+          continue;
+        }
+      }
+
+      stationaryAnchor = p;
+      trailPoints.push(p);
+    }
+
     const segs = [];
     const gaps = [];
     let cur = [];
 
-    for (let i = 0; i < sorted.length; i++) {
-      const p = sorted[i];
+    for (let i = 0; i < trailPoints.length; i++) {
+      const p = trailPoints[i];
 
       if (cur.length === 0) {
         cur.push(p);

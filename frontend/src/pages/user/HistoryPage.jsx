@@ -396,14 +396,33 @@ const HistoryPage = ({ setAppVehicles }) => {
       setError('Vehicle license has expired. Route history playback is locked until renewed.');
       return;
     }
+    const rawStart = overrideStart || startDate;
+    const rawEnd = overrideEnd || endDate;
+    const startObj = new Date(rawStart);
+    // Expand HH:mm end timestamps to the end of that minute (:59.999) so 11:59 PM includes all packets until 23:59:59
+    const normalizedEndStr = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(String(rawEnd))
+      ? `${rawEnd}:59.999`
+      : rawEnd;
+    const endObj = new Date(normalizedEndStr);
+
+    if (isNaN(startObj.getTime()) || isNaN(endObj.getTime())) {
+      setError('Invalid Start or End date/time.');
+      return;
+    }
+    if (startObj.getTime() > endObj.getTime()) {
+      setError('Start date/time must be before End date/time.');
+      return;
+    }
+
     setLoading(true);
     setError(null);
     setIsPlaying(false);
     setCurrentPointIndex(0);
+    setCurrentPage(1);
     try {
       const routeRes = await vehicleApi.getVehicleRoute(id, {
-        startDate: new Date(overrideStart || startDate).toISOString(),
-        endDate: new Date(overrideEnd || endDate).toISOString()
+        startDate: startObj.toISOString(),
+        endDate: endObj.toISOString()
       });
       if (routeRes?.success) {
         if (!routeRes.data || routeRes.data.length === 0) {

@@ -137,36 +137,14 @@ const CustomDatePicker = ({
     );
   }, [selectedDate]);
 
-  // Current time components
-  const currentNow = useMemo(() => {
+  // Live helper returning current HH:mm without freezing at initial mount time
+  const getLiveNow = () => {
     const now = new Date();
     const h = now.getHours();
     const m = now.getMinutes();
-    return {
-      h,
-      m,
-      str: `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`,
-      label: formatDisplayTime(`${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`)
-    };
-  }, []);
-
-  // Clamp time if today and time is in the future
-  useEffect(() => {
-    if (isToday && showTime && selectedDate) {
-      const parts = timeString.split(':');
-      if (parts.length === 2) {
-        const curH = parseInt(parts[0], 10);
-        const curM = parseInt(parts[1], 10);
-        if (curH > currentNow.h || (curH === currentNow.h && curM > currentNow.m)) {
-          // Time is in future on today's date -> auto-clamp to current time
-          const year = selectedDate.getFullYear();
-          const month = String(selectedDate.getMonth() + 1).padStart(2, '0');
-          const day = String(selectedDate.getDate()).padStart(2, '0');
-          triggerChange(`${year}-${month}-${day}T${currentNow.str}`);
-        }
-      }
-    }
-  }, [isToday, showTime, selectedDate, timeString, currentNow, onChange]);
+    const str = `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+    return { h, m, str, label: formatDisplayTime(str) };
+  };
 
   // Close time dropdown on click outside
   useEffect(() => {
@@ -183,54 +161,26 @@ const CustomDatePicker = ({
     };
   }, [isTimeDropdownOpen]);
 
-  // Generate selectable time options (capped at current time if today)
+  // Generate selectable time options in 30-min steps plus 11:59 PM at the end
   const timeOptions = useMemo(() => {
     const options = [];
-    const maxH = isToday ? currentNow.h : 23;
-    const maxM = isToday ? currentNow.m : 59;
-
-    let exactNowAdded = false;
-
-    for (let h = 0; h <= maxH; h++) {
+    for (let h = 0; h < 24; h++) {
       for (let m = 0; m < 60; m += 30) {
-        if (isToday && (h > maxH || (h === maxH && m > maxM))) {
-          continue; // Don't show future times for today!
-        }
-        
-        // If current time falls between slots, include exact current time option
-        if (isToday && !exactNowAdded && (h > currentNow.h || (h === currentNow.h && m > currentNow.m))) {
-          options.push({
-            value: currentNow.str,
-            label: `${currentNow.label} (Now)`,
-            isNow: true
-          });
-          exactNowAdded = true;
-        }
-
         const hh = String(h).padStart(2, '0');
         const mm = String(m).padStart(2, '0');
         const val = `${hh}:${mm}`;
         options.push({
           value: val,
           label: formatDisplayTime(val),
-          isNow: isToday && val === currentNow.str
         });
       }
     }
-
-    // Ensure exact "now" is present if today and not cleanly on a 30m boundary
-    if (isToday && !options.some(o => o.value === currentNow.str)) {
-      options.push({
-        value: currentNow.str,
-        label: `${currentNow.label} (Now)`,
-        isNow: true
-      });
-      // Sort options chronologically
-      options.sort((a, b) => a.value.localeCompare(b.value));
-    }
-
+    options.push({
+      value: '23:59',
+      label: '11:59 PM',
+    });
     return options;
-  }, [isToday, currentNow]);
+  }, []);
 
   const handleDateChange = (date) => {
     if (!date) {
@@ -240,24 +190,9 @@ const CustomDatePicker = ({
     const year = date.getFullYear();
     const month = String(date.getMonth() + 1).padStart(2, '0');
     const day = String(date.getDate()).padStart(2, '0');
-    
+
     if (showTime) {
-      // If newly picked date is today, ensure time does not exceed current time
-      let safeTime = timeString;
-      const todayDate = new Date();
-      if (
-        date.getFullYear() === todayDate.getFullYear() &&
-        date.getMonth() === todayDate.getMonth() &&
-        date.getDate() === todayDate.getDate()
-      ) {
-        const parts = safeTime.split(':');
-        const h = parseInt(parts[0], 10);
-        const m = parseInt(parts[1], 10);
-        if (h > todayDate.getHours() || (h === todayDate.getHours() && m > todayDate.getMinutes())) {
-          safeTime = `${String(todayDate.getHours()).padStart(2, '0')}:${String(todayDate.getMinutes()).padStart(2, '0')}`;
-        }
-      }
-      triggerChange(`${year}-${month}-${day}T${safeTime}`);
+      triggerChange(`${year}-${month}-${day}T${timeString || '00:00'}`);
     } else {
       triggerChange(`${year}-${month}-${day}`);
     }
@@ -356,15 +291,15 @@ const CustomDatePicker = ({
                 gap: '6px'
               }}
             >
-              {/* Header with Today & Now pill */}
+              {/* Header with Now pill on Today */}
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '2px 4px 6px', borderBottom: '1px solid #F1F5F9' }}>
                 <span style={{ fontSize: '11px', fontWeight: 700, color: '#64748B', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-                  {isToday ? 'Today (Max: Now)' : 'Select Time'}
+                  Select Time
                 </span>
                 {isToday && (
                   <button
                     type="button"
-                    onClick={() => handleSelectTime(currentNow.str)}
+                    onClick={() => handleSelectTime(getLiveNow().str)}
                     style={{
                       background: '#F3E8FF',
                       color: '#9333EA',
@@ -403,44 +338,40 @@ const CustomDatePicker = ({
                 >
                   00:00 AM
                 </button>
-                {(!isToday || currentNow.h >= 12) && (
-                  <button
-                    type="button"
-                    onClick={() => handleSelectTime('12:00')}
-                    style={{
-                      flex: 1,
-                      padding: '4px 6px',
-                      fontSize: '11px',
-                      fontWeight: 600,
-                      background: timeString === '12:00' ? '#9333EA' : '#F8FAFC',
-                      color: timeString === '12:00' ? '#FFF' : '#475569',
-                      border: '1px solid #E2E8F0',
-                      borderRadius: '6px',
-                      cursor: 'pointer'
-                    }}
-                  >
-                    12:00 PM
-                  </button>
-                )}
-                {!isToday && (
-                  <button
-                    type="button"
-                    onClick={() => handleSelectTime('23:59')}
-                    style={{
-                      flex: 1,
-                      padding: '4px 6px',
-                      fontSize: '11px',
-                      fontWeight: 600,
-                      background: timeString === '23:59' ? '#9333EA' : '#F8FAFC',
-                      color: timeString === '23:59' ? '#FFF' : '#475569',
-                      border: '1px solid #E2E8F0',
-                      borderRadius: '6px',
-                      cursor: 'pointer'
-                    }}
-                  >
-                    11:59 PM
-                  </button>
-                )}
+                <button
+                  type="button"
+                  onClick={() => handleSelectTime('12:00')}
+                  style={{
+                    flex: 1,
+                    padding: '4px 6px',
+                    fontSize: '11px',
+                    fontWeight: 600,
+                    background: timeString === '12:00' ? '#9333EA' : '#F8FAFC',
+                    color: timeString === '12:00' ? '#FFF' : '#475569',
+                    border: '1px solid #E2E8F0',
+                    borderRadius: '6px',
+                    cursor: 'pointer'
+                  }}
+                >
+                  12:00 PM
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleSelectTime('23:59')}
+                  style={{
+                    flex: 1,
+                    padding: '4px 6px',
+                    fontSize: '11px',
+                    fontWeight: 600,
+                    background: timeString === '23:59' ? '#9333EA' : '#F8FAFC',
+                    color: timeString === '23:59' ? '#FFF' : '#475569',
+                    border: '1px solid #E2E8F0',
+                    borderRadius: '6px',
+                    cursor: 'pointer'
+                  }}
+                >
+                  11:59 PM
+                </button>
               </div>
 
               {/* Scrollable Time Slots List */}
