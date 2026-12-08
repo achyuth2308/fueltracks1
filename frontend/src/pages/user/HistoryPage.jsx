@@ -1,9 +1,11 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import CustomDatePicker from '../../components/ui/CustomDatePicker';
+import SearchableSelect from '../../components/ui/SearchableSelect';
 import { formatLocalDate, formatLocalTime } from '../../utils/dateUtils';
 import { useParams, useNavigate } from 'react-router-dom';
-import { Loader2, Play, Pause, Square, ChevronRight, ChevronLeft, Info, Link as LinkIcon, Download, ArrowLeft, Shield, Check } from 'lucide-react';
+import { Loader2, Play, Pause, Square, ChevronRight, ChevronLeft, Info, Link as LinkIcon, Download, ArrowLeft, Shield, Check, Search, Truck } from 'lucide-react';
 import * as vehicleApi from '../../api/vehicleApi';
+import { useVehicles } from '../../hooks/useVehicles';
 import axiosInstance, { adminApi } from '../../api/axios';
 import VehicleGeofenceEditorModal from '../../components/geofence/VehicleGeofenceEditorModal';
 import { hasPhysicalFuelSensor } from '../../utils/licenseUtils';
@@ -93,7 +95,9 @@ const HistoryPage = ({ setAppVehicles }) => {
   const [vehicle, setVehicle] = useState(null);
   const [allGroups, setAllGroups] = useState([]);
   const [allVehicles, setAllVehicles] = useState([]);
+  const { vehicles: hookVehicles } = useVehicles();
   const [selectedGroupId, setSelectedGroupId] = useState('');
+  const [leftSearch, setLeftSearch] = useState('');
 
   const [points, setPoints] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -386,9 +390,10 @@ const HistoryPage = ({ setAppVehicles }) => {
   }, [id]);
 
   // Filter vehicles by selected group
+  const baseVehicles = allVehicles.length > 0 ? allVehicles : hookVehicles;
   const displayedVehicles = selectedGroupId
-    ? allVehicles.filter(v => v.group_name && v.group_name.includes(allGroups.find(g => g.id === selectedGroupId)?.name))
-    : allVehicles;
+    ? baseVehicles.filter(v => v.group_name && v.group_name.includes(allGroups.find(g => g.id === selectedGroupId)?.name))
+    : baseVehicles;
 
   const fetchRouteHistory = async (overrideStart, overrideEnd) => {
     const isExpired = vehicle?.licence_expire_date && new Date(vehicle.licence_expire_date) < new Date();
@@ -760,6 +765,158 @@ const HistoryPage = ({ setAppVehicles }) => {
           <ArrowLeft size={16} />
           Back
         </button>
+
+        {/* Floating Left Fleet Vehicles Selector */}
+        {(displayedVehicles.length > 0 || hookVehicles.length > 0) && (
+        <div
+          className="hidden md:flex flex-col"
+          style={{
+            position: 'absolute',
+            top: '62px',
+            left: '16px',
+            width: '280px',
+            maxHeight: 'calc(100% - 82px)',
+            background: 'rgba(255, 255, 255, 0.95)',
+            backdropFilter: 'blur(12px)',
+            WebkitBackdropFilter: 'blur(12px)',
+            borderRadius: '16px',
+            border: '1px solid rgba(226, 232, 240, 0.9)',
+            boxShadow: '0 12px 32px rgba(15, 23, 42, 0.14)',
+            zIndex: 1000,
+            overflow: 'hidden',
+            fontFamily: "'Inter', system-ui, sans-serif"
+          }}
+        >
+          <div style={{ padding: '10px 12px 8px', borderBottom: '1px solid #F1F5F9' }}>
+            <div style={{ fontSize: '11.5px', fontWeight: 800, color: '#0F172A', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+              Fleet Vehicles
+            </div>
+            <div style={{ fontSize: '10.5px', color: '#64748B', fontWeight: 600, marginTop: '1px', marginBottom: '8px' }}>
+              {(displayedVehicles.length > 0 ? displayedVehicles : hookVehicles).length} {(displayedVehicles.length > 0 ? displayedVehicles : hookVehicles).length === 1 ? 'vehicle' : 'vehicles'}{allGroups.length > 0 ? ` • ${allGroups.length} ${allGroups.length === 1 ? 'group' : 'groups'}` : ''}
+            </div>
+            <div style={{ position: 'relative' }}>
+              <Search size={12} color="#94A3B8" style={{ position: 'absolute', left: '9px', top: '50%', transform: 'translateY(-50%)' }} />
+              <input
+                type="text"
+                placeholder="Search vehicle..."
+                value={leftSearch}
+                onChange={(e) => setLeftSearch(e.target.value)}
+                style={{
+                  width: '100%',
+                  padding: '5px 8px 5px 28px',
+                  borderRadius: '8px',
+                  border: '1px solid #E2E8F0',
+                  background: '#F8FAFC',
+                  fontSize: '11.5px',
+                  outline: 'none',
+                  color: '#0F172A',
+                  boxSizing: 'border-box'
+                }}
+              />
+            </div>
+          </div>
+          {allGroups.length > 0 && (
+            <div style={{
+              display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+              padding: '7px 12px', background: '#F8FAFC', borderBottom: '1px solid #E2E8F0'
+            }}>
+              {allGroups.length > 1 ? (
+                <select
+                  value={selectedGroupId}
+                  onChange={(e) => setSelectedGroupId(e.target.value)}
+                  style={{
+                    fontSize: '11.5px', fontWeight: 800, color: '#0F172A',
+                    background: '#FFFFFF', border: '1px solid #CBD5E1', borderRadius: '6px',
+                    padding: '2px 6px', outline: 'none', maxWidth: '150px', cursor: 'pointer'
+                  }}
+                >
+                  <option value="">All Groups</option>
+                  {allGroups.map(g => (
+                    <option key={g.id} value={g.id}>{g.name}</option>
+                  ))}
+                </select>
+              ) : (
+                <span style={{ fontSize: '11.5px', fontWeight: 800, color: '#0F172A', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  {allGroups[0].name}
+                </span>
+              )}
+              <div style={{ display: 'flex', alignItems: 'center', gap: '5px', flexShrink: 0 }}>
+                <span style={{ fontSize: '10px', fontWeight: 700, color: '#475569', background: '#FFFFFF', border: '1px solid #E2E8F0', padding: '1px 7px', borderRadius: '999px' }}>
+                  {(displayedVehicles.length > 0 ? displayedVehicles : hookVehicles).length} vehs
+                </span>
+                <span style={{ fontSize: '10px', fontWeight: 700, color: '#16A34A', background: '#F0FDF4', border: '1px solid #BBF7D0', padding: '1px 7px', borderRadius: '999px' }}>
+                  • {(displayedVehicles.length > 0 ? displayedVehicles : hookVehicles).length}
+                </span>
+              </div>
+            </div>
+          )}
+          <div style={{ overflowY: 'auto', padding: '6px' }}>
+            {(displayedVehicles.length > 0 ? displayedVehicles : hookVehicles)
+              .filter(v => !leftSearch.trim() || (v.name || '').toLowerCase().includes(leftSearch.toLowerCase()))
+              .map(v => {
+                const isSel = v.id === id;
+                const spd = Number(v.current_speed || 0);
+                const isRunning = v.current_ignition && spd > 0;
+                const isIdle = v.current_ignition && spd === 0;
+                const statusLabel = isRunning ? 'Running' : (isIdle ? 'Idle' : 'Parked');
+                const statusColor = isRunning ? '#10B981' : (isIdle ? '#F59E0B' : '#64748B');
+                const statusBg = isRunning ? '#ECFDF5' : (isIdle ? '#FFFBEB' : '#F1F5F9');
+                return (
+                  <div
+                    key={v.id}
+                    onClick={() => navigate(`/vehicles/${v.id}/history`)}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: '8px',
+                      padding: '8px 10px',
+                      borderBottom: '1px solid #F1F5F9',
+                      cursor: 'pointer',
+                      background: isSel ? '#ECFDF5' : '#FFFFFF',
+                      borderLeft: isSel ? '3px solid #059669' : '3px solid transparent',
+                      transition: 'all 0.15s ease'
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
+                      <div style={{
+                        width: '30px', height: '30px', borderRadius: '8px',
+                        background: isSel ? '#D1FAE5' : '#F1F5F9',
+                        display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0
+                      }}>
+                        <Truck size={14} color={isSel ? '#059669' : '#10B981'} />
+                      </div>
+                      <div style={{ minWidth: 0 }}>
+                        <div style={{
+                          fontSize: '12px', fontWeight: 800,
+                          color: isSel ? '#065F46' : '#0F172A',
+                          whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis'
+                        }}>
+                          {v.name}
+                        </div>
+                        <div style={{ fontSize: '10.5px', color: '#64748B', fontWeight: 500 }}>
+                          {Math.round(spd)} km/h • {v.last_seen ? 'Live' : 'Offline'}
+                        </div>
+                      </div>
+                    </div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexShrink: 0 }}>
+                      <span style={{
+                        display: 'inline-flex', alignItems: 'center', gap: '4px',
+                        padding: '2px 7px', borderRadius: '999px',
+                        background: statusBg, color: statusColor,
+                        fontSize: '10px', fontWeight: 700, border: `1px solid ${statusColor}30`
+                      }}>
+                        <span style={{ width: '5px', height: '5px', borderRadius: '50%', background: statusColor }} />
+                        {statusLabel}
+                      </span>
+                      <ChevronRight size={12} color="#94A3B8" />
+                    </div>
+                  </div>
+                );
+              })}
+          </div>
+        </div>
+        )}
         {loading && (
           <div style={{ position: 'absolute', inset: 0, background: 'rgba(255,255,255,0.7)', backdropFilter: 'blur(4px)', zIndex: 10, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center' }}>
             <Loader2 size={32} color="#0EA5E9" className="animate-spin" style={{ marginBottom: '16px' }} />
@@ -786,19 +943,20 @@ const HistoryPage = ({ setAppVehicles }) => {
           />
         </div>
 
-        {/* Right Panel Toggle Button (On Map) */}
+        {/* Right Panel Toggle Button (Docked Edge Tab) */}
         <button
           onClick={() => setIsRightPanelOpen(!isRightPanelOpen)}
           style={{
-            position: 'absolute', top: '16px', right: isRightPanelOpen ? '586px' : '16px', zIndex: 1001,
-            width: '34px', height: '34px', borderRadius: '50%',
-            background: '#fff', border: '1px solid #CBD5E1', boxShadow: '0 2px 8px rgba(0,0,0,0.1)',
+            position: 'absolute', top: '16px', right: isRightPanelOpen ? '620px' : '0px', zIndex: 1001,
+            width: '26px', height: '52px', borderRadius: '10px 0 0 10px',
+            background: '#0F172A', border: '1px solid #1E293B', borderRight: 'none',
+            boxShadow: '-3px 2px 12px rgba(15, 23, 42, 0.25)',
             display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer',
-            color: '#475569', transition: 'right 0.3s cubic-bezier(0.4, 0, 0.2, 1)'
+            color: '#FFFFFF', transition: 'right 0.3s cubic-bezier(0.4, 0, 0.2, 1)'
           }}
           title={isRightPanelOpen ? "Close panel" : "Open panel"}
         >
-          {isRightPanelOpen ? <ChevronRight size={18} /> : <ChevronLeft size={18} />}
+          {isRightPanelOpen ? <ChevronRight size={16} /> : <ChevronLeft size={16} />}
         </button>
 
         {/* Floating Gauges (Legacy UI Style: Unified white box at bottom left) */}
@@ -834,7 +992,7 @@ const HistoryPage = ({ setAppVehicles }) => {
       <div style={{
         position: 'absolute', right: 0, top: 0, zIndex: 1000,
         height: '80%',
-        width: isRightPanelOpen ? '570px' : '0px',
+        width: isRightPanelOpen ? '620px' : '0px',
         transition: 'width 0.3s cubic-bezier(0.4, 0, 0.2, 1)',
         background: '#FFFFFF',
         borderLeft: isRightPanelOpen ? '1px solid #D1D5DB' : 'none',
@@ -844,36 +1002,40 @@ const HistoryPage = ({ setAppVehicles }) => {
         boxShadow: isRightPanelOpen ? '-2px 2px 10px rgba(0,0,0,0.1)' : 'none',
         overflow: 'hidden'
       }}>
-        <div style={{ width: '570px', display: 'flex', flexDirection: 'column', height: '100%' }}>
+        <div style={{ width: '620px', display: 'flex', flexDirection: 'column', height: '100%' }}>
 
           {/* Top Header Row */}
           <div style={{ padding: '8px 12px', borderBottom: '1px solid #D1D5DB', display: 'flex', alignItems: 'center', justifyContent: 'space-between', background: '#E5E7EB' }}>
             <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
               <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
-                <span style={{ fontSize: '10px', fontWeight: 600, color: '#374151' }}>Vehicle Group</span>
-                <select
+                <span style={{ fontSize: '12px', fontWeight: 700, color: '#1E293B' }}>Vehicle Group</span>
+                <SearchableSelect
                   value={selectedGroupId}
-                  onChange={(e) => setSelectedGroupId(e.target.value)}
-                  style={{ padding: '4px', border: '1px solid #D1D5DB', borderRadius: '2px', fontSize: '10px', width: '120px', color: '#000000', background: '#FFFFFF' }}
-                >
-                  <option value="">All Groups</option>
-                  {allGroups.map(g => (
-                    <option key={g.id} value={g.id}>{g.name}</option>
-                  ))}
-                </select>
+                  onChange={(val) => setSelectedGroupId(val)}
+                  options={allGroups.map(g => ({ value: g.id, label: g.name }))}
+                  placeholder="All Groups"
+                  searchPlaceholder="Search group..."
+                  usePortal={true}
+                  style={{ width: '175px' }}
+                  triggerStyle={{ padding: '7px 12px', fontSize: '12.5px', borderRadius: '8px', minHeight: '36px' }}
+                />
               </div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
-                <span style={{ fontSize: '10px', fontWeight: 600, color: '#374151' }}>Vehicle Name</span>
-                <select
+                <span style={{ fontSize: '12px', fontWeight: 700, color: '#1E293B' }}>Vehicle Name</span>
+                <SearchableSelect
                   value={id || ''}
-                  onChange={(e) => navigate(`/vehicles/${e.target.value}/history`)}
-                  style={{ padding: '4px', border: '1px solid #D1D5DB', borderRadius: '2px', fontSize: '10px', width: '140px', color: '#000000', background: '#FFFFFF' }}
-                >
-                  {displayedVehicles.length === 0 && <option value={id}>{vehicle?.name || 'Select Vehicle'}</option>}
-                  {displayedVehicles.map(v => (
-                    <option key={v.id} value={v.id}>{v.name}</option>
-                  ))}
-                </select>
+                  onChange={(val) => { if (val) navigate(`/vehicles/${val}/history`); }}
+                  options={
+                    displayedVehicles.length === 0
+                      ? [{ value: id || '', label: vehicle?.name || 'Select Vehicle' }]
+                      : displayedVehicles.map(v => ({ value: v.id, label: v.name }))
+                  }
+                  placeholder="Select Vehicle"
+                  searchPlaceholder="Search vehicle..."
+                  usePortal={true}
+                  style={{ width: '190px' }}
+                  triggerStyle={{ padding: '7px 12px', fontSize: '12.5px', borderRadius: '8px', minHeight: '36px' }}
+                />
               </div>
             </div>
             <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', marginLeft: 'auto', whiteSpace: 'nowrap' }}>
@@ -883,20 +1045,20 @@ const HistoryPage = ({ setAppVehicles }) => {
           </div>
 
           {/* Date & Range Controls */}
-          <div style={{ padding: '8px 12px', borderBottom: '1px solid #D1D5DB', background: '#FFFFFF' }}>
-            <div style={{ display: 'flex', gap: '4px', alignItems: 'center', marginBottom: '8px' }}>
-              <CustomDatePicker showTime value={startDate} onChange={e => setStartDate(e.target.value)} style={{ flex: 1, padding: '4px', border: '1px solid #D1D5DB', borderRadius: '2px', fontSize: '10px', color: '#000000', background: '#FFFFFF' }} />
-              <CustomDatePicker showTime value={endDate} onChange={e => setEndDate(e.target.value)} style={{ flex: 1, padding: '4px', border: '1px solid #D1D5DB', borderRadius: '2px', fontSize: '10px', color: '#000000', background: '#FFFFFF' }} />
-              <button onClick={() => fetchRouteHistory()} disabled={loading} style={{ background: '#22c55e', color: '#fff', border: 'none', padding: '4px 12px', borderRadius: '2px', fontWeight: 600, fontSize: '10px', cursor: 'pointer' }}>Plot</button>
-              <button style={{ background: '#F3F4F6', border: '1px solid #D1D5DB', padding: '4px', borderRadius: '2px', cursor: 'pointer', color: '#0369a1', display: 'flex' }}><Info size={12} /></button>
+          <div style={{ padding: '10px 12px', borderBottom: '1px solid #E2E8F0', background: '#FFFFFF' }}>
+            <div style={{ display: 'flex', flexWrap: 'nowrap', gap: '4px', alignItems: 'center', marginBottom: '8px' }}>
+              <CustomDatePicker showTime value={startDate} onChange={e => setStartDate(e.target.value)} style={{ flex: 1, minWidth: 0, padding: '4px 6px', border: '1px solid #E2E8F0', borderRadius: '6px', fontSize: '10.5px', color: '#0F172A', background: '#F8FAFC' }} />
+              <CustomDatePicker showTime value={endDate} onChange={e => setEndDate(e.target.value)} style={{ flex: 1, minWidth: 0, padding: '4px 6px', border: '1px solid #E2E8F0', borderRadius: '6px', fontSize: '10.5px', color: '#0F172A', background: '#F8FAFC' }} />
+              <button onClick={() => fetchRouteHistory()} disabled={loading} style={{ background: '#2563EB', color: '#fff', border: 'none', padding: '5px 10px', borderRadius: '6px', fontWeight: 700, fontSize: '10.5px', cursor: 'pointer', flexShrink: 0, boxShadow: '0 1px 3px rgba(37, 99, 235, 0.25)' }}>Plot</button>
+              <button style={{ background: '#F8FAFC', border: '1px solid #E2E8F0', padding: '5px', borderRadius: '6px', cursor: 'pointer', color: '#64748B', display: 'flex', flexShrink: 0 }}><Info size={12} /></button>
             </div>
 
-            {/* Quick Range Buttons (Legacy Neon Colors) */}
-            <div style={{ display: 'flex', gap: '4px' }}>
-              <button onClick={() => setQuickRange('6h')} style={{ flex: 1, padding: '4px 0', background: '#22c55e', color: '#fff', border: 'none', borderRadius: '2px', fontSize: '10px', fontWeight: 600, cursor: 'pointer' }}>6 Hours</button>
-              <button onClick={() => setQuickRange('12h')} style={{ flex: 1, padding: '4px 0', background: '#0ea5e9', color: '#fff', border: 'none', borderRadius: '2px', fontSize: '10px', fontWeight: 600, cursor: 'pointer' }}>12 Hours</button>
-              <button onClick={() => setQuickRange('today')} style={{ flex: 1, padding: '4px 0', background: '#f97316', color: '#fff', border: 'none', borderRadius: '2px', fontSize: '10px', fontWeight: 600, cursor: 'pointer' }}>Today</button>
-              <button onClick={() => setQuickRange('yesterday')} style={{ flex: 1, padding: '4px 0', background: '#ef4444', color: '#fff', border: 'none', borderRadius: '2px', fontSize: '10px', fontWeight: 600, cursor: 'pointer' }}>Yesterday</button>
+            {/* Quick Range Chips */}
+            <div style={{ display: 'flex', gap: '6px' }}>
+              <button onClick={() => setQuickRange('6h')} style={{ flex: 1, padding: '5px 0', background: '#F1F5F9', color: '#334155', border: '1px solid #E2E8F0', borderRadius: '8px', fontSize: '10.5px', fontWeight: 600, cursor: 'pointer' }}>6 Hours</button>
+              <button onClick={() => setQuickRange('12h')} style={{ flex: 1, padding: '5px 0', background: '#F1F5F9', color: '#334155', border: '1px solid #E2E8F0', borderRadius: '8px', fontSize: '10.5px', fontWeight: 600, cursor: 'pointer' }}>12 Hours</button>
+              <button onClick={() => setQuickRange('today')} style={{ flex: 1, padding: '5px 0', background: '#F1F5F9', color: '#334155', border: '1px solid #E2E8F0', borderRadius: '8px', fontSize: '10.5px', fontWeight: 600, cursor: 'pointer' }}>Today</button>
+              <button onClick={() => setQuickRange('yesterday')} style={{ flex: 1, padding: '5px 0', background: '#F1F5F9', color: '#334155', border: '1px solid #E2E8F0', borderRadius: '8px', fontSize: '10.5px', fontWeight: 600, cursor: 'pointer' }}>Yesterday</button>
             </div>
           </div>
 
@@ -907,14 +1069,14 @@ const HistoryPage = ({ setAppVehicles }) => {
                 key={tab === 'Stoppage' && stoppagesList.length > 0 ? `Stoppage (${stoppagesList.length})` : tab}
                 onClick={() => { setActiveTab(tab); setCurrentPage(1); }}
                 style={{
-                  padding: '6px 4px',
+                  padding: '8px 6px',
                   background: activeTab === tab ? '#FFFFFF' : 'transparent',
                   border: 'none',
                   borderBottom: activeTab === tab ? '2px solid #3B82F6' : '2px solid transparent',
                   borderRight: '1px solid #E5E7EB',
-                  fontSize: '9px',
-                  fontWeight: activeTab === tab ? 700 : 600,
-                  color: activeTab === tab ? '#111827' : '#6B7280',
+                  fontSize: '11.5px',
+                  fontWeight: activeTab === tab ? 800 : 600,
+                  color: '#000000',
                   cursor: 'pointer',
                   flex: 1
                 }}

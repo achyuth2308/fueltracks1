@@ -171,21 +171,23 @@ class ReportService {
       const vls = latestStateMap[vId] || {};
 
       return data.map(d => {
-        const dist = parseFloat(d.distance_travelled) || 0;
+        const dist = Math.max(0, parseFloat(d.distance_travelled) || 0);
         let startOdo = parseFloat(d.start_odometer) || 0;
         let endOdo   = parseFloat(d.end_odometer)   || 0;
+        const hasRawOdo = startOdo > 0 || endOdo > 0;
 
-        if (baseline > 0) {
-          const snapshot = parseFloat(vInfo.snapshot) || 0;
-          startOdo = Math.round((baseline + Math.max(0, startOdo - snapshot)) * 100) / 100;
-          endOdo   = Math.round((baseline + Math.max(0, endOdo   - snapshot)) * 100) / 100;
-        }
-
-        if (startOdo === 0 && endOdo === 0) {
+        if (hasRawOdo) {
+          if (baseline > 0) {
+            const snapshot = parseFloat(vInfo.snapshot) || 0;
+            startOdo = Math.round((baseline + Math.max(0, startOdo - snapshot)) * 100) / 100;
+            endOdo   = Math.round((baseline + Math.max(0, endOdo   - snapshot)) * 100) / 100;
+          }
+        } else {
           const vlsOdo = parseFloat(vls.odometer) || 0;
-          if (vlsOdo > 0) {
-            endOdo   = Math.round(vlsOdo * 100) / 100;
-            startOdo = Math.round(Math.max(0, vlsOdo - dist) * 100) / 100;
+          const refOdo = vlsOdo > 0 ? vlsOdo : baseline;
+          if (refOdo > 0) {
+            endOdo   = Math.round(refOdo * 100) / 100;
+            startOdo = Math.round(Math.max(0, refOdo - dist) * 100) / 100;
           } else if (dist > 0) {
             startOdo = 0;
             endOdo   = Math.round(dist * 100) / 100;

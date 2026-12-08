@@ -896,7 +896,7 @@ const RouteMap = ({ points = [], activePoint = null, vehicle = null, vehicleName
                           </tr>
                           <tr>
                             <td style={{ paddingBottom: '4px', fontWeight: 600 }}>Fuel</td>
-                            <td style={{ paddingBottom: '4px', textAlign: 'right', fontWeight: 700, color: '#3B82F6' }}>{p.fuel !== undefined && p.fuel !== null ? Number(p.fuel).toFixed(2) : '0.00'} L</td>
+                            <td style={{ paddingBottom: '4px', textAlign: 'right', fontWeight: 700, color: '#3B82F6' }}>{(() => { const fv = p.filtered_fuel ?? p.fuel ?? p.obd_data?.fuel ?? p.obd_data?.fuel_level; return fv !== undefined && fv !== null ? Number(fv).toFixed(2) : '0.00'; })()} L</td>
                           </tr>
                           <tr>
                             <td style={{ paddingBottom: '0px', fontWeight: 600 }}>Odometer</td>

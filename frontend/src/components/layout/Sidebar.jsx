@@ -89,7 +89,8 @@ const Sidebar = ({ isOpen, toggleMobileSidebar, vehicles = [] }) => {
 
   // ── Sidebar Theme Customization ──────────────────────────────────
   const [themeId, setThemeId] = useState(() => {
-    return localStorage.getItem('fueltracks_sidebar_theme') || 'orange';
+    const saved = localStorage.getItem('fueltracks_sidebar_theme');
+    return !saved || saved === 'orange' ? 'blue' : saved;
   });
   const [customHex, setCustomHex] = useState(() => {
     return localStorage.getItem('fueltracks_sidebar_custom_color') || '#F97316';
@@ -1309,15 +1310,17 @@ const Sidebar = ({ isOpen, toggleMobileSidebar, vehicles = [] }) => {
           ref={flyoutRef}
           style={{
             position: 'fixed',
-            left: '68px',
+            left: '70px',
             top: `${flyoutTop}px`,
-            minWidth: '220px',
-            maxWidth: '290px',
-            background: '#FFFFFF',
-            borderRadius: '12px',
-            border: '1px solid #E2E8F0',
-            boxShadow: '0 12px 30px rgba(15, 23, 42, 0.15), 0 4px 6px -2px rgba(15, 23, 42, 0.05)',
-            padding: '10px 12px',
+            minWidth: '195px',
+            maxWidth: '245px',
+            background: 'rgba(255, 255, 255, 0.96)',
+            backdropFilter: 'blur(12px)',
+            WebkitBackdropFilter: 'blur(12px)',
+            borderRadius: '14px',
+            border: '1px solid rgba(226, 232, 240, 0.9)',
+            boxShadow: '0 16px 36px rgba(15, 23, 42, 0.14), 0 2px 8px rgba(15, 23, 42, 0.04)',
+            padding: '8px 10px',
             zIndex: 10005,
             animation: 'fadeIn 0.15s ease-out',
             fontFamily: "'Inter', system-ui, -apple-system, sans-serif"
@@ -1328,8 +1331,8 @@ const Sidebar = ({ isOpen, toggleMobileSidebar, vehicles = [] }) => {
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
-            paddingBottom: '8px',
-            marginBottom: '8px',
+            paddingBottom: '6px',
+            marginBottom: '4px',
             borderBottom: '1px solid #F1F5F9'
           }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>

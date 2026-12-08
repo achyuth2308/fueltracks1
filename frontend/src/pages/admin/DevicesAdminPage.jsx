@@ -6,6 +6,7 @@ import {
   Clock, Trash2, Cpu, Edit2, Copy, Check
 } from 'lucide-react';
 import { adminApi } from '../../api/axios';
+import { getDeviceModelFromServer } from '../../utils/devicePortMap';
 import * as api from '../../api/adminApi';
 import { useAuth } from '../../hooks/useAuth';
 import ExcelBulkUploadModal from '../../components/ExcelBulkUploadModal';
@@ -90,7 +91,7 @@ const DevicesAdminPage = () => {
         const mappedDevices = res.data.map(d => ({
           id: d.id,
           imei: d.device_id,
-          type: d.device_type || 'GPS Tracker',
+          type: (d.device_type && d.device_type !== 'GPS Tracker') ? d.device_type : (getDeviceModelFromServer(d.server_name || d.last_server) || d.protocol || d.model || 'Unidentified'),
           vehicle_name: d.vehicle_name || 'Unassigned',
           org_name: d.org_name || '—',
           group_name: 'Unassigned',
@@ -246,13 +247,13 @@ const DevicesAdminPage = () => {
             onChange={(e) => setSearchQuery(e.target.value)}
             style={{
               width: '100%', padding: '8px 14px 8px 36px',
-              borderRadius: '8px', border: '1.5px solid #000000',
+              borderRadius: '8px', border: '2.5px solid #3b82f6',
               background: '#ffffff',
               fontSize: '17px', fontWeight: 700, outline: 'none', color: '#000000', boxSizing: 'border-box',
               transition: 'all 0.2s'
             }}
             onFocus={(e) => { e.target.style.borderColor = '#3b82f6'; }}
-            onBlur={(e) => { e.target.style.borderColor = '#000000'; }}
+            onBlur={(e) => { e.target.style.borderColor = '#3b82f6'; }}
           />
           {searchQuery && (
             <button

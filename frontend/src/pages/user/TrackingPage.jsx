@@ -839,12 +839,11 @@ const TrackingPage = ({ setAppVehicles }) => {
         </div>
       )}
 
-      {/* ═══════════ LEFT PANEL: Vehicle List (Docked seamlessly matching Image 2) ═══════════ */}
+      {/* ═══════════ LEFT PANEL: Floating Dynamic Fleet Drawer ═══════════ */}
       <div
-        className={`h-full bg-white border-r border-slate-200 flex-col z-10 shrink-0 w-full md:w-[290px] ${
+        className={`h-full md:h-auto md:max-h-[calc(100%-24px)] md:absolute md:top-3 md:left-3 md:w-[290px] md:rounded-2xl md:shadow-2xl md:border md:border-slate-200/80 bg-white md:bg-white/95 md:backdrop-blur-md flex-col z-20 shrink-0 w-full overflow-hidden ${
           mobileTab === 'list' ? 'flex' : 'hidden md:flex'
         }`}
-        style={{ height: '100%', position: 'relative' }}
       >
         {/* Header Section */}
         <div style={{ padding: '8px 10px 6px 10px', borderBottom: '1px solid #F1F5F9', background: '#FFFFFF' }}>
@@ -854,7 +853,7 @@ const TrackingPage = ({ setAppVehicles }) => {
                 {isMultiMode ? 'Multi Tracking' : (vehicles?.length === 1 ? 'My Vehicle' : 'Fleet Vehicles')}
               </h2>
               <div style={{ fontSize: '10.5px', color: '#64748B', fontWeight: 600, marginTop: '1px' }}>
-                {filteredVehicles.length} {filteredVehicles.length === 1 ? 'vehicle' : 'vehicles'} {groups?.length ? `• ${groups.length} groups` : ''}
+                {filteredVehicles.length} {filteredVehicles.length === 1 ? 'vehicle' : 'vehicles'}{groups?.length ? ` • ${groups.length} ${groups.length === 1 ? 'group' : 'groups'}` : ''}
               </div>
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
@@ -1136,6 +1135,7 @@ const TrackingPage = ({ setAppVehicles }) => {
           nearbyRadius={nearbyRadius}
           isNearbyActive={isNearbyActive}
           liveRouteMetrics={liveRouteMetrics}
+          suppressPopup={!isMultiMode && currentSelectedVehicles.length > 0}
         />
 
         {/* Mobile Floating Button to switch back to List */}
@@ -1203,7 +1203,7 @@ const TrackingPage = ({ setAppVehicles }) => {
         {/* ── Top Center "Find Nearby" Action Button ── */}
         {vehicles?.length > 1 && currentSelectedVehicles.length === 1 && !isMultiMode && (
           <div style={{
-            position: 'absolute', top: '24px', left: '50%', transform: 'translateX(-50%)', zIndex: 1001,
+            position: 'absolute', bottom: '20px', left: '50%', transform: 'translateX(-50%)', zIndex: 1001,
           }}>
             <button
               onClick={() => setIsNearbyActive(!isNearbyActive)}

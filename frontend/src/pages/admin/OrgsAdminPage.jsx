@@ -240,14 +240,14 @@ const OrgsAdminPage = () => {
           onClick={() => handleOpenModal()}
           style={{
             display: 'flex', alignItems: 'center', gap: '8px',
-            background: 'var(--brand-primary, #f97316)', color: '#FFFFFF',
+            background: '#EFF6FF', color: '#1D4ED8',
             padding: '10px 20px', borderRadius: '10px',
-            fontSize: '14px', fontWeight: 600, border: 'none',
-            cursor: 'pointer', boxShadow: '0 4px 12px var(--brand-glow, rgba(249,115,22,0.2))',
+            fontSize: '14px', fontWeight: 600, border: '1px solid #BFDBFE',
+            cursor: 'pointer', boxShadow: '0 2px 6px rgba(37,99,235,0.08)',
             transition: 'all 0.2s ease'
           }}
-          onMouseEnter={e => { e.currentTarget.style.transform = 'translateY(-2px)'; e.currentTarget.style.boxShadow = '0 6px 16px rgba(249,115,22,0.3)'; }}
-          onMouseLeave={e => { e.currentTarget.style.transform = 'none'; e.currentTarget.style.boxShadow = '0 4px 12px rgba(249,115,22,0.2)'; }}
+          onMouseEnter={e => { e.currentTarget.style.transform = 'translateY(-1px)'; e.currentTarget.style.background = '#DBEAFE'; }}
+          onMouseLeave={e => { e.currentTarget.style.transform = 'none'; e.currentTarget.style.background = '#EFF6FF'; }}
         >
           <Plus size={18} />
           <span>New Organization</span>
@@ -363,14 +363,14 @@ const OrgsAdminPage = () => {
                             justifyContent: 'center',
                             gap: '4px',
                             padding: '4px 12px',
-                            background: 'var(--brand-primary, #f97316)',
-                            color: '#FFFFFF',
+                            background: '#F1F5F9',
+                            color: '#334155',
                             borderRadius: '6px',
                             fontSize: '11.5px',
                             fontWeight: 700,
-                            border: 'none',
+                            border: '1px solid #CBD5E1',
                             cursor: 'pointer',
-                            boxShadow: '0 2px 6px var(--brand-glow, rgba(249,115,22,0.25))',
+                            boxShadow: 'none',
                             transition: 'all 0.15s ease'
                           }}
                           onMouseEnter={e => {

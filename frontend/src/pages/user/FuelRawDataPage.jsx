@@ -632,12 +632,11 @@ export default function FuelRawDataPage() {
     return rows;
   }, [processedRows, tableSearch, sortOrder]);
 
-  // Pagination Slice
-  const totalPages = Math.ceil(filteredAndSortedRows.length / pageSize) || 1;
+  // Show all packets without 50/100 cap
+  const totalPages = 1;
   const paginatedRows = useMemo(() => {
-    const start = (currentPage - 1) * pageSize;
-    return filteredAndSortedRows.slice(start, start + pageSize);
-  }, [filteredAndSortedRows, currentPage, pageSize]);
+    return filteredAndSortedRows;
+  }, [filteredAndSortedRows]);
 
   // Excel / CSV Export (Full 4-Stage Fuel Pipeline, Delta Removed)
   const handleExportExcel = () => {

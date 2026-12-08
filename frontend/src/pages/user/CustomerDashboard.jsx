@@ -55,20 +55,28 @@ const formatCardTimestamp = (isoString) => {
 const StatusPill = ({ label, count, color, active, onClick }) => (
   <button
     onClick={onClick}
+    className="group inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-semibold transition-all duration-150 cursor-pointer"
     style={{
-      display: 'flex', alignItems: 'center', gap: '6px',
-      padding: '6px 12px', borderRadius: '20px',
-      border: `2px solid ${color}`,
-      background: active ? `${color}18` : '#fff',
-      boxShadow: active ? `0 2px 8px ${color}25` : `0 1px 3px ${color}15`,
-      cursor: 'pointer', fontSize: '12px', fontWeight: 700,
-      color: active ? color : '#374151',
-      transition: 'all 0.2s',
+      border: `1px solid ${active ? color : '#E2E8F0'}`,
+      background: active ? `${color}14` : '#FFFFFF',
+      color: active ? color : '#475569',
+      boxShadow: active ? `0 2px 8px ${color}20` : '0 1px 2px rgba(15, 23, 42, 0.04)',
     }}
   >
-    <span style={{ width: '7px', height: '7px', borderRadius: '50%', background: color }} />
-    {label}
-    <span style={{ fontFamily: 'monospace', fontWeight: 800, color }}>{count}</span>
+    <span
+      className="w-2 h-2 rounded-full shrink-0 transition-transform duration-150 group-hover:scale-110"
+      style={{ background: color }}
+    />
+    <span>{label}</span>
+    <span
+      className="px-1.5 py-0.5 rounded-full text-[11px] font-bold tabular-nums leading-none"
+      style={{
+        background: active ? `${color}22` : '#F1F5F9',
+        color: active ? color : '#0F172A',
+      }}
+    >
+      {count}
+    </span>
   </button>
 );
 
@@ -328,14 +336,17 @@ const CustomerDashboard = ({ setAppVehicles }) => {
         title={vWarning ? vWarning.text : undefined}
         style={{
           background: isExpired ? '#FEF2F2' : (isExpiring ? '#FFFBEB' : (isSelected ? '#ECFDF5' : '#FFFFFF')),
-          borderBottom: isExpired ? '1px solid #FECACA' : (isExpiring ? '1px solid #FDE68A' : (isSelected ? '1px solid #A7F3D0' : '1px solid #F1F5F9')),
-          borderLeft: isExpired ? '3px solid #DC2626' : (isExpiring ? '3px solid #F59E0B' : (isSelected ? '3px solid #059669' : '3px solid transparent')),
-          padding: '5px 8px',
+          border: isExpired ? '1px solid #FECACA' : (isExpiring ? '1px solid #FDE68A' : (isSelected ? '1px solid #10B981' : '1px solid #E2E8F0')),
+          borderLeft: isExpired ? '4px solid #DC2626' : (isExpiring ? '4px solid #F59E0B' : (isSelected ? '4px solid #059669' : `4px solid ${sc}`)),
+          borderRadius: '12px',
+          margin: '6px 8px',
+          padding: '10px 12px',
+          boxShadow: isSelected ? '0 4px 12px rgba(16, 185, 129, 0.12)' : '0 1px 3px rgba(15, 23, 42, 0.05)',
           cursor: 'pointer',
-          transition: 'background 0.15s ease',
+          transition: 'all 0.15s ease',
           display: 'flex',
           flexDirection: 'column',
-          gap: '3px'
+          gap: '6px'
         }}
         onMouseEnter={e => {
           setHoveredVehicleId(v.id);
@@ -940,39 +951,37 @@ const CustomerDashboard = ({ setAppVehicles }) => {
           <div style={{
             position: 'absolute',
             top: window.innerWidth > 768 ? `${hoverPosY}px` : '20px',
-            left: window.innerWidth > 768 ? (isSidebarCollapsed ? '12px' : '254px') : '12px',
+            left: window.innerWidth > 768 ? (isSidebarCollapsed ? '12px' : '304px') : '12px',
             right: window.innerWidth > 768 ? 'auto' : '12px',
-            width: window.innerWidth > 768 ? '360px' : 'auto',
+            width: window.innerWidth > 768 ? '320px' : 'auto',
             maxWidth: 'calc(100vw - 24px)',
-            background: 'rgba(241, 245, 249, 0.95)',
-            backdropFilter: 'blur(10px)',
-            WebkitBackdropFilter: 'blur(10px)',
-            border: '1px solid rgba(203, 213, 225, 0.8)',
-            borderRadius: '8px',
-            padding: '8px 12px',
+            background: '#FFFFFF',
+            border: '1px solid #E2E8F0',
+            borderRadius: '10px',
+            padding: '8px 10px',
             zIndex: 1050,
-            boxShadow: '0 8px 24px rgba(0, 0, 0, 0.12)',
+            boxShadow: '0 8px 24px rgba(15, 23, 42, 0.12)',
             display: 'flex',
             flexDirection: 'column',
-            gap: '6px',
+            gap: '5px',
             pointerEvents: 'none',
             fontFamily: "'Inter', system-ui, -apple-system, sans-serif",
-            fontSize: '11px'
+            fontSize: '10.5px',
+            color: '#0F172A'
           }}>
-            {/* Header Bar: Timestamp on left, Vehicle Name on right */}
+            {/* Header Bar: Vehicle Name on left, Timestamp pill on right */}
             <div style={{
               display: 'flex',
               justifyContent: 'space-between',
               alignItems: 'center',
-              gap: '8px',
-              borderBottom: '1px solid rgba(203, 213, 225, 0.8)',
-              paddingBottom: '4px',
-              color: '#64748b',
-              fontSize: '11px',
+              gap: '6px',
+              borderBottom: '1px solid #F1F5F9',
+              paddingBottom: '5px',
+              fontSize: '10.5px',
               fontWeight: 600
             }}>
-              <span style={{ whiteSpace: 'nowrap', flexShrink: 0 }}>{formatCardTimestamp(hoveredVehicle.last_seen)}</span>
-              <span style={{ color: '#0f172a', fontWeight: 800, textAlign: 'right', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{hoveredVehicle.name}</span>
+              <span style={{ color: '#0F172A', fontWeight: 800, fontSize: '12px', letterSpacing: '0.01em', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{hoveredVehicle.name}</span>
+              <span style={{ whiteSpace: 'nowrap', flexShrink: 0, color: '#64748B', background: '#F8FAFC', padding: '1px 6px', borderRadius: '5px', fontSize: '10px', border: '1px solid #E2E8F0' }}>{formatCardTimestamp(hoveredVehicle.last_seen)}</span>
             </div>
 
             {/* Expiry Warning if applicable */}
@@ -1013,7 +1022,7 @@ const CustomerDashboard = ({ setAppVehicles }) => {
                   <td style={{ color: hoveredVehicle.current_ignition ? '#16a34a' : '#ef4444', fontWeight: 700, padding: '2px 0' }}>
                     {hoveredVehicle.current_ignition ? 'ON' : 'OFF'}
                   </td>
-                  <td style={{ color: '#64748b', padding: '2px 0' }}>Max Speed (Kms)</td>
+                  <td style={{ color: '#64748b', padding: '2px 6px 2px 0', whiteSpace: 'nowrap' }}>Max Speed (Kms)</td>
                   <td style={{ color: '#0f172a', fontWeight: 700, padding: '2px 0' }}>
                     {liveRouteMetrics[hoveredVehicle.id]?.maxSpeed !== undefined
                       ? liveRouteMetrics[hoveredVehicle.id].maxSpeed
@@ -1099,23 +1108,26 @@ const CustomerDashboard = ({ setAppVehicles }) => {
 
             {/* Location Address */}
             <div style={{
-              borderTop: '1px solid rgba(203, 213, 225, 0.8)',
-              paddingTop: '4px',
-              color: '#475569',
-              fontSize: '10px',
-              lineHeight: '1.4'
+              borderTop: '1px solid #F1F5F9',
+              paddingTop: '6px',
+              color: '#64748B',
+              fontSize: '10.5px',
+              lineHeight: '1.4',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '5px'
             }}>
-              {hoveredVehicleAddress || (hoveredVehicle?.last_seen ? 'Location unavailable' : 'Never communicated')}
+              <MapPin size={11} color="#059669" style={{ flexShrink: 0 }} />
+              <span>{hoveredVehicleAddress || (hoveredVehicle?.last_seen ? 'Location unavailable' : 'Never communicated')}</span>
             </div>
           </div>
         )}
 
-        {/* Left Panel: Fleet Vehicles List (Docked seamlessly matching Image 2) */}
+        {/* Left Panel: Floating Modern Fleet Drawer */}
         {!isSidebarCollapsed && (
           <div
-            className={`h-full bg-white border-r border-slate-200 flex-col z-10 shrink-0 w-full md:w-[250px] ${mobileTab === 'list' ? 'flex' : 'hidden md:flex'
+            className={`h-full md:h-auto md:max-h-[calc(100%-24px)] md:absolute md:top-3 md:left-3 md:w-[280px] md:rounded-2xl md:shadow-2xl md:border md:border-slate-200/80 bg-white md:bg-white/95 md:backdrop-blur-md flex-col z-20 shrink-0 w-full overflow-hidden ${mobileTab === 'list' ? 'flex' : 'hidden md:flex'
               }`}
-            style={{ height: '100%', position: 'relative' }}
           >
             {/* Header Section */}
             <div style={{ padding: '8px 10px 6px 10px', borderBottom: '1px solid #F1F5F9', background: '#FFFFFF' }}>
@@ -1125,7 +1137,7 @@ const CustomerDashboard = ({ setAppVehicles }) => {
                     {vehicles.length === 1 ? 'My Vehicle' : 'Fleet Vehicles'}
                   </h2>
                   <div style={{ fontSize: '10.5px', color: '#64748B', fontWeight: 600, marginTop: '1px' }}>
-                    {filtered.length} {filtered.length === 1 ? 'vehicle' : 'vehicles'} {groups?.length ? `• ${groups.length} groups` : ''}
+                    {filtered.length} {filtered.length === 1 ? 'vehicle' : 'vehicles'}{groups?.length ? ` • ${groups.length} ${groups.length === 1 ? 'group' : 'groups'}` : ''}
                   </div>
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
@@ -1157,27 +1169,29 @@ const CustomerDashboard = ({ setAppVehicles }) => {
                 </div>
               </div>
 
-              {/* Search vehicle input */}
-              <div style={{ position: 'relative', width: '100%' }}>
-                <Search size={13} color="#94A3B8" style={{ position: 'absolute', left: '9px', top: '50%', transform: 'translateY(-50%)' }} />
-                <input
-                  type="text"
-                  placeholder="Search vehicle..."
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  style={{
-                    width: '100%',
-                    padding: '5px 8px 5px 28px',
-                    borderRadius: '6px',
-                    border: '1px solid #E2E8F0',
-                    background: '#F8FAFC',
-                    fontSize: '11.5px',
-                    outline: 'none',
-                    color: '#0F172A',
-                    boxSizing: 'border-box'
-                  }}
-                />
-              </div>
+              {/* Search vehicle input (only shown when there are multiple vehicles) */}
+              {vehicles.length > 1 && (
+                <div style={{ position: 'relative', width: '100%' }}>
+                  <Search size={13} color="#94A3B8" style={{ position: 'absolute', left: '9px', top: '50%', transform: 'translateY(-50%)' }} />
+                  <input
+                    type="text"
+                    placeholder="Search vehicle..."
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    style={{
+                      width: '100%',
+                      padding: '5px 8px 5px 28px',
+                      borderRadius: '6px',
+                      border: '1px solid #E2E8F0',
+                      background: '#F8FAFC',
+                      fontSize: '11.5px',
+                      outline: 'none',
+                      color: '#0F172A',
+                      boxSizing: 'border-box'
+                    }}
+                  />
+                </div>
+              )}
             </div>
 
             {/* Vehicle List Items */}

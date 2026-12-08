@@ -1,40 +1,86 @@
 import axiosInstance from '../api/axios';
 
-// In-memory cache to prevent spamming
+// In-memory + localStorage cache to prevent spamming
+const LS_CACHE_KEY = 'ft_geocode_cache_v1';
 const addressCache = new Map();
+const pendingRequests = new Map();
+
+// Hydrate cache from localStorage once
+try {
+  const raw = localStorage.getItem(LS_CACHE_KEY);
+  if (raw) {
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === 'object') {
+      Object.entries(parsed).forEach(([k, v]) => addressCache.set(k, v));
+    }
+  }
+} catch (_) {}
+
+const persistCache = () => {
+  try {
+    const entries = Array.from(addressCache.entries()).slice(-500);
+    localStorage.setItem(LS_CACHE_KEY, JSON.stringify(Object.fromEntries(entries)));
+  } catch (_) {}
+};
+
+// Sequential queue (1.1s spacing) to respect Nominatim rate limits
+let geocodeQueue = Promise.resolve();
+const enqueueGeocode = (fn) => {
+  const run = geocodeQueue.then(async () => {
+    const res = await fn();
+    await new Promise((r) => setTimeout(r, 1100));
+    return res;
+  });
+  geocodeQueue = run.catch(() => {});
+  return run;
+};
 
 export const getAddressFromCoordinates = async (lat, lng, forceRefresh = false) => {
   if (!lat || !lng) return 'Unknown Location';
-  
+
   // Aggressive caching: 3 decimal places is ~110m resolution
   const cacheKey = `${parseFloat(lat).toFixed(3)},${parseFloat(lng).toFixed(3)}`;
-  
+
   if (!forceRefresh && addressCache.has(cacheKey)) {
     const cached = addressCache.get(cacheKey);
     // If cached value was just an old bare pincode (e.g. "631052, IND"), re-fetch rich address
-    if (cached && !/^\d{5,6}(,\s*[A-Z]{2,3})?$/i.test(String(cached).trim())) {
+    if (cached && cached !== 'Location unavailable' && !/^\d{5,6}(,\s*[A-Z]{2,3})?$/i.test(String(cached).trim())) {
       return cached;
     }
   }
-  
-  try {
-    const response = await axiosInstance.get(`/api/geocode/reverse?lat=${lat}&lng=${lng}`);
-    if (response.status === 200) {
-      const data = response.data;
-      let address = 'Location unavailable';
-      
-      if (data && data.success && data.label) {
-        address = data.label;
-      }
-      
-      addressCache.set(cacheKey, address);
-      return address;
-    }
-    return 'Location unavailable';
-  } catch (error) {
-    console.error('Geocoding error:', error);
-    return 'Location unavailable';
+
+  if (!forceRefresh && pendingRequests.has(cacheKey)) {
+    return pendingRequests.get(cacheKey);
   }
+
+  const promise = enqueueGeocode(async () => {
+    try {
+      const response = await axiosInstance.get(`/api/geocode/reverse?lat=${lat}&lng=${lng}`);
+      if (response.status === 200) {
+        const data = response.data;
+        let address = 'Location unavailable';
+
+        if (data && data.success && data.label) {
+          address = data.label;
+        }
+
+        if (address !== 'Location unavailable') {
+          addressCache.set(cacheKey, address);
+          persistCache();
+        }
+        return address;
+      }
+      return 'Location unavailable';
+    } catch (error) {
+      console.error('Geocoding error:', error);
+      return 'Location unavailable';
+    } finally {
+      pendingRequests.delete(cacheKey);
+    }
+  });
+
+  pendingRequests.set(cacheKey, promise);
+  return promise;
 };
 
 /**

@@ -121,7 +121,7 @@ const SearchableSelect = ({
           borderRadius: '8px',
           borderWidth: '1px',
           borderStyle: 'solid',
-          borderColor: isOpen ? '#f97316' : '#CBD5E1',
+          borderColor: isOpen ? '#0F172A' : '#CBD5E1',
           fontSize: '14px',
           outline: 'none',
           background: disabled ? '#F8FAFC' : '#FFFFFF',
@@ -237,7 +237,7 @@ const SearchableSelect = ({
             {/* Options list */}
             <div
               style={{
-                maxHeight: '130px',
+                maxHeight: '240px',
                 overflowY: 'auto'
               }}
             >
@@ -245,8 +245,8 @@ const SearchableSelect = ({
               <div
                 onClick={() => handleSelect('')}
                 style={{
-                  padding: '5px 10px',
-                  fontSize: '11.5px',
+                  padding: '8px 12px',
+                  fontSize: '14px',
                   color: '#64748B',
                   cursor: 'pointer',
                   borderBottom: '1px dashed #F1F5F9',
@@ -259,7 +259,7 @@ const SearchableSelect = ({
                 onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
               >
                 <span>{placeholder}</span>
-                {!value && <Check size={12} color="#f97316" />}
+                {!value && <Check size={12} color="#0F172A" />}
               </div>
 
               {filteredOptions.length > 0 ? (
@@ -270,10 +270,10 @@ const SearchableSelect = ({
                       key={opt.value}
                       onClick={() => handleSelect(opt.value)}
                       style={{
-                        padding: '5px 10px',
-                        fontSize: '11.5px',
-                        color: isSelected ? '#EA580C' : '#475569',
-                        background: isSelected ? '#FFF7ED' : 'transparent',
+                        padding: '8px 12px',
+                        fontSize: '14px',
+                        color: isSelected ? '#0F172A' : '#475569',
+                        background: isSelected ? '#F1F5F9' : 'transparent',
                         fontWeight: isSelected ? 600 : 400,
                         cursor: 'pointer',
                         display: 'flex',
@@ -283,7 +283,7 @@ const SearchableSelect = ({
                         transition: 'background 0.1s'
                       }}
                       onMouseEnter={(e) => {
-                        if (!isSelected) e.currentTarget.style.background = '#FFF7ED';
+                        if (!isSelected) e.currentTarget.style.background = '#F1F5F9';
                       }}
                       onMouseLeave={(e) => {
                         if (!isSelected) e.currentTarget.style.background = 'transparent';
@@ -299,7 +299,7 @@ const SearchableSelect = ({
                           </span>
                         )}
                       </div>
-                      {isSelected && <Check size={14} color="#f97316" style={{ flexShrink: 0 }} />}
+                      {isSelected && <Check size={14} color="#0F172A" style={{ flexShrink: 0 }} />}
                     </div>
                   );
                 })

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, Suspense } from 'react';
 import { formatLocalDate, getVehicleExpiryStatus } from '../../utils/dateUtils';
 import { useNavigate } from 'react-router-dom';
 import {
@@ -10,8 +10,7 @@ import {
 import { useVehicles } from '../../hooks/useVehicles';
 import { getDashboardStats, getOrgs } from '../../api/adminApi';
 import { useAuth } from '../../hooks/useAuth';
-import CustomerDashboard from './CustomerDashboard';
-import ManualFuelDashboardSection from '../../components/fuel/ManualFuelDashboardSection';
+const CustomerDashboard = React.lazy(() => import('./CustomerDashboard'));
 
 import { getVehicleStatus, getNoDataThresholdHours, setNoDataThresholdHours, NO_DATA_OPTIONS } from '../../utils/markerUtils';
 import { getVehicleLicenseTier } from '../../utils/licenseUtils';
@@ -221,14 +220,18 @@ const DashboardPage = ({ setAppVehicles }) => {
   const [noDataThreshold, setNoDataThreshold] = useState(getNoDataThresholdHours());
 
   useEffect(() => {
-    getOrgs()
-      .then(res => {
-        if (res?.success && Array.isArray(res.data)) {
-          setTotalOrgs(res.data.length);
-        }
-      })
-      .catch(() => {});
-  }, []);
+    if (user?.role === 'customer') return;
+    const timer = setTimeout(() => {
+      getOrgs()
+        .then(res => {
+          if (res?.success && Array.isArray(res.data)) {
+            setTotalOrgs(res.data.length);
+          }
+        })
+        .catch(() => {});
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [user?.role]);
 
   useEffect(() => {
     const handleThresholdChange = (e) => {
@@ -237,11 +240,6 @@ const DashboardPage = ({ setAppVehicles }) => {
     window.addEventListener('nodata-threshold-changed', handleThresholdChange);
     return () => window.removeEventListener('nodata-threshold-changed', handleThresholdChange);
   }, []);
-
-  // Customer role gets the map-based fleet dashboard
-  if (user?.role === 'customer') {
-    return <CustomerDashboard setAppVehicles={setAppVehicles} />;
-  }
 
   useEffect(() => {
     if (vehicles && setAppVehicles) {
@@ -256,6 +254,7 @@ const DashboardPage = ({ setAppVehicles }) => {
   }, [vehicles, setAppVehicles]);
 
   useEffect(() => {
+    if (user?.role === 'customer') return;
     let isMounted = true;
     const fetchStats = () => {
       getDashboardStats()
@@ -271,16 +270,18 @@ const DashboardPage = ({ setAppVehicles }) => {
       isMounted = false;
       clearInterval(interval);
     };
-  }, []);
+  }, [user?.role]);
 
   useEffect(() => {
-    if (isDealer) {
+    if (!isDealer) return;
+    const timer = setTimeout(() => {
       import('../../api/adminApi').then(api => {
         api.getDeviceQuota().then(res => {
           if (res.success) setQuota(res.data);
         }).catch(err => console.error("Failed to fetch quota", err));
       });
-    }
+    }, 250);
+    return () => clearTimeout(timer);
   }, [isDealer]);
 
   const onlineCount = vehicles.length > 0
@@ -335,11 +336,24 @@ const DashboardPage = ({ setAppVehicles }) => {
   const premiumStats = getTierStats('Premium');
 
   // Compute expiring/expired licenses within threshold (30 days / 1 month alert window)
-  const expiringVehicles = vehicles.filter(v => {
-    if (!v.licence_expire_date) return false;
-    const status = getVehicleExpiryStatus(v.licence_expire_date, v.licence_issued_date, v.metadata);
-    return status.isExpiring || status.isExpired;
-  }).sort((a, b) => new Date(a.licence_expire_date) - new Date(b.licence_expire_date));
+  const expiringVehicles = useMemo(() => {
+    return vehicles
+      .filter(v => {
+        if (!v.licence_expire_date) return false;
+        const status = getVehicleExpiryStatus(v.licence_expire_date, v.licence_issued_date, v.metadata);
+        return status.isExpiring || status.isExpired;
+      })
+      .sort((a, b) => new Date(a.licence_expire_date) - new Date(b.licence_expire_date));
+  }, [vehicles]);
+
+  // Customer role gets the map-based fleet dashboard
+  if (user?.role === 'customer') {
+    return (
+      <Suspense fallback={<div className="p-6 text-sm text-slate-500">Loading dashboard...</div>}>
+        <CustomerDashboard setAppVehicles={setAppVehicles} />
+      </Suspense>
+    );
+  }
 
   return (
     <div
@@ -468,17 +482,17 @@ const DashboardPage = ({ setAppVehicles }) => {
           onClick={() => navigate('/onBoardDevice')}
           className="w-full rounded-xl px-5 py-3.5 flex items-center justify-between gap-4 cursor-pointer transition-all duration-150"
           style={{
-            background: '#FFF7ED',
-            border: '1.5px solid #EA580C',
+            background: '#EFF6FF',
+            border: '1.5px solid #3B82F6',
             boxShadow: '0 2px 5px rgba(234, 88, 12, 0.08)',
           }}
           onMouseEnter={e => {
-            e.currentTarget.style.borderColor = '#C2410C';
+            e.currentTarget.style.borderColor = '#2563EB';
             e.currentTarget.style.boxShadow = '0 4px 12px rgba(234, 88, 12, 0.16)';
             e.currentTarget.style.transform = 'translateY(-1px)';
           }}
           onMouseLeave={e => {
-            e.currentTarget.style.borderColor = '#EA580C';
+            e.currentTarget.style.borderColor = '#3B82F6';
             e.currentTarget.style.boxShadow = '0 2px 5px rgba(234, 88, 12, 0.08)';
             e.currentTarget.style.transform = 'none';
           }}
@@ -490,8 +504,8 @@ const DashboardPage = ({ setAppVehicles }) => {
                 height: '44px',
                 borderRadius: '10px',
                 background: '#FFFFFF',
-                color: '#EA580C',
-                border: '1px solid #FED7AA',
+                color: '#1D4ED8',
+                border: '1px solid #BFDBFE',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
@@ -518,7 +532,7 @@ const DashboardPage = ({ setAppVehicles }) => {
               navigate('/onBoardDevice');
             }}
             style={{
-              background: '#EA580C',
+              background: '#2563EB',
               color: '#FFFFFF',
               border: 'none',
               padding: '10px 22px',
@@ -533,10 +547,10 @@ const DashboardPage = ({ setAppVehicles }) => {
               transition: 'all 0.15s ease'
             }}
             onMouseEnter={e => {
-              e.currentTarget.style.background = '#C2410C';
+              e.currentTarget.style.background = '#1D4ED8';
             }}
             onMouseLeave={e => {
-              e.currentTarget.style.background = '#EA580C';
+              e.currentTarget.style.background = '#2563EB';
             }}
           >
             <Plus size={18} strokeWidth={2.8} />
@@ -636,10 +650,6 @@ const DashboardPage = ({ setAppVehicles }) => {
             )}
           </div>
         </div>
-      </div>
-      {/* 3. Manual Fuel Monitoring & Mileage Prediction Card */}
-      <div className="px-4 md:px-6 pb-6 shrink-0">
-        <ManualFuelDashboardSection />
       </div>
     </div>
   );

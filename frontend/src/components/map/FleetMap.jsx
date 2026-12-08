@@ -338,7 +338,7 @@ const VehicleRouteAndFit = ({ selectedVehicle, selectedVehicles = [], vehicles =
 
 import { getVehicleType, getVehicleStatus, STATUS_CONFIG, createPinIcon, createTeardropIcon } from '../../utils/markerUtils';
 
-const VehicleMarker = ({ vehicle, isSelected, onMarkerClick, zIndexOffset = 0, liveRouteMetrics = {}, isMultiMode = false }) => {
+const VehicleMarker = ({ vehicle, isSelected, onMarkerClick, zIndexOffset = 0, liveRouteMetrics = {}, isMultiMode = false, suppressPopup = false }) => {
   const markerRef = useRef(null);
   const navigate = useNavigate();
   const map = useMap();
@@ -496,17 +496,22 @@ const VehicleMarker = ({ vehicle, isSelected, onMarkerClick, zIndexOffset = 0, l
       eventHandlers={{
         click: () => {
           if (onMarkerClick) onMarkerClick(vehicle);
-          if (markerRef.current) markerRef.current.openPopup();
+          if (markerRef.current && !suppressPopup) markerRef.current.openPopup();
         }
       }}
     >
+      {!suppressPopup && (
       <Popup
         className="legacy-style-popup"
         closeButton={true}
         offset={[0, -5]}
         autoPan={false}
       >
-        <div style={{ minWidth: '240px', fontFamily: "'Inter', system-ui, -apple-system, sans-serif", fontSize: '11px', padding: '2px 0' }}>
+        <div style={{ minWidth: '250px', fontFamily: "'Inter', system-ui, -apple-system, sans-serif", fontSize: '11px', padding: '2px 0' }}>
+          {/* Modern Header */}
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', paddingBottom: '6px', marginBottom: '6px', borderBottom: '1px solid #E2E8F0' }}>
+            <span style={{ fontSize: '13px', fontWeight: 800, color: '#0F172A', letterSpacing: '0.01em' }}>{vehicle.name}</span>
+          </div>
           {/* No GPS notice */}
           {noGps && (
             <div style={{ marginBottom: '6px', padding: '4px 8px', borderRadius: '6px', background: '#F3F4F6', border: '1px solid #D1D5DB', color: '#6B7280', fontSize: '11px', fontWeight: 600 }}>
@@ -525,13 +530,9 @@ const VehicleMarker = ({ vehicle, isSelected, onMarkerClick, zIndexOffset = 0, l
           <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', lineHeight: '1.6' }}>
             <tbody>
               <tr>
-                <td style={{ color: '#4b5563', fontWeight: 600, padding: '2px 0', width: '105px' }}>Vehicle Name</td>
-                <td style={{ color: '#111827', fontWeight: 700, padding: '2px 0' }}>- {vehicle.name}</td>
-              </tr>
-              <tr>
-                <td style={{ color: '#4b5563', fontWeight: 600, padding: '2px 0' }}>Today Distance</td>
-                <td style={{ color: '#111827', fontWeight: 700, padding: '2px 0' }}>
-                  - {liveRouteMetrics[vehicle.id]?.cDist !== undefined ? Number(liveRouteMetrics[vehicle.id].cDist).toFixed(2) : (Number(vehicle.today_distance) || 0).toFixed(2)} kms
+                <td style={{ color: '#64748b', fontWeight: 600, padding: '2.5px 0', width: '105px' }}>Today Distance</td>
+                <td style={{ color: '#0f172a', fontWeight: 700, padding: '2.5px 0' }}>
+                  {liveRouteMetrics[vehicle.id]?.cDist !== undefined ? Number(liveRouteMetrics[vehicle.id].cDist).toFixed(2) : (Number(vehicle.today_distance) || 0).toFixed(2)} kms
                 </td>
               </tr>
               {vehicle.current_fuel !== undefined && vehicle.current_fuel !== null && Number(vehicle.current_fuel) >= 0 && (() => {
@@ -660,52 +661,53 @@ const VehicleMarker = ({ vehicle, isSelected, onMarkerClick, zIndexOffset = 0, l
           </table>
 
           {/* Action Links */}
-          <div style={{ display: 'flex', gap: '14px', borderTop: '1px solid #f1f5f9', paddingTop: '8px', marginTop: '6px', fontSize: '11px', fontWeight: 700 }}>
-            <a
-              href="/reports"
-              onClick={(e) => { e.preventDefault(); navigate('/reports'); }}
-              style={{ color: '#0284c7', textDecoration: 'none', cursor: 'pointer' }}
-            >
-              Reports
-            </a>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', borderTop: '1px solid #E2E8F0', paddingTop: '8px', marginTop: '8px', fontSize: '10.5px', fontWeight: 700 }}>
             <a
               href={`/tracking?vehicle=${vehicle.id}`}
               onClick={(e) => { e.preventDefault(); navigate(`/tracking?vehicle=${vehicle.id}`); }}
-              style={{ color: '#0284c7', textDecoration: 'none', cursor: 'pointer' }}
+              style={{ color: '#0284c7', background: '#F0F9FF', padding: '3px 8px', borderRadius: '6px', textDecoration: 'none', cursor: 'pointer' }}
             >
               Track
             </a>
             <a
               href={`/vehicles/${vehicle.id}/history`}
               onClick={(e) => { e.preventDefault(); navigate(`/vehicles/${vehicle.id}/history`); }}
-              style={{ color: '#0284c7', textDecoration: 'none', cursor: 'pointer' }}
+              style={{ color: '#0284c7', background: '#F0F9FF', padding: '3px 8px', borderRadius: '6px', textDecoration: 'none', cursor: 'pointer' }}
             >
               History
             </a>
             <a
-              href={`/vehicles/${vehicle.id}`}
-              onClick={(e) => { e.preventDefault(); navigate(`/vehicles/${vehicle.id}`); }}
-              style={{ color: '#0284c7', textDecoration: 'none', cursor: 'pointer' }}
+              href="/reports"
+              onClick={(e) => { e.preventDefault(); navigate('/reports'); }}
+              style={{ color: '#0284c7', background: '#F0F9FF', padding: '3px 8px', borderRadius: '6px', textDecoration: 'none', cursor: 'pointer' }}
             >
-              Details
+              Reports
             </a>
             <a
               href="/fuel-entry"
               onClick={(e) => { e.preventDefault(); navigate('/fuel-entry'); }}
-              style={{ color: '#ea580c', textDecoration: 'none', cursor: 'pointer' }}
+              style={{ color: '#ea580c', background: '#FFF7ED', padding: '3px 8px', borderRadius: '6px', textDecoration: 'none', cursor: 'pointer' }}
             >
               Fuel
+            </a>
+            <a
+              href={`/vehicles/${vehicle.id}`}
+              onClick={(e) => { e.preventDefault(); navigate(`/vehicles/${vehicle.id}`); }}
+              style={{ color: '#0284c7', background: '#F0F9FF', padding: '3px 8px', borderRadius: '6px', textDecoration: 'none', cursor: 'pointer' }}
+            >
+              Details
             </a>
           </div>
         </div>
       </Popup>
+      )}
     </Marker>
   );
 };
 
 // ── Dynamic Vehicle Markers Layer ──────────────────────────────────────
 
-const VehicleMarkersLayer = ({ vehicles, allSelected, onMarkerClick, liveRouteMetrics = {}, isMultiMode = false }) => {
+const VehicleMarkersLayer = ({ vehicles, allSelected, onMarkerClick, liveRouteMetrics = {}, isMultiMode = false, suppressPopup = false }) => {
   const map = useMap();
 
   // Step 1: resolve / validate every vehicle's coordinates
@@ -742,6 +744,8 @@ const VehicleMarkersLayer = ({ vehicles, allSelected, onMarkerClick, liveRouteMe
             vehicle={safeVehicle}
             isSelected={isSelected}
             onMarkerClick={onMarkerClick}
+          suppressPopup={suppressPopup}
+            suppressPopup={suppressPopup}
             zIndexOffset={zOffset}
             liveRouteMetrics={liveRouteMetrics}
             isMultiMode={isMultiMode}
@@ -861,6 +865,7 @@ const FleetMap = ({
   selectedVehicles = null,
   centerVehicleId = null,
   onMarkerClick,
+  suppressPopup = false,
   isMultiMode = false,
   showRoute = false,
   followSelected = false,
@@ -1020,6 +1025,7 @@ const FleetMap = ({
           vehicles={vehicles}
           allSelected={allSelected}
           onMarkerClick={onMarkerClick}
+          suppressPopup={suppressPopup}
           liveRouteMetrics={liveRouteMetrics}
           isMultiMode={isMultiMode}
         />
