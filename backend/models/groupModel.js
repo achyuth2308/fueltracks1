@@ -135,11 +135,19 @@ const GroupModel = {
    * Create group
    */
   async create({ orgId, name, description }) {
+    const cleanName = String(name || '').trim();
+    const existing = await db.query(
+      `SELECT * FROM groups WHERE org_id = $1 AND LOWER(TRIM(name)) = LOWER(TRIM($2)) LIMIT 1`,
+      [orgId, cleanName]
+    );
+    if (existing.rows.length > 0) {
+      return existing.rows[0];
+    }
     const result = await db.query(
       `INSERT INTO groups (org_id, name, description)
        VALUES ($1, $2, $3)
        RETURNING *`,
-      [orgId, name, description]
+      [orgId, cleanName, description]
     );
     return result.rows[0];
   },
