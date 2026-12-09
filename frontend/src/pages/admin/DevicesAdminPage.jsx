@@ -91,7 +91,7 @@ const DevicesAdminPage = () => {
         const mappedDevices = res.data.map(d => ({
           id: d.id,
           imei: d.device_id,
-          type: (d.device_type && d.device_type !== 'GPS Tracker') ? d.device_type : (getDeviceModelFromServer(d.server_name || d.last_server) || d.protocol || d.model || 'Unidentified'),
+          type: (d.device_type && !['GPS Tracker', 'UNIDENTIFIED', 'Unidentified'].includes(d.device_type.trim())) ? d.device_type : (getDeviceModelFromServer(d.server_name || d.last_server) || d.protocol || d.model || 'Unidentified'),
           vehicle_name: d.vehicle_name || 'Unassigned',
           org_name: d.org_name || '—',
           group_name: 'Unassigned',
