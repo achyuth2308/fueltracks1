@@ -35,7 +35,7 @@ const AddressCell = ({ lat, lng }) => {
       return () => { active = false; };
     }
 
-    getAddressFromCoordinates(lat, lng)
+    getAddressFromCoordinates(lat, lng, false, () => !active)
       .then((addr) => {
         if (active) {
           setAddress(addr || 'Location unavailable');

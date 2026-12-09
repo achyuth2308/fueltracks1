@@ -23,19 +23,31 @@ const persistCache = () => {
   } catch (_) {}
 };
 
-// Sequential queue (1.1s spacing) to respect Nominatim rate limits
-let geocodeQueue = Promise.resolve();
-const enqueueGeocode = (fn) => {
-  const run = geocodeQueue.then(async () => {
-    const res = await fn();
-    await new Promise((r) => setTimeout(r, 1100));
-    return res;
-  });
-  geocodeQueue = run.catch(() => {});
-  return run;
+// Small worker pool (2 workers, 700 ms spacing each) instead of one 1.1 s sequential queue.
+// Newest requests run first (the rows the user is looking at NOW) and requests whose row has
+// already been unmounted (paged away / scrolled) are skipped, so old pages never block new ones.
+const MAX_WORKERS = 2;
+const SPACING_MS = 700;
+const stack = [];
+const SKIPPED = Symbol('skipped');
+let activeWorkers = 0;
+const pump = () => {
+  while (activeWorkers < MAX_WORKERS && stack.length > 0) {
+    const job = stack.pop();
+    if (job.shouldSkip && job.shouldSkip()) { job.resolve(SKIPPED); continue; }
+    activeWorkers += 1;
+    Promise.resolve()
+      .then(job.fn)
+      .then(job.resolve, job.reject)
+      .finally(() => setTimeout(() => { activeWorkers -= 1; pump(); }, SPACING_MS));
+  }
 };
+const enqueueGeocode = (fn, shouldSkip) => new Promise((resolve, reject) => {
+  stack.push({ fn, shouldSkip, resolve, reject });
+  pump();
+});
 
-export const getAddressFromCoordinates = async (lat, lng, forceRefresh = false) => {
+export const getAddressFromCoordinates = async (lat, lng, forceRefresh = false, shouldSkip = null) => {
   if (!lat || !lng) return 'Unknown Location';
 
   // Aggressive caching: 3 decimal places is ~110m resolution
@@ -77,6 +89,13 @@ export const getAddressFromCoordinates = async (lat, lng, forceRefresh = false) 
     } finally {
       pendingRequests.delete(cacheKey);
     }
+  }, shouldSkip).then((res) => {
+    if (res !== SKIPPED) return res;
+    // The cell that queued this was unmounted. Drop the shared entry; any other live cell asking
+    // for the same place re-queues its own request, an unmounted one simply gets a placeholder.
+    pendingRequests.delete(cacheKey);
+    if (shouldSkip && shouldSkip()) return 'Location unavailable';
+    return getAddressFromCoordinates(lat, lng, forceRefresh, shouldSkip);
   });
 
   pendingRequests.set(cacheKey, promise);
