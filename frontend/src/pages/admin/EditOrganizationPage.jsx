@@ -205,6 +205,9 @@ const EditOrganizationPage = () => {
 
   // Form State
   const [name, setName] = useState('');
+  const [orgType, setOrgType] = useState('customer');
+  const [parentId, setParentId] = useState('');
+  const [dealerOrgs, setDealerOrgs] = useState([]);
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
   const [description, setDescription] = useState('');
@@ -291,11 +294,20 @@ const EditOrganizationPage = () => {
       setError(null);
       try {
         const res = await adminApi.getOrgById(id);
+        if (user?.role === 'superadmin') {
+          adminApi.getOrgs().then(orgsRes => {
+            if (orgsRes.success && Array.isArray(orgsRes.data)) {
+              setDealerOrgs(orgsRes.data.filter(o => o.type === 'dealer' && o.id !== id));
+            }
+          }).catch(() => {});
+        }
         if (res.success && res.data) {
           const org = res.data;
           const s = org.settings || {};
 
           setName(org.name || '');
+          setOrgType(org.type || 'customer');
+          setParentId(org.parent_id || '');
           setEmail(org.email || org.primary_user_email || '');
           setPhone(org.phone || org.primary_user_phone || '');
           setDescription(s.description || org.address || '');
@@ -411,6 +423,7 @@ const EditOrganizationPage = () => {
 
     const payload = {
       name: name.trim(),
+      ...(user?.role === 'superadmin' && orgType !== 'dealer' ? { parentId: parentId || null } : {}),
       email: email.trim(),
       phone: phone.trim(),
       address: description.trim(),
@@ -639,6 +652,17 @@ const EditOrganizationPage = () => {
             onFocus={() => setFocusedField('name')}
             onBlur={() => setFocusedField(null)}
           />
+          {user?.role === 'superadmin' && orgType !== 'dealer' && (
+            <SelectField
+              label="Parent Dealer Organization"
+              value={parentId}
+              onChange={e => setParentId(e.target.value)}
+              options={[
+                { value: '', label: 'None (Super Admin Direct)' },
+                ...dealerOrgs.map(d => ({ value: d.id, label: d.name }))
+              ]}
+            />
+          )}
           <InputField
             label="Email"
             required={true}

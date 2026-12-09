@@ -196,10 +196,10 @@ const ReportGroupVehicleSidebar = ({
         maxWidth: '220px',
         background: '#FFFFFF',
         border: '1px solid #E2E8F0',
-        borderRadius: '6px',
+        borderRadius: '14px',
         display: 'flex',
         flexDirection: 'column',
-        boxShadow: '0 1px 3px rgba(0,0,0,0.03)',
+        boxShadow: '0 4px 16px rgba(15, 23, 42, 0.06)',
         overflow: 'hidden',
         height: '100%',
         flexShrink: 0,
@@ -210,12 +210,12 @@ const ReportGroupVehicleSidebar = ({
       {/* ── Top Search Input ── */}
       <div
         style={{
-          padding: '6px 8px',
-          borderBottom: '1px solid #E2E8F0',
-          background: '#F8FAFC',
+          padding: '8px 10px',
+          borderBottom: '1px solid #F1F5F9',
+          background: '#FFFFFF',
           display: 'flex',
           alignItems: 'center',
-          gap: '5px'
+          gap: '6px'
         }}
       >
         <Search size={12} color="#64748B" style={{ flexShrink: 0 }} />

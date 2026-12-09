@@ -31,6 +31,7 @@ import {
   Gauge,
   Fuel,
   Database,
+  FolderTree,
   X,
   Check,
   RotateCcw,
@@ -50,10 +51,7 @@ const Sidebar = ({ isOpen, toggleMobileSidebar, vehicles = [] }) => {
   const isCustomer = user?.role === 'customer';
   const isSuperAdminOrDealer = user?.role === 'superadmin' || user?.role === 'dealer';
 
-  // For customer: default to collapsed icon-only rail (64px)
-  // For superadmin/dealer: always keep full expanded sidebar (210px) as previous
-  const [customerCollapsed, setCustomerCollapsed] = useState(true);
-  const collapsed = isCustomer ? customerCollapsed : false;
+  const collapsed = !isOpen;
 
   const [brandProfile, setBrandProfile] = useState(null);
   const [activeFlyoutItem, setActiveFlyoutItem] = useState(null);
@@ -63,12 +61,9 @@ const Sidebar = ({ isOpen, toggleMobileSidebar, vehicles = [] }) => {
   const flyoutRef = useRef(null);
 
   useEffect(() => {
-    if (isCustomer) {
-      setCustomerCollapsed(!isOpen);
-    }
     setActiveFlyoutItem(null);
     setShowSupportFlyout(false);
-  }, [isOpen, isCustomer]);
+  }, [isOpen]);
 
   useEffect(() => {
     setActiveFlyoutItem(null);
@@ -89,7 +84,8 @@ const Sidebar = ({ isOpen, toggleMobileSidebar, vehicles = [] }) => {
 
   // ── Sidebar Theme Customization ──────────────────────────────────
   const [themeId, setThemeId] = useState(() => {
-    return localStorage.getItem('fueltracks_sidebar_theme') || 'orange';
+    const saved = localStorage.getItem('fueltracks_sidebar_theme');
+    return !saved || saved === 'orange' ? 'blue' : saved;
   });
   const [customHex, setCustomHex] = useState(() => {
     return localStorage.getItem('fueltracks_sidebar_custom_color') || '#F97316';
@@ -279,12 +275,12 @@ const Sidebar = ({ isOpen, toggleMobileSidebar, vehicles = [] }) => {
       { name: 'Device Inventory', path: '/admin/devices', icon: Cpu, color: '#0284C7', roles: ['superadmin', 'dealer'] },
       { name: 'Billing', path: '/admin/billing', icon: FileText, color: '#059669', roles: ['superadmin', 'dealer'] },
       { name: 'Vehicles', path: '/admin/vehicles', icon: Truck, color: '#DB2777', roles: ['superadmin', 'dealer'] },
-      { name: 'Groups', path: '/admin/groups', icon: Users, color: '#4F46E5', roles: ['superadmin', 'dealer'] },
+      { name: 'Groups', path: '/admin/groups', icon: FolderTree, color: '#4F46E5', roles: ['superadmin', 'dealer'] },
       { name: 'Users', path: '/admin/users', icon: Users, color: '#7C3AED', roles: ['superadmin', 'dealer'] },
       { name: 'Organization', path: '/admin/organizations', icon: Briefcase, color: '#D97706', roles: ['superadmin', 'dealer'] },
       { name: 'Dealers', path: '/admin/dealers', icon: Building2, color: '#9333EA', roles: ['superadmin'] },
       { name: 'Terminal', path: '/admin/terminal', icon: Terminal, color: '#0D9488', roles: ['superadmin', 'dealer'] },
-      { name: 'OBD Terminal', path: '/admin/obd-terminal', icon: Cpu, color: '#2563EB', roles: ['superadmin', 'dealer'] },
+      { name: 'OBD Terminal', path: '/admin/obd-terminal', icon: Gauge, color: '#2563EB', roles: ['superadmin', 'dealer'] },
       { name: 'Audit', path: '/admin/audit-logs', icon: ClipboardList, color: '#EA580C', roles: ['superadmin', 'dealer'] },
       { name: 'Archived Audit', path: '/admin/audit-logs?archived=true', icon: Archive, color: '#475569', roles: ['superadmin', 'dealer'] },
       nonSensorFuelItem,
@@ -455,30 +451,29 @@ const Sidebar = ({ isOpen, toggleMobileSidebar, vehicles = [] }) => {
           flexShrink: 0,
           zIndex: 10000,
           overflow: 'hidden',
-          width: '210px',
+          width: collapsed ? '64px' : '210px',
           position: 'relative',
-          marginLeft: isOpen ? '0px' : '-210px',
-          transition: 'margin-left 0.3s cubic-bezier(0.4, 0, 0.2, 1), transform 0.3s cubic-bezier(0.4, 0, 0.2, 1)'
+          transition: 'width 0.22s cubic-bezier(0.4, 0, 0.2, 1), transform 0.3s cubic-bezier(0.4, 0, 0.2, 1)'
         }}
         className={isCustomer
           ? `fixed md:static top-0 bottom-0 left-0 ${isOpen && (typeof window !== 'undefined' && window.innerWidth <= 768) ? 'translate-x-0 w-[240px]' : ((typeof window !== 'undefined' && window.innerWidth <= 768) ? '-translate-x-full' : 'translate-x-0')}`
-          : `fixed md:static top-0 bottom-0 left-0 w-[240px] md:w-[210px] ${isOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0'}`
+          : `fixed md:static top-0 bottom-0 left-0 ${isOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0'}`
         }
       >
         {/* Clean Sidebar Header - Tenant Identity Badge */}
         <div style={{
-          padding: (isCustomer && collapsed) ? '14px 0' : '14px 14px 12px 14px',
+          padding: collapsed ? '14px 0' : '14px 14px 12px 14px',
           display: 'flex',
           alignItems: 'center',
-          justifyContent: (isCustomer && collapsed) ? 'center' : 'space-between',
+          justifyContent: collapsed ? 'center' : 'space-between',
           borderBottom: '1px solid #E2E8F0',
           marginBottom: '8px',
           position: 'relative',
           zIndex: 2
         }}>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: (isCustomer && collapsed) ? 'center' : 'flex-start', gap: '9px', minWidth: 0, flex: (isCustomer && collapsed) ? 0 : 1 }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: collapsed ? 'center' : 'flex-start', gap: '9px', minWidth: 0, flex: collapsed ? 0 : 1 }}>
             <div
-              title={(isCustomer && collapsed) ? (user?.role === 'superadmin' ? 'Super Admin' : (user?.name || 'Customer')) : undefined}
+              title={collapsed ? (user?.role === 'superadmin' ? 'Super Admin' : (user?.name || 'Customer')) : undefined}
               style={{
                 width: isCustomer ? '32px' : '28px',
                 height: isCustomer ? '32px' : '28px',
@@ -496,7 +491,7 @@ const Sidebar = ({ isOpen, toggleMobileSidebar, vehicles = [] }) => {
             >
               {(user?.name || (user?.role === 'superadmin' ? 'S' : 'C')).charAt(0).toUpperCase()}
             </div>
-            {(!collapsed || !isCustomer) && (
+            {!collapsed && (
               <div style={{ minWidth: 0, flex: 1 }}>
                 <div style={{
                   fontSize: '13px',
@@ -1309,15 +1304,17 @@ const Sidebar = ({ isOpen, toggleMobileSidebar, vehicles = [] }) => {
           ref={flyoutRef}
           style={{
             position: 'fixed',
-            left: '68px',
+            left: '70px',
             top: `${flyoutTop}px`,
-            minWidth: '220px',
-            maxWidth: '290px',
-            background: '#FFFFFF',
-            borderRadius: '12px',
-            border: '1px solid #E2E8F0',
-            boxShadow: '0 12px 30px rgba(15, 23, 42, 0.15), 0 4px 6px -2px rgba(15, 23, 42, 0.05)',
-            padding: '10px 12px',
+            minWidth: '195px',
+            maxWidth: '245px',
+            background: 'rgba(255, 255, 255, 0.96)',
+            backdropFilter: 'blur(12px)',
+            WebkitBackdropFilter: 'blur(12px)',
+            borderRadius: '14px',
+            border: '1px solid rgba(226, 232, 240, 0.9)',
+            boxShadow: '0 16px 36px rgba(15, 23, 42, 0.14), 0 2px 8px rgba(15, 23, 42, 0.04)',
+            padding: '8px 10px',
             zIndex: 10005,
             animation: 'fadeIn 0.15s ease-out',
             fontFamily: "'Inter', system-ui, -apple-system, sans-serif"
@@ -1328,8 +1325,8 @@ const Sidebar = ({ isOpen, toggleMobileSidebar, vehicles = [] }) => {
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
-            paddingBottom: '8px',
-            marginBottom: '8px',
+            paddingBottom: '6px',
+            marginBottom: '4px',
             borderBottom: '1px solid #F1F5F9'
           }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>

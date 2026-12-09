@@ -1083,9 +1083,9 @@ const VehiclesAdminPage = () => {
                               style={{
                                 padding: '4px 8px',
                                 borderRadius: '6px',
-                                background: '#f97316',
-                                border: 'none',
-                                color: '#ffffff',
+                                background: '#F1F5F9',
+                                border: '1px solid #CBD5E1',
+                                color: '#334155',
                                 display: 'inline-flex',
                                 alignItems: 'center',
                                 gap: '3px',
@@ -1093,15 +1093,13 @@ const VehiclesAdminPage = () => {
                                 fontWeight: 700,
                                 cursor: 'pointer',
                                 transition: 'all 0.15s ease',
-                                boxShadow: '0 1px 4px rgba(249, 115, 22, 0.2)'
+                                boxShadow: 'none'
                               }}
                               onMouseEnter={e => {
-                                e.currentTarget.style.background = '#ea580c';
-                                e.currentTarget.style.boxShadow = '0 3px 8px rgba(249, 115, 22, 0.3)';
+                                e.currentTarget.style.background = '#E2E8F0';
                               }}
                               onMouseLeave={e => {
-                                e.currentTarget.style.background = '#f97316';
-                                e.currentTarget.style.boxShadow = '0 1px 4px rgba(249, 115, 22, 0.2)';
+                                e.currentTarget.style.background = '#F1F5F9';
                               }}
                             >
                               <span style={{ fontSize: '9px' }}>◀</span>
@@ -1472,55 +1470,6 @@ const VehiclesAdminPage = () => {
                                   <span>Fitment Certificate</span>
                                 </button>
 
-                                {/* 6. Rename */}
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setActiveActionDropdownId(null);
-                                    navigate(`/admin/vehicles/rename/${v.id}`);
-                                  }}
-                                  style={{
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    gap: '9px',
-                                    width: '100%',
-                                    padding: '6px 10px',
-                                    background: 'transparent',
-                                    color: '#1E293B',
-                                    border: 'none',
-                                    borderRadius: '7px',
-                                    fontSize: '12.5px',
-                                    fontWeight: 600,
-                                    cursor: 'pointer',
-                                    textAlign: 'left',
-                                    transition: 'all 0.15s ease',
-                                    whiteSpace: 'nowrap'
-                                  }}
-                                  onMouseEnter={e => {
-                                    e.currentTarget.style.background = '#FFF7ED';
-                                    e.currentTarget.style.color = '#EA580C';
-                                  }}
-                                  onMouseLeave={e => {
-                                    e.currentTarget.style.background = 'transparent';
-                                    e.currentTarget.style.color = '#1E293B';
-                                  }}
-                                >
-                                  <div style={{
-                                    width: '23px',
-                                    height: '23px',
-                                    borderRadius: '6px',
-                                    background: '#FFF7ED',
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    justifyContent: 'center',
-                                    color: '#EA580C',
-                                    flexShrink: 0
-                                  }}>
-                                    <Tag size={13} />
-                                  </div>
-                                  <span>Rename</span>
-                                </button>
-
                                 {/* 7. Relay / Immobilizer */}
                                  <button
                                    type="button"
@@ -1617,6 +1566,48 @@ const VehiclesAdminPage = () => {
                                     <RotateCw size={13} />
                                   </div>
                                   <span>Reprocess</span>
+                                </button>
+
+                                {/* 8. Device Logs */}
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setActiveActionDropdownId(null);
+                                    navigate(`/vehicles/${v.id}/messages`);
+                                  }}
+                                  style={{
+                                    width: '100%',
+                                    padding: '8px 12px',
+                                    textAlign: 'left',
+                                    background: 'transparent',
+                                    border: 'none',
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    gap: '10px',
+                                    fontSize: '12.5px',
+                                    fontWeight: 600,
+                                    color: '#374151',
+                                    cursor: 'pointer',
+                                    borderRadius: '6px'
+                                  }}
+                                  onMouseEnter={e => e.currentTarget.style.background = '#F3F4F6'}
+                                  onMouseLeave={e => e.currentTarget.style.background = 'transparent'}
+                                >
+                                  <div style={{
+                                    width: '23px',
+                                    height: '23px',
+                                    borderRadius: '6px',
+                                    background: '#F0FDFA',
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                    color: '#0D9488',
+                                    flexShrink: 0
+                                  }}>
+                                    <FileText size={13} />
+                                  </div>
+                                  <span>Device Logs</span>
                                 </button>
                               </div>
                             )}

@@ -148,7 +148,7 @@ const ReportsAdminPage = () => {
   const metrics = useMemo(() => {
     let running = 0, idle = 0, parking = 0, noData = 0, unreachable = 0, totalKms = 0, notSynced = 0;
     vehicles.forEach(v => {
-      totalKms += Number(v.current_odometer || 0);
+      totalKms += Number(v.today_distance || 0);
       const details = getVehicleStatusDetails(v);
       if (details.status === 'running') running++;
       else if (details.status === 'idle') idle++;
@@ -162,7 +162,7 @@ const ReportsAdminPage = () => {
       total: vehicles.length,
       online: running + idle + parking,
       running, idle, parking, noData, unreachable,
-      totalKms: Math.round(totalKms),
+      totalKms: Math.round(totalKms * 100) / 100,
       notSynced
     };
   }, [vehicles]);
@@ -175,7 +175,7 @@ const ReportsAdminPage = () => {
     { key: 'idle', label: 'Idle', value: metrics.idle, color: '#EA580C', bg: '#FFF7ED', icon: Clock },
     { key: 'parking', label: 'Parking', value: metrics.parking, color: '#475569', bg: '#F8FAFC', icon: StopCircle },
     { key: 'noData', label: 'No Data', value: metrics.noData, color: '#DC2626', bg: '#FEF2F2', icon: AlertTriangle },
-    { key: 'totalKms', label: 'Total KMS', value: metrics.totalKms, color: '#2563EB', bg: '#EFF6FF', icon: Navigation },
+    { key: 'totalKms', label: 'Today Travelled (km)', value: metrics.totalKms, color: '#2563EB', bg: '#EFF6FF', icon: Navigation },
     { key: 'notSynced', label: 'Not Synced', value: metrics.notSynced, color: '#0284C7', bg: '#F0F9FF', icon: WifiOff }
   ];
 
@@ -352,28 +352,29 @@ const ReportsAdminPage = () => {
               key={tab.path}
               onClick={() => navigate(tab.path)}
               style={{
-                padding: '6px 10px',
-                background: isActive ? '#FFF7ED' : 'transparent',
-                border: 'none',
-                borderBottom: isActive ? '2.5px solid #EA580C' : '2.5px solid transparent',
-                borderRadius: '6px 6px 0 0',
-                color: isActive ? '#EA580C' : '#334155',
-                fontWeight: isActive ? 800 : 600,
-                fontSize: '11.5px',
+                padding: '6px 14px',
+                background: isActive ? '#2563EB' : 'transparent',
+                border: '1px solid',
+                borderColor: isActive ? '#2563EB' : 'transparent',
+                borderRadius: '999px',
+                color: isActive ? '#FFFFFF' : '#475569',
+                fontWeight: isActive ? 700 : 600,
+                fontSize: '12px',
                 letterSpacing: '0.01em',
                 cursor: 'pointer',
                 whiteSpace: 'nowrap',
+                boxShadow: isActive ? '0 2px 8px rgba(37, 99, 235, 0.28)' : 'none',
                 transition: 'all 0.15s ease'
               }}
               onMouseEnter={e => {
                 if (!isActive) {
-                  e.currentTarget.style.color = '#EA580C';
-                  e.currentTarget.style.background = '#F8FAFC';
+                  e.currentTarget.style.color = '#0F172A';
+                  e.currentTarget.style.background = '#F1F5F9';
                 }
               }}
               onMouseLeave={e => {
                 if (!isActive) {
-                  e.currentTarget.style.color = '#334155';
+                  e.currentTarget.style.color = '#475569';
                   e.currentTarget.style.background = 'transparent';
                 }
               }}

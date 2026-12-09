@@ -660,21 +660,21 @@ const Topbar = ({ onMenuClick, vehicles = [] }) => {
               display: 'flex',
               alignItems: 'center',
               gap: '6px',
-              padding: '5px 12px',
+              padding: '6px 14px',
               borderRadius: '999px',
-              background: currentTheme.avatarGlow || 'rgba(16, 185, 129, 0.12)',
-              border: `1.5px solid ${currentTheme.primary || '#10B981'}`,
-              color: '#ffffff',
+              background: '#0F172A',
+              border: '1px solid #1E293B',
+              color: '#FFFFFF',
               fontWeight: 700,
-              fontSize: '11.5px',
+              fontSize: '12px',
               cursor: 'pointer',
-              boxShadow: `0 2px 8px ${currentTheme.activeGlow || 'rgba(16, 185, 129, 0.25)'}`,
+              boxShadow: '0 2px 6px rgba(15, 23, 42, 0.15)',
               transition: 'all 0.2s',
             }}
             className="hover:opacity-90 active:scale-95"
             title="Return to Admin Session"
           >
-            <ShieldAlert size={14} color={currentTheme.accent || currentTheme.primary || '#34D399'} />
+            <ShieldAlert size={14} color="#38BDF8" />
             <span className="hidden sm:inline">Return to Admin</span>
             <span className="sm:hidden">Admin</span>
           </button>

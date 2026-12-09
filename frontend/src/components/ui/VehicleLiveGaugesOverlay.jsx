@@ -245,18 +245,18 @@ const VehicleLiveGaugesOverlay = ({ vehicle, style = {}, onClose }) => {
         bottom: '0px',
         left: '20px',
         zIndex: 1000,
-        background: 'rgba(255, 255, 255, 0.75)',
-        backdropFilter: 'blur(12px)',
-        WebkitBackdropFilter: 'blur(12px)',
-        borderRadius: '10px 10px 0 0',
-        border: '1px solid rgba(255, 255, 255, 0.75)',
-        borderBottom: 'none',
+        background: 'linear-gradient(180deg, rgba(255,255,255,0.98) 0%, rgba(248,250,252,0.97) 100%)',
+        backdropFilter: 'blur(14px)',
+        WebkitBackdropFilter: 'blur(14px)',
+        borderRadius: '14px',
+        border: '1px solid rgba(226, 232, 240, 0.95)',
         borderTop: '3px solid #00BCD4',
-        padding: '8px 12px 4px 12px',
-        boxShadow: '0 -4px 20px rgba(0, 0, 0, 0.1)',
+        padding: '8px 12px 0 12px',
+        zoom: 0.78, // shrink the whole card (text included); keeps SVG geometry intact
+        boxShadow: '0 18px 40px -8px rgba(15, 23, 42, 0.28), 0 4px 12px rgba(15, 23, 42, 0.08)',
         display: 'inline-flex',
         alignItems: 'flex-start',
-        gap: '12px',
+        gap: '18px',
         userSelect: 'none',
         fontFamily: "'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif",
         pointerEvents: 'auto',
@@ -593,7 +593,7 @@ const VehicleLiveGaugesOverlay = ({ vehicle, style = {}, onClose }) => {
                   x={cx}
                   y={cy - 8}
                   textAnchor="middle"
-                  fontSize={isManualFuel ? "10" : "11.5"}
+                  fontSize={isManualFuel ? "9" : "11.5"}
                   fontWeight="700"
                   fill="#0F172A"
                 >

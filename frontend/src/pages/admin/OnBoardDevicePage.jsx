@@ -32,8 +32,8 @@ const DEVICE_TYPE_OPTIONS = [
 ];
 
 const LICENCE_TYPE_OPTIONS = [
-  { value: 'Starter', label: 'Starter' },
-  { value: 'Basic', label: 'Basic' },
+  { value: 'Starter', label: 'Standard' },
+  { value: 'Basic', label: 'Standard Pro' },
   { value: 'Advanced', label: 'Advanced' },
   { value: 'Premium', label: 'Premium' },
 ];
@@ -722,7 +722,7 @@ const OnBoardDevicePage = () => {
           <ArrowLeft size={16} />
         </button>
         <h1 style={{ fontSize: '18px', fontWeight: 800, color: '#111827', letterSpacing: '-0.02em', display: 'flex', alignItems: 'center', gap: '8px', margin: 0 }}>
-          <Cpu size={20} color="#f97316" />
+          <Cpu size={20} color="#0F172A" />
           Add Device
         </h1>
       </div>
@@ -781,7 +781,7 @@ const OnBoardDevicePage = () => {
             {isDealer && (
               <div style={{ background: '#EEF5F8', border: '1px solid #E2E8F0', borderRadius: '12px', padding: '14px 18px', marginBottom: '16px' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '10px' }}>
-                  <Shield size={16} color="#f97316" />
+                  <Shield size={16} color="#0F172A" />
                   <span style={{ fontSize: '13px', fontWeight: 700, color: '#475569' }}>
                     Device Allowance — {licenceType}
                   </span>
@@ -819,9 +819,9 @@ const OnBoardDevicePage = () => {
                     placeholder="-- Select Licence Type --"
                     searchPlaceholder="Search licence type..."
                     triggerStyle={{
-                      height: '40px',
-                      padding: '8px 12px',
-                      fontSize: '13px',
+                      height: '46px',
+                      padding: '10px 14px',
+                      fontSize: '15px',
                       borderColor: '#CBD5E1',
                       borderRadius: '8px',
                       background: '#FFFFFF'
@@ -856,7 +856,7 @@ const OnBoardDevicePage = () => {
                       fontSize: '14px',
                       fontWeight: 700,
                       color: '#FFFFFF',
-                      background: '#f97316',
+                      background: '#0F172A',
                       border: 'none',
                       cursor: 'pointer',
                       boxShadow: '0 2px 8px rgba(249,115,22,0.25)',
@@ -1289,7 +1289,7 @@ const OnBoardDevicePage = () => {
                                 onClick={() => toggleRowExpansion(idx)}
                                 style={{
                                   padding: '5px 8px',
-                                  background: expandedRows[idx] ? '#F1F5F9' : '#f97316',
+                                  background: expandedRows[idx] ? '#F1F5F9' : '#0F172A',
                                   color: expandedRows[idx] ? '#334155' : '#FFFFFF',
                                   fontSize: '11px',
                                   fontWeight: 600,
@@ -1444,9 +1444,9 @@ const OnBoardDevicePage = () => {
                 style={{
                   padding: '7px 14px',
                   background: '#FFFFFF',
-                  border: '1px dashed #EA580C',
+                  border: '1px dashed #334155',
                   borderRadius: '6px',
-                  color: '#EA580C',
+                  color: '#0F172A',
                   fontSize: '12px',
                   fontWeight: 700,
                   cursor: 'pointer',
@@ -1456,7 +1456,7 @@ const OnBoardDevicePage = () => {
                   boxShadow: '0 1px 2px rgba(0,0,0,0.02)',
                   transition: 'all 0.15s ease'
                 }}
-                onMouseEnter={e => { e.currentTarget.style.background = '#FFF7ED'; }}
+                onMouseEnter={e => { e.currentTarget.style.background = '#F1F5F9'; }}
                 onMouseLeave={e => { e.currentTarget.style.background = '#FFFFFF'; }}
               >
                 <Plus size={14} />

@@ -195,13 +195,14 @@ const OrgModel = {
   /**
    * Update organization
    */
-  async update(orgId, { name, type, address, phone, isActive, contactPerson, email, settings }) {
+  async update(orgId, { name, type, parentId, address, phone, isActive, contactPerson, email, settings }) {
     const fields = [];
     const values = [];
     let paramIndex = 1;
 
     if (name !== undefined) { fields.push(`name = $${paramIndex++}`); values.push(name); }
     if (type !== undefined) { fields.push(`type = $${paramIndex++}`); values.push(type.toLowerCase()); }
+    if (parentId !== undefined) { fields.push(`parent_id = $${paramIndex++}`); values.push(parentId || null); }
     if (address !== undefined) { fields.push(`address = $${paramIndex++}`); values.push(address || null); }
     if (phone !== undefined) { fields.push(`phone = $${paramIndex++}`); values.push(phone || null); }
     if (contactPerson !== undefined) { fields.push(`contact_person = $${paramIndex++}`); values.push(contactPerson || null); }

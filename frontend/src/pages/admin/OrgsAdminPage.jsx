@@ -20,6 +20,9 @@ const OrgsAdminPage = () => {
   const [editingOrg, setEditingOrg] = useState(null);
   const [activeActionOrgId, setActiveActionOrgId] = useState(null);
   const [searchQuery, setSearchQuery] = useState('');
+  const [selectedOrgIds, setSelectedOrgIds] = useState([]);
+  const [bulkDealerId, setBulkDealerId] = useState('');
+  const [bulkAssigning, setBulkAssigning] = useState(false);
 
   // Close Action dropdown when clicking anywhere outside
   useEffect(() => {
@@ -240,14 +243,14 @@ const OrgsAdminPage = () => {
           onClick={() => handleOpenModal()}
           style={{
             display: 'flex', alignItems: 'center', gap: '8px',
-            background: 'var(--brand-primary, #f97316)', color: '#FFFFFF',
+            background: '#EFF6FF', color: '#1D4ED8',
             padding: '10px 20px', borderRadius: '10px',
-            fontSize: '14px', fontWeight: 600, border: 'none',
-            cursor: 'pointer', boxShadow: '0 4px 12px var(--brand-glow, rgba(249,115,22,0.2))',
+            fontSize: '14px', fontWeight: 600, border: '1px solid #BFDBFE',
+            cursor: 'pointer', boxShadow: '0 2px 6px rgba(37,99,235,0.08)',
             transition: 'all 0.2s ease'
           }}
-          onMouseEnter={e => { e.currentTarget.style.transform = 'translateY(-2px)'; e.currentTarget.style.boxShadow = '0 6px 16px rgba(249,115,22,0.3)'; }}
-          onMouseLeave={e => { e.currentTarget.style.transform = 'none'; e.currentTarget.style.boxShadow = '0 4px 12px rgba(249,115,22,0.2)'; }}
+          onMouseEnter={e => { e.currentTarget.style.transform = 'translateY(-1px)'; e.currentTarget.style.background = '#DBEAFE'; }}
+          onMouseLeave={e => { e.currentTarget.style.transform = 'none'; e.currentTarget.style.background = '#EFF6FF'; }}
         >
           <Plus size={18} />
           <span>New Organization</span>
@@ -307,14 +310,119 @@ const OrgsAdminPage = () => {
           </div>
         ) : (
           <div style={{ overflowX: 'auto', minHeight: '320px' }}>
+            {user?.role === 'superadmin' && selectedOrgIds.length > 0 && (
+              <div style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: '12px',
+                padding: '10px 14px',
+                marginBottom: '12px',
+                background: '#FFF7ED',
+                border: '1px solid #FDBA74',
+                borderRadius: '8px',
+                flexWrap: 'wrap'
+              }}>
+                <span style={{ fontSize: '12.5px', fontWeight: 700, color: '#9A3412' }}>
+                  {selectedOrgIds.length} organization(s) selected
+                </span>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                  <select
+                    value={bulkDealerId}
+                    onChange={(e) => setBulkDealerId(e.target.value)}
+                    style={{
+                      padding: '6px 10px',
+                      borderRadius: '6px',
+                      border: '1px solid #CBD5E1',
+                      fontSize: '12.5px',
+                      background: '#FFFFFF',
+                      color: '#0F172A'
+                    }}
+                  >
+                    <option value="">None (Super Admin Direct)</option>
+                    {orgs.filter(o => o.type === 'dealer').map(d => (
+                      <option key={d.id} value={d.id}>{d.name}</option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    disabled={bulkAssigning}
+                    onClick={async () => {
+                      setBulkAssigning(true);
+                      try {
+                        const res = await adminApi.bulkAssignDealer(selectedOrgIds, bulkDealerId || null);
+                        if (res.success) {
+                          setSelectedOrgIds([]);
+                          fetchOrgs();
+                        }
+                      } catch (err) {
+                        setError(err.response?.data?.error || 'Failed to bulk assign organizations.');
+                      } finally {
+                        setBulkAssigning(false);
+                      }
+                    }}
+                    style={{
+                      padding: '6px 14px',
+                      borderRadius: '6px',
+                      border: 'none',
+                      background: '#f97316',
+                      color: '#FFFFFF',
+                      fontSize: '12.5px',
+                      fontWeight: 700,
+                      cursor: bulkAssigning ? 'not-allowed' : 'pointer',
+                      opacity: bulkAssigning ? 0.7 : 1
+                    }}
+                  >
+                    {bulkAssigning ? 'Assigning...' : 'Assign to Dealer'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedOrgIds([])}
+                    style={{
+                      padding: '6px 10px',
+                      borderRadius: '6px',
+                      border: '1px solid #CBD5E1',
+                      background: '#FFFFFF',
+                      color: '#475569',
+                      fontSize: '12px',
+                      fontWeight: 600,
+                      cursor: 'pointer'
+                    }}
+                  >
+                    Clear
+                  </button>
+                </div>
+              </div>
+            )}
             <table className="pastel-table" style={{ width: '100%', tableLayout: 'fixed', borderCollapse: 'collapse', textAlign: 'left', fontFamily: "'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" }}>
               <colgroup>
+                {user?.role === 'superadmin' && <col style={{ width: '44px' }} />}
                 <col style={{ width: '80px' }} />
                 <col style={{ width: '60%' }} />
                 <col style={{ width: '30%' }} />
               </colgroup>
               <thead>
                 <tr style={{ background: 'var(--brand-header, #1e1b4b)', borderBottom: '1px solid #E2E8F0' }}>
+                  {user?.role === 'superadmin' && (
+                    <th style={{ padding: '8px 10px', textAlign: 'center' }}>
+                      <input
+                        type="checkbox"
+                        checked={
+                          visibleOrgs.filter(o => o.type !== 'dealer').length > 0 &&
+                          visibleOrgs.filter(o => o.type !== 'dealer').every(o => selectedOrgIds.includes(o.id))
+                        }
+                        onChange={(e) => {
+                          const selectableIds = visibleOrgs.filter(o => o.type !== 'dealer').map(o => o.id);
+                          if (e.target.checked) {
+                            setSelectedOrgIds(prev => Array.from(new Set([...prev, ...selectableIds])));
+                          } else {
+                            setSelectedOrgIds(prev => prev.filter(id => !selectableIds.includes(id)));
+                          }
+                        }}
+                        style={{ width: '14px', height: '14px', accentColor: '#f97316', cursor: 'pointer' }}
+                      />
+                    </th>
+                  )}
                   <th style={{ padding: '8px 10px', fontSize: '11.5px', fontWeight: 800, color: '#FFFFFF', textTransform: 'uppercase', letterSpacing: '0.02em', textAlign: 'center' }}>
                     SNO
                   </th>
@@ -329,12 +437,30 @@ const OrgsAdminPage = () => {
               <tbody>
                 {visibleOrgs.length === 0 ? (
                   <tr>
-                    <td colSpan="3" style={{ padding: '40px', textAlign: 'center' }}>
+                    <td colSpan={user?.role === 'superadmin' ? 4 : 3} style={{ padding: '40px', textAlign: 'center' }}>
                       <div style={{ fontSize: '13px', color: '#6B7280', fontWeight: 500 }}>{searchQuery.trim() ? `No organizations matching "${searchQuery}"` : 'No organizations available'}</div>
                     </td>
                   </tr>
                 ) : visibleOrgs.map((org, index) => (
                   <tr key={org.id} style={{ borderBottom: '1px solid #e0e7ff', height: '38px', transition: 'background 0.15s' }} onMouseEnter={e => e.currentTarget.style.background = '#F8FAFC'} onMouseLeave={e => e.currentTarget.style.background = 'transparent'}>
+                    {user?.role === 'superadmin' && (
+                      <td style={{ padding: '6px 10px', textAlign: 'center' }}>
+                        {org.type !== 'dealer' ? (
+                          <input
+                            type="checkbox"
+                            checked={selectedOrgIds.includes(org.id)}
+                            onChange={(e) => {
+                              if (e.target.checked) {
+                                setSelectedOrgIds(prev => [...prev, org.id]);
+                              } else {
+                                setSelectedOrgIds(prev => prev.filter(id => id !== org.id));
+                              }
+                            }}
+                            style={{ width: '14px', height: '14px', accentColor: '#f97316', cursor: 'pointer' }}
+                          />
+                        ) : null}
+                      </td>
+                    )}
                     <td style={{ padding: '6px 10px', textAlign: 'center', fontWeight: 700, color: '#000000', fontSize: '12.5px' }}>
                       {index + 1}
                     </td>
@@ -363,14 +489,14 @@ const OrgsAdminPage = () => {
                             justifyContent: 'center',
                             gap: '4px',
                             padding: '4px 12px',
-                            background: 'var(--brand-primary, #f97316)',
-                            color: '#FFFFFF',
+                            background: '#F1F5F9',
+                            color: '#334155',
                             borderRadius: '6px',
                             fontSize: '11.5px',
                             fontWeight: 700,
-                            border: 'none',
+                            border: '1px solid #CBD5E1',
                             cursor: 'pointer',
-                            boxShadow: '0 2px 6px var(--brand-glow, rgba(249,115,22,0.25))',
+                            boxShadow: 'none',
                             transition: 'all 0.15s ease'
                           }}
                           onMouseEnter={e => {

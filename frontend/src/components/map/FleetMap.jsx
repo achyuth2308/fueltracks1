@@ -122,7 +122,8 @@ const VehicleRouteAndFit = ({ selectedVehicle, selectedVehicles = [], vehicles =
           const validPoints = res.data.filter(p => {
             const la = parseFloat(p.lat);
             const lo = parseFloat(p.lng);
-            return !isNaN(la) && !isNaN(lo) && la > 6.5 && la < 37.5 && lo > 68.0 && lo < 98.0;
+            const spd = parseFloat(p.speed) || 0;
+            return !isNaN(la) && !isNaN(lo) && la > 6.5 && la < 37.5 && lo > 68.0 && lo < 98.0 && spd >= 7;
           });
           setRoutePoints(validPoints);
           if (onRouteFetched) onRouteFetched(validPoints);
@@ -234,6 +235,12 @@ const VehicleRouteAndFit = ({ selectedVehicle, selectedVehicles = [], vehicles =
       const isNewVehicle = prevVehicleIdRef.current !== targetId;
       prevVehicleIdRef.current = targetId;
 
+      const liveStatus = getVehicleStatus(latestTarget);
+      const liveSpeed = (liveStatus === 'offline' || liveStatus === 'unreachable' || !latestTarget.is_online)
+        ? 0
+        : (parseFloat(latestTarget.current_speed ?? latestTarget.speed ?? 0) || 0);
+      const isMovingTrailSpeed = liveSpeed >= 7;
+
       // Only pan if it's an update to the SAME vehicle and the user hasn't manually moved the map
       if (!isNewVehicle && !userDraggedMapRef.current) {
         map.panTo([lat, lng], { animate: true, duration: 0.8 });
@@ -244,7 +251,14 @@ const VehicleRouteAndFit = ({ selectedVehicle, selectedVehicles = [], vehicles =
       const delay = isNewVehicle ? 0 : 800;
 
       timeoutId = setTimeout(() => {
-        // Append the live point to the route trail
+        if (!isMovingTrailSpeed) {
+          if (isNewVehicle) {
+            setLiveTrail([]);
+          }
+          return;
+        }
+
+        // Append the live point to the route trail only when vehicle speed >= 7 km/h
         setRoutePoints(prev => {
           const base = isNewVehicle ? [] : prev;
           const last = base[base.length - 1];
@@ -338,7 +352,7 @@ const VehicleRouteAndFit = ({ selectedVehicle, selectedVehicles = [], vehicles =
 
 import { getVehicleType, getVehicleStatus, STATUS_CONFIG, createPinIcon, createTeardropIcon } from '../../utils/markerUtils';
 
-const VehicleMarker = ({ vehicle, isSelected, onMarkerClick, zIndexOffset = 0, liveRouteMetrics = {}, isMultiMode = false }) => {
+const VehicleMarker = ({ vehicle, isSelected, onMarkerClick, zIndexOffset = 0, liveRouteMetrics = {}, isMultiMode = false, suppressPopup = false }) => {
   const markerRef = useRef(null);
   const navigate = useNavigate();
   const map = useMap();
@@ -422,8 +436,8 @@ const VehicleMarker = ({ vehicle, isSelected, onMarkerClick, zIndexOffset = 0, l
         marker.setLatLng([lat, lng]);
       }
 
-      // Draw the "pouring" trail behind the vehicle while it animates
-      if (map && !isMultiMode) {
+      // Draw the "pouring" trail behind the vehicle while it animates (only when speed >= 7 km/h)
+      if (map && !isMultiMode && speed >= 7) {
         if (!pouringLine) {
           // Inner bright line
           pouringLine = L.polyline([[fromLat, fromLng], [lat, lng]], { color: "#38BDF8", weight: 3, opacity: 1 }).addTo(map);
@@ -433,6 +447,20 @@ const VehicleMarker = ({ vehicle, isSelected, onMarkerClick, zIndexOffset = 0, l
       }
 
       if (t < 1) {
+        animFrameRef.current = requestAnimationFrame(animate);
+      } else if (status === 'running' && speed > 0 && elapsed - DURATION < 5000) {
+        // Continue smooth dead-reckoning along course/speed for up to 5s between packets
+        const extraSec = (elapsed - DURATION) / 1000;
+        const distMeters = (speed / 3.6) * extraSec;
+        const rad = ((Number(course) || 0) * Math.PI) / 180;
+        const dLat = (distMeters * Math.cos(rad)) / 111320;
+        const dLng = (distMeters * Math.sin(rad)) / (111320 * Math.cos((targetLat * Math.PI) / 180));
+        const drLat = targetLat + dLat;
+        const drLng = targetLng + dLng;
+        if (marker && marker.setLatLng) {
+          marker.setLatLng([drLat, drLng]);
+        }
+        prevLatLngRef.current = { lat: drLat, lng: drLng };
         animFrameRef.current = requestAnimationFrame(animate);
       } else {
         animFrameRef.current = null;
@@ -476,13 +504,13 @@ const VehicleMarker = ({ vehicle, isSelected, onMarkerClick, zIndexOffset = 0, l
 
   // Memoize the initial icon so react-leaflet never destroys the DOM node during position updates
   const initialIcon = useMemo(() => {
-    return createPinIcon(vehicle, noGps, clusterRank, { speed, course, status, showPlateLabel: isMultiMode || isSelected });
+    return createPinIcon(vehicle, noGps, clusterRank, { speed, course, status, showPlateLabel: true });
   }, [isMultiMode, isSelected]); // Only run once on mount
 
   // Manually update the icon HTML when properties change
   useEffect(() => {
     if (markerRef.current && markerRef.current._icon) {
-      const newIcon = createPinIcon(vehicle, noGps, clusterRank, { speed, course, status, showPlateLabel: isMultiMode || isSelected });
+      const newIcon = createPinIcon(vehicle, noGps, clusterRank, { speed, course, status, showPlateLabel: true });
       markerRef.current._icon.innerHTML = newIcon.options.html;
     }
   }, [speed, course, status, noGps, clusterRank, vehicle, isMultiMode, isSelected]);
@@ -496,17 +524,26 @@ const VehicleMarker = ({ vehicle, isSelected, onMarkerClick, zIndexOffset = 0, l
       eventHandlers={{
         click: () => {
           if (onMarkerClick) onMarkerClick(vehicle);
-          if (markerRef.current) markerRef.current.openPopup();
+          if (markerRef.current && !suppressPopup) markerRef.current.openPopup();
         }
       }}
     >
+      {!suppressPopup && (
       <Popup
         className="legacy-style-popup"
         closeButton={true}
+        minWidth={380}
+        maxWidth={440}
         offset={[0, -5]}
-        autoPan={false}
+        autoPan={true}
+        autoPanPaddingTopLeft={[20, 20]}
+        autoPanPaddingBottomRight={[20, 130]}
       >
-        <div style={{ minWidth: '240px', fontFamily: "'Inter', system-ui, -apple-system, sans-serif", fontSize: '11px', padding: '2px 0' }}>
+        <div style={{ minWidth: '340px', fontFamily: "'Inter', system-ui, -apple-system, sans-serif", fontSize: '10px', padding: '2px 0' }}>
+          {/* Modern Header */}
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', paddingBottom: '6px', marginBottom: '6px', borderBottom: '1px solid #E2E8F0' }}>
+            <span style={{ fontSize: '13px', fontWeight: 800, color: '#0F172A', letterSpacing: '0.01em' }}>{vehicle.name}</span>
+          </div>
           {/* No GPS notice */}
           {noGps && (
             <div style={{ marginBottom: '6px', padding: '4px 8px', borderRadius: '6px', background: '#F3F4F6', border: '1px solid #D1D5DB', color: '#6B7280', fontSize: '11px', fontWeight: 600 }}>
@@ -522,16 +559,12 @@ const VehicleMarker = ({ vehicle, isSelected, onMarkerClick, zIndexOffset = 0, l
           )}
 
           {/* Table Grid matching Screenshot */}
-          <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', lineHeight: '1.6' }}>
+          <table className="vd-two" style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', lineHeight: '1.5' }}>
             <tbody>
               <tr>
-                <td style={{ color: '#4b5563', fontWeight: 600, padding: '2px 0', width: '105px' }}>Vehicle Name</td>
-                <td style={{ color: '#111827', fontWeight: 700, padding: '2px 0' }}>- {vehicle.name}</td>
-              </tr>
-              <tr>
-                <td style={{ color: '#4b5563', fontWeight: 600, padding: '2px 0' }}>Today Distance</td>
-                <td style={{ color: '#111827', fontWeight: 700, padding: '2px 0' }}>
-                  - {liveRouteMetrics[vehicle.id]?.cDist !== undefined ? Number(liveRouteMetrics[vehicle.id].cDist).toFixed(2) : (Number(vehicle.today_distance) || 0).toFixed(2)} kms
+                <td style={{ color: '#64748b', fontWeight: 600, padding: '2.5px 0', width: '105px' }}>Today Distance</td>
+                <td style={{ color: '#0f172a', fontWeight: 700, padding: '2.5px 0' }}>
+                  {liveRouteMetrics[vehicle.id]?.cDist !== undefined ? Number(liveRouteMetrics[vehicle.id].cDist).toFixed(2) : (Number(vehicle.today_distance) || 0).toFixed(2)} kms
                 </td>
               </tr>
               {vehicle.current_fuel !== undefined && vehicle.current_fuel !== null && Number(vehicle.current_fuel) >= 0 && (() => {
@@ -660,52 +693,53 @@ const VehicleMarker = ({ vehicle, isSelected, onMarkerClick, zIndexOffset = 0, l
           </table>
 
           {/* Action Links */}
-          <div style={{ display: 'flex', gap: '14px', borderTop: '1px solid #f1f5f9', paddingTop: '8px', marginTop: '6px', fontSize: '11px', fontWeight: 700 }}>
-            <a
-              href="/reports"
-              onClick={(e) => { e.preventDefault(); navigate('/reports'); }}
-              style={{ color: '#0284c7', textDecoration: 'none', cursor: 'pointer' }}
-            >
-              Reports
-            </a>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', borderTop: '1px solid #E2E8F0', paddingTop: '8px', marginTop: '8px', fontSize: '10.5px', fontWeight: 700 }}>
             <a
               href={`/tracking?vehicle=${vehicle.id}`}
               onClick={(e) => { e.preventDefault(); navigate(`/tracking?vehicle=${vehicle.id}`); }}
-              style={{ color: '#0284c7', textDecoration: 'none', cursor: 'pointer' }}
+              style={{ color: '#0284c7', background: '#F0F9FF', padding: '3px 8px', borderRadius: '6px', textDecoration: 'none', cursor: 'pointer' }}
             >
               Track
             </a>
             <a
               href={`/vehicles/${vehicle.id}/history`}
               onClick={(e) => { e.preventDefault(); navigate(`/vehicles/${vehicle.id}/history`); }}
-              style={{ color: '#0284c7', textDecoration: 'none', cursor: 'pointer' }}
+              style={{ color: '#0284c7', background: '#F0F9FF', padding: '3px 8px', borderRadius: '6px', textDecoration: 'none', cursor: 'pointer' }}
             >
               History
             </a>
             <a
-              href={`/vehicles/${vehicle.id}`}
-              onClick={(e) => { e.preventDefault(); navigate(`/vehicles/${vehicle.id}`); }}
-              style={{ color: '#0284c7', textDecoration: 'none', cursor: 'pointer' }}
+              href="/reports"
+              onClick={(e) => { e.preventDefault(); navigate('/reports'); }}
+              style={{ color: '#0284c7', background: '#F0F9FF', padding: '3px 8px', borderRadius: '6px', textDecoration: 'none', cursor: 'pointer' }}
             >
-              Details
+              Reports
             </a>
             <a
               href="/fuel-entry"
               onClick={(e) => { e.preventDefault(); navigate('/fuel-entry'); }}
-              style={{ color: '#ea580c', textDecoration: 'none', cursor: 'pointer' }}
+              style={{ color: '#ea580c', background: '#FFF7ED', padding: '3px 8px', borderRadius: '6px', textDecoration: 'none', cursor: 'pointer' }}
             >
               Fuel
+            </a>
+            <a
+              href={`/vehicles/${vehicle.id}`}
+              onClick={(e) => { e.preventDefault(); navigate(`/vehicles/${vehicle.id}`); }}
+              style={{ color: '#0284c7', background: '#F0F9FF', padding: '3px 8px', borderRadius: '6px', textDecoration: 'none', cursor: 'pointer' }}
+            >
+              Details
             </a>
           </div>
         </div>
       </Popup>
+      )}
     </Marker>
   );
 };
 
 // ── Dynamic Vehicle Markers Layer ──────────────────────────────────────
 
-const VehicleMarkersLayer = ({ vehicles, allSelected, onMarkerClick, liveRouteMetrics = {}, isMultiMode = false }) => {
+const VehicleMarkersLayer = ({ vehicles, allSelected, onMarkerClick, liveRouteMetrics = {}, isMultiMode = false, suppressPopup = false }) => {
   const map = useMap();
 
   // Step 1: resolve / validate every vehicle's coordinates
@@ -742,6 +776,7 @@ const VehicleMarkersLayer = ({ vehicles, allSelected, onMarkerClick, liveRouteMe
             vehicle={safeVehicle}
             isSelected={isSelected}
             onMarkerClick={onMarkerClick}
+            suppressPopup={suppressPopup}
             zIndexOffset={zOffset}
             liveRouteMetrics={liveRouteMetrics}
             isMultiMode={isMultiMode}
@@ -861,6 +896,7 @@ const FleetMap = ({
   selectedVehicles = null,
   centerVehicleId = null,
   onMarkerClick,
+  suppressPopup = false,
   isMultiMode = false,
   showRoute = false,
   followSelected = false,
@@ -907,7 +943,23 @@ const FleetMap = ({
   const { profile } = useProfile();
   const apiKey = profile?.api_key || '';
 
-  const [mapType, setMapType] = useState('google'); // 'google' or 'satellite'
+  const [mapType, setMapType] = useState(() => {
+    try {
+      return localStorage.getItem('ft_selected_map_type') || 'google';
+    } catch {
+      return 'google';
+    }
+  }); // 'google' or 'satellite'
+
+  const handleMapTypeChange = (nextType) => {
+    setMapType(nextType);
+    try {
+      localStorage.setItem('ft_selected_map_type', nextType);
+      window.dispatchEvent(new CustomEvent('ft-maptype-changed', { detail: nextType }));
+    } catch {
+      // Ignore storage failures in restricted contexts
+    }
+  };
 
 
 
@@ -939,7 +991,7 @@ const FleetMap = ({
         <span style={{ fontSize: '11px', fontWeight: 700, color: '#4d6076' }}>Map:</span>
         <select
           value={mapType}
-          onChange={(e) => setMapType(e.target.value)}
+          onChange={(e) => handleMapTypeChange(e.target.value)}
           style={{
             fontSize: '11px',
             fontWeight: 700,
@@ -1020,6 +1072,7 @@ const FleetMap = ({
           vehicles={vehicles}
           allSelected={allSelected}
           onMarkerClick={onMarkerClick}
+          suppressPopup={suppressPopup}
           liveRouteMetrics={liveRouteMetrics}
           isMultiMode={isMultiMode}
         />
@@ -1036,6 +1089,11 @@ const FleetMap = ({
 
       <style dangerouslySetInnerHTML={{
         __html: `
+          .vd-two tbody { display: grid !important; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 14px; align-items: start; }
+          .vd-two tbody > tr { display: flex !important; align-items: baseline; gap: 6px; min-width: 0; border-bottom: 1px dashed #E2E8F0; }
+          .vd-two td { width: auto !important; padding: 2px 0 !important; white-space: normal; line-height: 1.35; }
+          .vd-two td:first-child { flex: 0 0 auto; }
+          .vd-two td:last-child { flex: 1 1 auto; min-width: 0; text-align: right; word-break: break-word; }
           .legacy-style-popup .leaflet-popup-content-wrapper {
             background: #ffffff !important;
             border: 1px solid #e2e8f0 !important;

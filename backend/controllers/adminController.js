@@ -162,7 +162,7 @@ const AdminController = {
   async updateOrg(req, res, next) {
     try {
       const { id } = req.params;
-      const { name, type, address, phone, isActive, contactPerson, email, assignedUserIds, settings } = req.body;
+      const { name, type, parentId, address, phone, isActive, contactPerson, email, assignedUserIds, settings } = req.body;
 
       // Fetch old org
       const oldOrg = await OrgModel.findById(id);
@@ -210,7 +210,21 @@ const AdminController = {
         email: oldOrg.email
       };
 
-      const updated = await OrgModel.update(id, { name, type, address, phone, isActive, contactPerson, email, settings });
+      const updated = await OrgModel.update(id, {
+        name,
+        type,
+        parentId: req.user?.role === 'superadmin' ? parentId : undefined,
+        address,
+        phone,
+        isActive,
+        contactPerson,
+        email,
+        settings
+      });
+
+      if (redis) {
+        try { await redis.del('admin:dealers:list'); } catch (e) { /* ignore cache invalidation errors */ }
+      }
 
       res.status(200).json({
         success: true,
@@ -249,6 +263,38 @@ const AdminController = {
           ipAddress: AuditService.getIp(req), userAgent: AuditService.getUserAgent(req),
         });
       } catch (auditErr) { console.error('[AUDIT]', auditErr.message); }
+    } catch (err) {
+      next(err);
+    }
+  },
+
+  async bulkAssignDealer(req, res, next) {
+    try {
+      const { orgIds, parentId } = req.body;
+      if (!Array.isArray(orgIds) || orgIds.length === 0) {
+        return res.status(400).json({
+          success: false,
+          error: 'Please select at least one organization.'
+        });
+      }
+
+      const result = await db.query(
+        `UPDATE organizations
+         SET parent_id = $1
+         WHERE id = ANY($2::uuid[]) AND type != 'dealer'
+         RETURNING id`,
+        [parentId || null, orgIds]
+      );
+
+      if (redis) {
+        try { await redis.del('admin:dealers:list'); } catch (e) { /* ignore cache invalidation errors */ }
+      }
+
+      res.status(200).json({
+        success: true,
+        updatedCount: result.rowCount,
+        message: `${result.rowCount} organization(s) updated successfully.`
+      });
     } catch (err) {
       next(err);
     }
@@ -2180,6 +2226,16 @@ const AdminController = {
 
   async getDealersList(req, res, next) {
     try {
+      const cacheKey = 'admin:dealers:list';
+      if (redis) {
+        try {
+          const cached = await redis.get(cacheKey);
+          if (cached) {
+            return res.status(200).json(JSON.parse(cached));
+          }
+        } catch (e) { /* ignore cache read errors */ }
+      }
+
       const query = `
         SELECT 
           o.id,
@@ -2268,7 +2324,14 @@ const AdminController = {
         };
       });
 
-      res.json({ success: true, count: dealers.length, data: dealers });
+      const responsePayload = { success: true, count: dealers.length, data: dealers };
+      if (redis) {
+        try {
+          await redis.set(cacheKey, JSON.stringify(responsePayload), 'EX', 30);
+        } catch (e) { /* ignore cache write errors */ }
+      }
+
+      res.json(responsePayload);
     } catch (err) {
       next(err);
     }

@@ -60,11 +60,21 @@ const AddUserVehiclePage = () => {
           const v = vRes?.data || vRes;
           setVehicle(v);
 
-          // Pre-select vehicle's organization
+          // Pre-select vehicle's organization, group, and assigned user
           if (v?.org_id) {
             setSelectedOrgId(v.org_id);
           } else if (orgList.length > 0) {
             setSelectedOrgId(orgList[0].id);
+          }
+          if (v?.group_id) {
+            setSelectedGroupId(v.group_id);
+          } else if (Array.isArray(v?.groups) && v.groups.length > 0) {
+            setSelectedGroupId(v.groups[0].id);
+          }
+          if (v?.user_id) {
+            setSelectedUserId(v.user_id);
+          } else if (Array.isArray(v?.users) && v.users.length > 0) {
+            setSelectedUserId(v.users[0].id);
           }
         } else if (orgList.length > 0) {
           setSelectedOrgId(orgList[0].id);

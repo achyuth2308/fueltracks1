@@ -228,3 +228,134 @@ export const createPinIcon = (vehicle, noGps = false, clusterRank = 0, overrideO
 };
 
 export const createTeardropIcon = createPinIcon;
+
+// Realistic top-down rotating vehicle SVG icons (0 deg = facing North/Up)
+const getTopDownVehicleSvg = (type, accentColor) => {
+  switch (type) {
+    case 'bike':
+      return (
+        '<svg width="44" height="44" viewBox="0 0 44 44" xmlns="http://www.w3.org/2000/svg" style="filter: drop-shadow(0px 3px 4px rgba(15,23,42,0.42));">' +
+        '<rect x="20" y="5" width="4" height="8" rx="2" fill="#1e293b"/>' +
+        '<rect x="19.5" y="30" width="5" height="9" rx="2.5" fill="#1e293b"/>' +
+        '<path d="M12 13L18 11H26L32 13" stroke="#334155" stroke-width="2.4" stroke-linecap="round" fill="none"/>' +
+        '<circle cx="11.5" cy="13" r="1.6" fill="#0f172a"/>' +
+        '<circle cx="32.5" cy="13" r="1.6" fill="#0f172a"/>' +
+        '<ellipse cx="22" cy="9" rx="2.5" ry="1.8" fill="#fef08a"/>' +
+        '<path d="M18 12C18 10 19.5 9 22 9C24.5 9 26 10 26 12L25 22C25 23 24 31 22 31C20 31 19 23 19 22L18 12Z" fill="' + accentColor + '" stroke="#ffffff" stroke-width="1.3"/>' +
+        '<rect x="19.5" y="19" width="5" height="9" rx="2" fill="#0f172a"/>' +
+        '<rect x="20.5" y="31" width="3" height="1.8" rx="0.8" fill="#ef4444"/>' +
+        '</svg>'
+      );
+    case 'bus':
+      return (
+        '<svg width="44" height="44" viewBox="0 0 44 44" xmlns="http://www.w3.org/2000/svg" style="filter: drop-shadow(0px 3px 5px rgba(15,23,42,0.42));">' +
+        '<rect x="11.5" y="8" width="2.2" height="6" rx="1" fill="#0f172a"/>' +
+        '<rect x="30.3" y="8" width="2.2" height="6" rx="1" fill="#0f172a"/>' +
+        '<rect x="11.5" y="30" width="2.2" height="6" rx="1" fill="#0f172a"/>' +
+        '<rect x="30.3" y="30" width="2.2" height="6" rx="1" fill="#0f172a"/>' +
+        '<rect x="13" y="4" width="18" height="36" rx="4.5" fill="#f8fafc" stroke="' + accentColor + '" stroke-width="2"/>' +
+        '<path d="M14.5 7.5C14.5 5.8 16 5 22 5C28 5 29.5 5.8 29.5 7.5L28.8 11.5H15.2L14.5 7.5Z" fill="#0f172a"/>' +
+        '<rect x="15.5" y="5.5" width="3.2" height="1.3" rx="0.6" fill="#fef08a"/>' +
+        '<rect x="25.3" y="5.5" width="3.2" height="1.3" rx="0.6" fill="#fef08a"/>' +
+        '<rect x="15.5" y="13.5" width="13" height="22" rx="2" fill="' + accentColor + '" opacity="0.9"/>' +
+        '<rect x="18" y="16" width="8" height="4.5" rx="1" fill="#ffffff" opacity="0.9"/>' +
+        '<rect x="18" y="24" width="8" height="4.5" rx="1" fill="#ffffff" opacity="0.9"/>' +
+        '<rect x="15" y="38.2" width="4" height="1.5" rx="0.7" fill="#ef4444"/>' +
+        '<rect x="25" y="38.2" width="4" height="1.5" rx="0.7" fill="#ef4444"/>' +
+        '</svg>'
+      );
+    case 'van':
+      return (
+        '<svg width="44" height="44" viewBox="0 0 44 44" xmlns="http://www.w3.org/2000/svg" style="filter: drop-shadow(0px 3px 5px rgba(15,23,42,0.42));">' +
+        '<rect x="12" y="10" width="2.2" height="5.5" rx="1" fill="#0f172a"/>' +
+        '<rect x="29.8" y="10" width="2.2" height="5.5" rx="1" fill="#0f172a"/>' +
+        '<rect x="12" y="29" width="2.2" height="5.5" rx="1" fill="#0f172a"/>' +
+        '<rect x="29.8" y="29" width="2.2" height="5.5" rx="1" fill="#0f172a"/>' +
+        '<rect x="13.5" y="5.5" width="17" height="33" rx="4" fill="#ffffff" stroke="' + accentColor + '" stroke-width="2"/>' +
+        '<path d="M15 9.5C15 8 16.5 7 22 7C27.5 7 29 8 29 9.5L28 14.5H16L15 9.5Z" fill="#0f172a"/>' +
+        '<rect x="15.8" y="6.2" width="3" height="1.3" rx="0.6" fill="#fef08a"/>' +
+        '<rect x="25.2" y="6.2" width="3" height="1.3" rx="0.6" fill="#fef08a"/>' +
+        '<rect x="15.5" y="16.5" width="13" height="19" rx="1.8" fill="' + accentColor + '" opacity="0.88"/>' +
+        '<line x1="17" y1="21" x2="27" y2="21" stroke="#ffffff" stroke-width="1.2" opacity="0.7"/>' +
+        '<line x1="17" y1="26" x2="27" y2="26" stroke="#ffffff" stroke-width="1.2" opacity="0.7"/>' +
+        '<line x1="17" y1="31" x2="27" y2="31" stroke="#ffffff" stroke-width="1.2" opacity="0.7"/>' +
+        '<rect x="15" y="36.8" width="3.5" height="1.4" rx="0.7" fill="#ef4444"/>' +
+        '<rect x="25.5" y="36.8" width="3.5" height="1.4" rx="0.7" fill="#ef4444"/>' +
+        '</svg>'
+      );
+    case 'car':
+      return (
+        '<svg width="44" height="44" viewBox="0 0 44 44" xmlns="http://www.w3.org/2000/svg" style="filter: drop-shadow(0px 3px 5px rgba(15,23,42,0.42));">' +
+        '<rect x="12.5" y="10.5" width="2" height="5" rx="1" fill="#0f172a"/>' +
+        '<rect x="29.5" y="10.5" width="2" height="5" rx="1" fill="#0f172a"/>' +
+        '<rect x="12.5" y="28.5" width="2" height="5" rx="1" fill="#0f172a"/>' +
+        '<rect x="29.5" y="28.5" width="2" height="5" rx="1" fill="#0f172a"/>' +
+        '<path d="M10.5 16L13.5 15V17L10.5 16Z" fill="#0f172a"/>' +
+        '<path d="M33.5 16L30.5 15V17L33.5 16Z" fill="#0f172a"/>' +
+        '<rect x="14" y="6" width="16" height="32" rx="6" fill="' + accentColor + '" stroke="#ffffff" stroke-width="1.8"/>' +
+        '<rect x="15.5" y="7" width="3" height="1.5" rx="0.7" fill="#fef08a"/>' +
+        '<rect x="25.5" y="7" width="3" height="1.5" rx="0.7" fill="#fef08a"/>' +
+        '<path d="M16 14C16 12.5 18 11.5 22 11.5C26 11.5 28 12.5 28 14L27 20H17L16 14Z" fill="#0f172a"/>' +
+        '<rect x="17" y="19.5" width="10" height="8" rx="2" fill="' + accentColor + '" stroke="#e2e8f0" stroke-width="0.9"/>' +
+        '<path d="M17 27.5H27L26.2 31.5C26 32.3 24.5 33 22 33C19.5 33 18 32.3 17.8 31.5L17 27.5Z" fill="#0f172a"/>' +
+        '<rect x="16" y="36.2" width="3.5" height="1.4" rx="0.7" fill="#ef4444"/>' +
+        '<rect x="24.5" y="36.2" width="3.5" height="1.4" rx="0.7" fill="#ef4444"/>' +
+        '</svg>'
+      );
+    case 'lorry':
+    default:
+      return (
+        '<svg width="44" height="44" viewBox="0 0 44 44" xmlns="http://www.w3.org/2000/svg" style="filter: drop-shadow(0px 3px 5px rgba(15,23,42,0.45));">' +
+        // Side mirrors & 6 tires
+        '<rect x="10.5" y="8" width="2.2" height="5" rx="1" fill="#0f172a"/>' +
+        '<rect x="31.3" y="8" width="2.2" height="5" rx="1" fill="#0f172a"/>' +
+        '<rect x="10.8" y="22" width="2.2" height="5.5" rx="1" fill="#0f172a"/>' +
+        '<rect x="31" y="22" width="2.2" height="5.5" rx="1" fill="#0f172a"/>' +
+        '<rect x="10.8" y="32" width="2.2" height="5.5" rx="1" fill="#0f172a"/>' +
+        '<rect x="31" y="32" width="2.2" height="5.5" rx="1" fill="#0f172a"/>' +
+        '<rect x="9.5" y="7" width="3" height="1.6" rx="0.7" fill="#334155"/>' +
+        '<rect x="31.5" y="7" width="3" height="1.6" rx="0.7" fill="#334155"/>' +
+        // Front tractor/truck cab
+        '<rect x="13" y="3.5" width="18" height="12.5" rx="3.5" fill="' + accentColor + '" stroke="#ffffff" stroke-width="1.7"/>' +
+        '<path d="M14.8 7.8C14.8 6.4 16.5 5.6 22 5.6C27.5 5.6 29.2 6.4 29.2 7.8L28.5 11.2H15.5L14.8 7.8Z" fill="#0f172a"/>' +
+        '<rect x="14.8" y="4.1" width="3.4" height="1.4" rx="0.7" fill="#fef08a"/>' +
+        '<rect x="25.8" y="4.1" width="3.4" height="1.4" rx="0.7" fill="#fef08a"/>' +
+        // Rear body / tanker trailer
+        '<rect x="12.5" y="17" width="19" height="23.5" rx="3" fill="#f8fafc" stroke="' + accentColor + '" stroke-width="1.8"/>' +
+        '<rect x="15" y="19.5" width="14" height="18.5" rx="2" fill="#e2e8f0" stroke="#94a3b8" stroke-width="0.9"/>' +
+        '<line x1="15.5" y1="24.5" x2="28.5" y2="24.5" stroke="#94a3b8" stroke-width="1"/>' +
+        '<line x1="15.5" y1="29.5" x2="28.5" y2="29.5" stroke="#94a3b8" stroke-width="1"/>' +
+        '<line x1="15.5" y1="34.5" x2="28.5" y2="34.5" stroke="#94a3b8" stroke-width="1"/>' +
+        '<rect x="14.5" y="38.5" width="3.8" height="1.4" rx="0.7" fill="#ef4444"/>' +
+        '<rect x="25.7" y="38.5" width="3.8" height="1.4" rx="0.7" fill="#ef4444"/>' +
+        '</svg>'
+      );
+  }
+};
+
+export const createTopDownVehicleIcon = (vehicle = {}, overrideOptions = {}) => {
+  const status = overrideOptions.status || getVehicleStatus(vehicle);
+  const cfg = STATUS_CONFIG[status] || STATUS_CONFIG.offline;
+  const color = overrideOptions.color || cfg.color;
+  const type = overrideOptions.type || getVehicleType(vehicle);
+  const heading = Number.isFinite(Number(overrideOptions.heading)) ? Number(overrideOptions.heading) : 0;
+
+  // 3D look: ground shadow under the vehicle + the SVG tilted in perspective (heading still rotates on top)
+  const html =
+    '<div style="width:44px;height:44px;position:relative;display:flex;align-items:center;justify-content:center;pointer-events:auto;">' +
+    '<div style="position:absolute;left:10px;top:31px;width:24px;height:7px;border-radius:50%;background:radial-gradient(rgba(15,23,42,0.5),rgba(15,23,42,0));filter:blur(1px);"></div>' +
+    '<div class="topdown-vehicle-rotator" style="width:44px;height:44px;display:flex;align-items:center;justify-content:center;transform:rotate(' + heading + 'deg);transform-origin:center center;will-change:transform;">' +
+    '<div style="transform:perspective(120px) rotateX(22deg);transform-origin:center 70%;">' +
+    getTopDownVehicleSvg(type, color) +
+    '</div>' +
+    '</div>' +
+    '</div>';
+
+  return L.divIcon({
+    html,
+    className: `custom-topdown-vehicle-icon ${overrideOptions.className || ''}`,
+    iconSize: [44, 44],
+    iconAnchor: [22, 22],
+    popupAnchor: overrideOptions.popupAnchor || [0, -24],
+  });
+};

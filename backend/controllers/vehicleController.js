@@ -847,10 +847,20 @@ const VehicleController = {
           deactivateOldVehicle: !!deactivateOldVehicle
         });
 
+        // Clean up old vehicle ID's historical & live data after successful migration
+        try {
+          await db.query('DELETE FROM gps_points WHERE vehicle_id = $1', [id]);
+          await db.query('DELETE FROM trips WHERE vehicle_id = $1', [id]);
+          await db.query('DELETE FROM alerts WHERE vehicle_id = $1', [id]);
+          await db.query('DELETE FROM vehicle_latest_state WHERE vehicle_id = $1', [id]);
+        } catch (cleanupErr) {
+          console.warn('[MIGRATE] Non-fatal old data cleanup warning:', cleanupErr.message);
+        }
+
         return res.status(200).json({
           success: true,
           data: newVehicle,
-          message: 'Device transferred to new vehicle successfully. New vehicle starts with clean history.'
+          message: 'Device transferred to new vehicle successfully. Old vehicle data cleaned up.'
         });
       }
 
@@ -1831,8 +1841,39 @@ const VehicleController = {
             });
           }
         }
-      } else {
+      } else if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
         vehicle = await VehicleModel.findById(id);
+        if (!vehicle || !vehicle.imei) {
+          return res.status(404).json({
+            success: false,
+            error: 'Vehicle or IMEI not found.',
+            code: 'NOT_FOUND'
+          });
+        }
+        if (req.user.role !== 'superadmin') {
+          const belongs = await VehicleModel.belongsToOrg(vehicle.id, req.user.orgId, req.user.userId, req.user.role);
+          if (!belongs) {
+            return res.status(403).json({
+              success: false,
+              error: 'Access denied to vehicle.',
+              code: 'FORBIDDEN'
+            });
+          }
+        }
+      } else {
+        const cleanIdent = String(id || '').trim();
+        if (cleanIdent.length < 3) {
+          return res.status(400).json({
+            success: false,
+            error: 'Please enter at least 3 characters to search by IMEI or vehicle number.',
+            code: 'BAD_REQUEST'
+          });
+        }
+        const matchRes = await db.query(
+          `SELECT * FROM vehicles WHERE imei ILIKE $1 OR plate ILIKE $1 OR name ILIKE $1 ORDER BY updated_at DESC LIMIT 1`,
+          [`%${cleanIdent}%`]
+        );
+        vehicle = matchRes.rows[0] || null;
         if (!vehicle || !vehicle.imei) {
           return res.status(404).json({
             success: false,

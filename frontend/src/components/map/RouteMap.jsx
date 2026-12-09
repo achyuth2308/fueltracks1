@@ -1,15 +1,14 @@
 import React, { useEffect, useState, useRef, useCallback } from 'react';
-import { MapContainer, TileLayer, Polyline, CircleMarker, Popup, Marker, useMap, LayersControl } from 'react-leaflet';
+import { MapContainer, TileLayer, Polyline, CircleMarker, Popup, Marker, useMap } from 'react-leaflet';
 import { useLocation } from 'react-router-dom';
 import L from 'leaflet';
-import { createPinIcon } from '../../utils/markerUtils';
+import { createTopDownVehicleIcon } from '../../utils/markerUtils';
+import { getRoutePointFuelMeters } from '../../utils/tankUtils';
 import { formatSpeed } from '../../utils/formatUtils';
 import { formatLocalTime } from '../../utils/dateUtils';
 import LocationDisplay from '../ui/LocationDisplay';
 import { useProfile } from '../../modules/profile/hooks/useProfile';
 // removed GoogleMutantLayer
-
-const { BaseLayer } = LayersControl;
 
 // Validate coordinate is within India's geographic bounding box
 const isValidCoord = (lat, lng) => {
@@ -20,11 +19,27 @@ const isValidCoord = (lat, lng) => {
     lo > 68.0 && lo < 98.0;
 };
 
-// Recenter Map dynamically to active vehicle marker at street-level zoom (18)
-const RecenterMap = ({ activePoint, points, playbackSpeed, isPlaying, rightPanelWidth = 0, isStoppageOpen = false }) => {
+const getShiftedMapCenter = (map, lat, lng, zoomLevel, rightPanelWidth = 0, isStoppageOpen = false, leftPanelWidth = 0) => {
+  const mapSize = map.getSize();
+  const isDesktop = typeof window === 'undefined' || window.innerWidth >= 768;
+  const activeLeft = isDesktop ? leftPanelWidth : 0;
+  const effectiveRight = Math.min(rightPanelWidth, Math.max(0, mapSize.x - 260));
+  const leftClear = activeLeft > 0
+    ? Math.min(activeLeft, Math.max(0, mapSize.x - effectiveRight - 220))
+    : (isStoppageOpen ? Math.min(215, Math.max(0, mapSize.x - effectiveRight - 220)) : 0);
+  const shiftX = (effectiveRight - leftClear) / 2;
+  const shiftY = isStoppageOpen && activeLeft > 0 ? -85 : -30;
+  const projected = map.project([lat, lng], zoomLevel);
+  return map.unproject(L.point(projected.x + shiftX, projected.y + shiftY), zoomLevel);
+};
+
+// Recenter Map initially or when paused / row-clicked (keeps map steady during playback so the vehicle moves)
+const RecenterMap = ({ activePoint, points, isPlaying, rightPanelWidth = 0, leftPanelWidth = 0, isStoppageOpen = false }) => {
   const map = useMap();
   const prevRightRef = useRef(rightPanelWidth);
+  const prevLeftRef = useRef(leftPanelWidth);
   const prevStopRef = useRef(isStoppageOpen);
+  const hasCenteredInitialRef = useRef(false);
 
   useEffect(() => {
     const targetPoint = (activePoint && activePoint.lat && activePoint.lng && isValidCoord(activePoint.lat, activePoint.lng))
@@ -33,6 +48,7 @@ const RecenterMap = ({ activePoint, points, playbackSpeed, isPlaying, rightPanel
 
     if (!targetPoint) {
       prevRightRef.current = rightPanelWidth;
+      prevLeftRef.current = leftPanelWidth;
       prevStopRef.current = isStoppageOpen;
       return;
     }
@@ -40,33 +56,38 @@ const RecenterMap = ({ activePoint, points, playbackSpeed, isPlaying, rightPanel
     const lat = parseFloat(targetPoint.lat);
     const lng = parseFloat(targetPoint.lng);
     const currentZoom = map.getZoom();
-    const targetZoom = 18;
-    const panelToggled = rightPanelWidth !== prevRightRef.current || isStoppageOpen !== prevStopRef.current;
+    const targetZoom = 16;
+    const panelToggled = rightPanelWidth !== prevRightRef.current || leftPanelWidth !== prevLeftRef.current || isStoppageOpen !== prevStopRef.current;
     prevRightRef.current = rightPanelWidth;
+    prevLeftRef.current = leftPanelWidth;
     prevStopRef.current = isStoppageOpen;
 
-    const getShiftedCenter = (zoomLevel) => {
-      const mapSize = map.getSize();
-      const effectiveRight = Math.min(rightPanelWidth, Math.max(0, mapSize.x - 280));
-      const leftStopOffset = isStoppageOpen ? Math.min(235, Math.max(0, mapSize.x - effectiveRight - 220)) : 0;
-      const shiftX = (effectiveRight - leftStopOffset) / 2;
-      const projected = map.project([lat, lng], zoomLevel);
-      return map.unproject(L.point(projected.x + shiftX, projected.y - 45), zoomLevel);
-    };
-
-    if (currentZoom < 17) {
-      map.setView(getShiftedCenter(targetZoom), targetZoom, { animate: true, duration: 0.6 });
-    } else if (isPlaying && !panelToggled) {
-      let durationSec = 0.4;
-      if (playbackSpeed === 'Slow') durationSec = 0.8;
-      if (playbackSpeed === 'Fast') durationSec = 0.08;
-
-      map.panTo(getShiftedCenter(currentZoom), { animate: true, duration: durationSec, easeLinearity: 1 });
-    } else {
-      const nextZoom = Math.max(currentZoom, targetZoom);
-      map.setView(getShiftedCenter(nextZoom), nextZoom, { animate: true, duration: 0.3 });
+    // Once centered, keep the map completely steady while playing so the vehicle visibly drives across the map
+    if (isPlaying && hasCenteredInitialRef.current && !panelToggled) {
+      return;
     }
-  }, [activePoint, points, isPlaying, map, playbackSpeed, rightPanelWidth, isStoppageOpen]);
+
+    // Do not drag map unnecessarily if vehicle is already comfortably inside the open viewport
+    if (hasCenteredInitialRef.current && !panelToggled) {
+      const pt = map.latLngToContainerPoint([lat, lng]);
+      const sz = map.getSize();
+      const isDesktop = typeof window === 'undefined' || window.innerWidth >= 768;
+      const activeLeft = isDesktop ? leftPanelWidth : 0;
+      const leftPad = (activeLeft > 0 ? activeLeft : (isStoppageOpen ? 215 : 10)) + 30;
+      const rightPad = sz.x - Math.min(rightPanelWidth, Math.max(0, sz.x - 240)) - 30;
+      if (pt.x >= leftPad && pt.x <= rightPad && pt.y >= 30 && pt.y <= sz.y - 110) {
+        return;
+      }
+    }
+
+    const nextZoom = hasCenteredInitialRef.current ? currentZoom : Math.min(Math.max(currentZoom, targetZoom), 17);
+    hasCenteredInitialRef.current = true;
+    map.setView(
+      getShiftedMapCenter(map, lat, lng, nextZoom, rightPanelWidth, isStoppageOpen, leftPanelWidth),
+      nextZoom,
+      { animate: true, duration: 0.4 }
+    );
+  }, [activePoint, points, isPlaying, map, rightPanelWidth, leftPanelWidth, isStoppageOpen]);
 
   return null;
 };
@@ -117,8 +138,517 @@ const formatDuration = (ms) => {
   return parts.join(' ');
 };
 
-const RouteMap = ({ points = [], activePoint = null, vehicle = null, vehicleName = 'Vehicle', vehicleLastKnownPosition = null, playbackSpeed = 1, isPlaying = false, onSetGeofence = null, selectedStoppage = null, rightPanelWidth = 0 }) => {
+const calcGeoBearing = (lat1, lng1, lat2, lng2) => {
+  const rad = Math.PI / 180;
+  const phi1 = lat1 * rad;
+  const phi2 = lat2 * rad;
+  const dLon = (lng2 - lng1) * rad;
+  const y = Math.sin(dLon) * Math.cos(phi2);
+  const x = Math.cos(phi1) * Math.sin(phi2) - Math.sin(phi1) * Math.cos(phi2) * Math.cos(dLon);
+  return (Math.atan2(y, x) * 180 / Math.PI + 360) % 360;
+};
+
+const calcGeoDistKm = (lat1, lng1, lat2, lng2) => {
+  const R = 6371;
+  const rad = Math.PI / 180;
+  const dLat = (lat2 - lat1) * rad;
+  const dLon = (lng2 - lng1) * rad;
+  const a = Math.sin(dLat / 2) ** 2 + Math.cos(lat1 * rad) * Math.cos(lat2 * rad) * Math.sin(dLon / 2) ** 2;
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+};
+
+const splitTrailSegments = (pts) => {
+  if (!pts || pts.length === 0) return [];
+  const sorted = [...pts].sort((a, b) => new Date(a.device_time).getTime() - new Date(b.device_time).getTime());
+  const segs = [];
+  let cur = [];
+  for (let i = 0; i < sorted.length; i++) {
+    const p = sorted[i];
+    if (cur.length === 0) {
+      cur.push(p);
+      continue;
+    }
+    const prev = cur[cur.length - 1];
+    const timeDiffMin = (new Date(p.device_time).getTime() - new Date(prev.device_time).getTime()) / 60000;
+    const dist = calcGeoDistKm(parseFloat(prev.lat), parseFloat(prev.lng), parseFloat(p.lat), parseFloat(p.lng));
+    if (timeDiffMin > 0 && timeDiffMin < 5 && (dist / (timeDiffMin / 60)) > 500) {
+      continue;
+    }
+    if (timeDiffMin > 5 || timeDiffMin < 0) {
+      if (cur.length > 0) segs.push(cur.map(pt => [parseFloat(pt.lat), parseFloat(pt.lng)]));
+      cur = [p];
+      continue;
+    }
+    cur.push(p);
+  }
+  if (cur.length > 0) segs.push(cur.map(pt => [parseFloat(pt.lat), parseFloat(pt.lng)]));
+  return segs;
+};
+
+// Playback marker anchored directly on the trail with smooth 60fps rAF interpolation along trail vertices
+const PlaybackVehicleMarker = ({
+  activePoint,
+  validPoints,
+  validCurrentIndex,
+  icon,
+  isPlaying,
+  playbackSpeed,
+  activeMarkerRef,
+  rightPanelWidth = 0,
+  leftPanelWidth = 0,
+  isStoppageOpen = false,
+}) => {
+  const map = useMap();
+  const [initialPosition] = useState(() => [parseFloat(activePoint.lat), parseFloat(activePoint.lng)]);
+  const prevIndexRef = useRef(validCurrentIndex);
+  const currentPosRef = useRef({ lat: parseFloat(activePoint.lat), lng: parseFloat(activePoint.lng) });
+  const headingRef = useRef(
+    activePoint.direction !== undefined ? Number(activePoint.direction) : Number(activePoint.course || 0)
+  );
+  const animFrameRef = useRef(null);
+  const greenLayerRef = useRef(null);
+  const tipLineRef = useRef(null);
+  const activeBaseLineRef = useRef(null);
+  const renderedIdxRef = useRef(-1);
+  const lastValidPointsRef = useRef(null);
+  const layoutRef = useRef({ rightPanelWidth, leftPanelWidth, isStoppageOpen });
+
+  // Position the telemetry card beside the vehicle while avoiding drawers, stoppage card, gauges, and right panel
+  const syncVehicleCardPosition = useCallback((lat, lng) => {
+    const cardEl = document.getElementById('history-vehicle-card');
+    if (!map || !cardEl || isNaN(lat) || isNaN(lng)) return;
+    const pt = map.latLngToContainerPoint([lat, lng]);
+    const mapSize = map.getSize();
+    const mapContainer = map.getContainer();
+    const mapRect = mapContainer ? mapContainer.getBoundingClientRect() : null;
+    const cardW = cardEl.offsetWidth || 265;
+    const cardH = cardEl.offsetHeight || 115;
+
+    const obstacles = [];
+    const addElementObstacle = (elId, pad = 8) => {
+      const el = document.getElementById(elId);
+      if (!el || !mapRect) return;
+      const r = el.getBoundingClientRect();
+      if (r.width <= 0 || r.height <= 0) return;
+      obstacles.push({
+        left: r.left - mapRect.left - pad,
+        top: r.top - mapRect.top - pad,
+        right: r.right - mapRect.left + pad,
+        bottom: r.bottom - mapRect.top + pad,
+      });
+    };
+
+    addElementObstacle('history-fleet-drawer', 10);
+    addElementObstacle('history-stoppage-card', 10);
+    addElementObstacle('history-gauges-box', 10);
+
+    // Top-left Back / Fleet toggle pill
+    obstacles.push({ left: 0, top: 0, right: 200, bottom: 54 });
+
+    // Right panel occupies top 80% on right side
+    const rpW = layoutRef.current.rightPanelWidth || 0;
+    if (rpW > 0) {
+      obstacles.push({
+        left: Math.max(0, mapSize.x - rpW - 10),
+        top: 0,
+        right: mapSize.x,
+        bottom: Math.round(mapSize.y * 0.8) + 8,
+      });
+    }
+
+    const maxX = Math.max(8, mapSize.x - cardW - 8);
+    const maxY = Math.max(8, mapSize.y - cardH - 8);
+    const clampX = (val) => Math.min(Math.max(val, 8), maxX);
+    const clampY = (val) => Math.min(Math.max(val, 8), maxY);
+
+    const idealX = clampX(pt.x - cardW / 2);
+    const idealY = clampY(pt.y - cardH - 22);
+
+    const candidates = [
+      { x: idealX, y: idealY },
+      { x: clampX(pt.x - cardW / 2), y: clampY(pt.y + 24) },
+      { x: clampX(pt.x + 26), y: clampY(pt.y - cardH / 2) },
+      { x: clampX(pt.x - cardW - 26), y: clampY(pt.y - cardH / 2) },
+    ];
+
+    obstacles.forEach((ob) => {
+      if (ob.right + 2 < maxX) {
+        candidates.push({ x: clampX(ob.right + 2), y: clampY(pt.y - cardH / 2) });
+        candidates.push({ x: clampX(ob.right + 2), y: idealY });
+        candidates.push({ x: clampX(ob.right + 2), y: clampY(pt.y + 24) });
+      }
+      if (ob.bottom + 2 < maxY) {
+        candidates.push({ x: idealX, y: clampY(ob.bottom + 2) });
+        candidates.push({ x: clampX(pt.x + 26), y: clampY(ob.bottom + 2) });
+      }
+      if (ob.left - cardW - 2 > 8) {
+        candidates.push({ x: clampX(ob.left - cardW - 2), y: clampY(pt.y - cardH / 2) });
+      }
+      if (ob.top - cardH - 2 > 8) {
+        candidates.push({ x: idealX, y: clampY(ob.top - cardH - 2) });
+      }
+    });
+
+    const getOverlapArea = (x, y) => {
+      let area = 0;
+      const r1 = { left: x, top: y, right: x + cardW, bottom: y + cardH };
+      for (let i = 0; i < obstacles.length; i++) {
+        const o = obstacles[i];
+        const ox = Math.max(0, Math.min(r1.right, o.right) - Math.max(r1.left, o.left));
+        const oy = Math.max(0, Math.min(r1.bottom, o.bottom) - Math.max(r1.top, o.top));
+        area += ox * oy;
+      }
+      return area;
+    };
+
+    let best = candidates[0];
+    let bestOverlap = Infinity;
+    let bestDist = Infinity;
+
+    for (let i = 0; i < candidates.length; i++) {
+      const c = candidates[i];
+      const ov = getOverlapArea(c.x, c.y);
+      const dist = Math.hypot(c.x - idealX, c.y - idealY);
+      if (ov < bestOverlap - 1 || (Math.abs(ov - bestOverlap) <= 1 && dist < bestDist)) {
+        best = c;
+        bestOverlap = ov;
+        bestDist = dist;
+      }
+    }
+
+    cardEl.style.transform = `translate3d(${Math.round(best.x)}px, ${Math.round(best.y)}px, 0)`;
+    cardEl.style.opacity = '1';
+  }, [map]);
+
+  useEffect(() => {
+    layoutRef.current = { rightPanelWidth, leftPanelWidth, isStoppageOpen };
+    syncVehicleCardPosition(currentPosRef.current.lat, currentPosRef.current.lng);
+  }, [rightPanelWidth, leftPanelWidth, isStoppageOpen, syncVehicleCardPosition]);
+
+  useEffect(() => {
+    if (!map) return;
+    const handleViewportChange = () => {
+      syncVehicleCardPosition(currentPosRef.current.lat, currentPosRef.current.lng);
+    };
+    map.on('move zoom resize', handleViewportChange);
+    return () => {
+      map.off('move zoom resize', handleViewportChange);
+    };
+  }, [map, syncVehicleCardPosition]);
+
+  useEffect(() => {
+    if (!map) return;
+    const group = L.layerGroup().addTo(map);
+    const tip = L.polyline([], {
+      color: '#10B981',
+      weight: 4,
+      opacity: 1,
+      lineCap: 'round',
+      lineJoin: 'round',
+    }).addTo(group);
+    greenLayerRef.current = group;
+    tipLineRef.current = tip;
+    return () => {
+      group.remove();
+      greenLayerRef.current = null;
+      tipLineRef.current = null;
+      activeBaseLineRef.current = null;
+      renderedIdxRef.current = -1;
+    };
+  }, [map]);
+
+  const applyHeadingToDom = useCallback((deg) => {
+    const marker = activeMarkerRef.current;
+    const el = marker?.getElement?.();
+    const rotator = el?.querySelector?.('.topdown-vehicle-rotator');
+    if (rotator) {
+      rotator.style.transform = `rotate(${deg}deg)`;
+    }
+  }, [activeMarkerRef]);
+
+  // Re-apply latest heading if React-Leaflet swaps the icon DOM (e.g. status color change)
+  useEffect(() => {
+    applyHeadingToDom(headingRef.current);
+  }, [icon, applyHeadingToDom]);
+
+  useEffect(() => {
+    const marker = activeMarkerRef.current;
+    if (!marker || !activePoint) return;
+
+    const toLat = parseFloat(activePoint.lat);
+    const toLng = parseFloat(activePoint.lng);
+    if (isNaN(toLat) || isNaN(toLng)) return;
+
+    if (animFrameRef.current) {
+      cancelAnimationFrame(animFrameRef.current);
+      animFrameRef.current = null;
+    }
+
+    const prevIdx = prevIndexRef.current;
+    prevIndexRef.current = validCurrentIndex;
+
+    // Incrementally update completed green trail (O(1) on forward playback, full rebuild only on reset/scrub)
+    const syncBaseGreenTrail = (endIdx) => {
+      const layer = greenLayerRef.current;
+      if (!layer) return;
+      const clampedEnd = Math.min(Math.max(endIdx, -1), validPoints.length - 1);
+
+      const canExtend =
+        lastValidPointsRef.current === validPoints &&
+        renderedIdxRef.current >= 0 &&
+        clampedEnd >= renderedIdxRef.current &&
+        clampedEnd - renderedIdxRef.current <= 50;
+
+      if (canExtend) {
+        for (let i = renderedIdxRef.current + 1; i <= clampedEnd; i++) {
+          const prev = validPoints[i - 1];
+          const curr = validPoints[i];
+          const cLat = parseFloat(curr.lat);
+          const cLng = parseFloat(curr.lng);
+          const tDiffMin = prev
+            ? (new Date(curr.device_time).getTime() - new Date(prev.device_time).getTime()) / 60000
+            : 0;
+          if (!prev || tDiffMin > 5 || tDiffMin < 0 || !activeBaseLineRef.current) {
+            activeBaseLineRef.current = L.polyline([[cLat, cLng]], {
+              color: '#10B981',
+              weight: 4,
+              opacity: 1,
+              lineCap: 'round',
+              lineJoin: 'round',
+            }).addTo(layer);
+          } else {
+            activeBaseLineRef.current.addLatLng([cLat, cLng]);
+          }
+        }
+        renderedIdxRef.current = clampedEnd;
+        return;
+      }
+
+      // Full rebuild on first render, route change, or timeline scrub
+      lastValidPointsRef.current = validPoints;
+      layer.clearLayers();
+      activeBaseLineRef.current = null;
+
+      if (clampedEnd >= 0 && validPoints.length > 0) {
+        const segs = splitTrailSegments(validPoints.slice(0, clampedEnd + 1));
+        segs.forEach(seg => {
+          if (seg.length > 0) {
+            activeBaseLineRef.current = L.polyline(seg, {
+              color: '#10B981',
+              weight: 4,
+              opacity: 1,
+              lineCap: 'round',
+              lineJoin: 'round',
+            }).addTo(layer);
+          }
+        });
+      }
+      if (tipLineRef.current) {
+        tipLineRef.current.setLatLngs([]);
+        tipLineRef.current.addTo(layer);
+      }
+      renderedIdxRef.current = clampedEnd;
+    };
+
+    const resolveFallbackHeading = () => {
+      if (activePoint.direction !== undefined && activePoint.direction !== null) {
+        return Number(activePoint.direction) || 0;
+      }
+      if (activePoint.course !== undefined && activePoint.course !== null && Number(activePoint.course) !== 0) {
+        return Number(activePoint.course) || 0;
+      }
+      if (validCurrentIndex > 0 && validPoints[validCurrentIndex - 1]) {
+        const pPrev = validPoints[validCurrentIndex - 1];
+        const pLat = parseFloat(pPrev.lat);
+        const pLng = parseFloat(pPrev.lng);
+        if (!isNaN(pLat) && !isNaN(pLng) && calcGeoDistKm(pLat, pLng, toLat, toLng) > 0.002) {
+          return calcGeoBearing(pLat, pLng, toLat, toLng);
+        }
+      }
+      return headingRef.current || 0;
+    };
+
+    const snapToTarget = () => {
+      currentPosRef.current = { lat: toLat, lng: toLng };
+      marker.setLatLng([toLat, toLng]);
+      syncVehicleCardPosition(toLat, toLng);
+      syncBaseGreenTrail(validCurrentIndex);
+      if (tipLineRef.current) {
+        tipLineRef.current.setLatLngs([]);
+      }
+      const h = resolveFallbackHeading();
+      headingRef.current = h;
+      applyHeadingToDom(h);
+    };
+
+    // Snap immediately when paused, scrubbing backward, jumping >25 vertices, or stationary
+    if (
+      !isPlaying ||
+      prevIdx == null ||
+      prevIdx < 0 ||
+      validCurrentIndex <= prevIdx ||
+      validCurrentIndex - prevIdx > 25
+    ) {
+      snapToTarget();
+      return;
+    }
+
+    // Build exact on-trail vertex chain from current position through intermediate trail points to target
+    const rawChain = [
+      { lat: currentPosRef.current.lat, lng: currentPosRef.current.lng, device_time: validPoints[prevIdx]?.device_time },
+      ...validPoints.slice(prevIdx + 1, validCurrentIndex + 1).map(pt => ({
+        lat: parseFloat(pt.lat),
+        lng: parseFloat(pt.lng),
+        device_time: pt.device_time,
+      })),
+    ];
+
+    const lastInChain = rawChain[rawChain.length - 1];
+    if (!lastInChain || calcGeoDistKm(lastInChain.lat, lastInChain.lng, toLat, toLng) > 0.0005) {
+      rawChain.push({ lat: toLat, lng: toLng, device_time: activePoint.device_time });
+    }
+
+    const segments = [];
+    let totalKm = 0;
+    let hasGap = false;
+    for (let i = 1; i < rawChain.length; i++) {
+      const a = rawChain[i - 1];
+      const b = rawChain[i];
+      const dKm = calcGeoDistKm(a.lat, a.lng, b.lat, b.lng);
+      const tDiffMin = (a.device_time && b.device_time)
+        ? (new Date(b.device_time).getTime() - new Date(a.device_time).getTime()) / 60000
+        : 0;
+      if (dKm > 1.5 || tDiffMin > 5) {
+        hasGap = true;
+        break;
+      }
+      if (dKm > 0) {
+        segments.push({ a, b, dKm, chainIdx: i - 1, cumStart: totalKm, cumEnd: totalKm + dKm });
+        totalKm += dKm;
+      }
+    }
+
+    if (hasGap || totalKm <= 0.0005 || segments.length === 0) {
+      snapToTarget();
+      return;
+    }
+
+    // Extend completed green trail ONLY up to prevIdx, then grow tip smoothly right under the car
+    syncBaseGreenTrail(prevIdx);
+    const tipLine = tipLineRef.current;
+    if (tipLine) {
+      tipLine.setLatLngs([[rawChain[0].lat, rawChain[0].lng]]);
+    }
+
+    // Slightly overlap HistoryPage's 800/350/70ms tick interval so car never pauses between segments
+    const stepMs = playbackSpeed === 'Slow' ? 810 : playbackSpeed === 'Fast' ? 75 : 360;
+
+    // Smoothly pan the map with constant linear velocity alongside the moving vehicle
+    if (map) {
+      const targetCenter = getShiftedMapCenter(
+        map,
+        toLat,
+        toLng,
+        map.getZoom(),
+        layoutRef.current.rightPanelWidth,
+        layoutRef.current.isStoppageOpen,
+        layoutRef.current.leftPanelWidth
+      );
+      map.panTo(targetCenter, { animate: true, duration: stepMs / 1000, easeLinearity: 1.0 });
+    }
+
+    const startTime = performance.now();
+
+    const animate = (now) => {
+      const t = Math.min((now - startTime) / stepMs, 1);
+      const targetKm = t * totalKm;
+      const seg = segments.find(s => targetKm <= s.cumEnd) || segments[segments.length - 1];
+      const localT = seg.dKm > 0 ? Math.min(Math.max((targetKm - seg.cumStart) / seg.dKm, 0), 1) : 1;
+
+      const lat = seg.a.lat + (seg.b.lat - seg.a.lat) * localT;
+      const lng = seg.a.lng + (seg.b.lng - seg.a.lng) * localT;
+      currentPosRef.current = { lat, lng };
+      marker.setLatLng([lat, lng]);
+      syncVehicleCardPosition(lat, lng);
+
+      if (tipLine) {
+        const prefix = rawChain.slice(0, seg.chainIdx + 1).map(p => [p.lat, p.lng]);
+        tipLine.setLatLngs([...prefix, [lat, lng]]);
+      }
+
+      if (seg.dKm > 0.001) {
+        const segHeading = calcGeoBearing(seg.a.lat, seg.a.lng, seg.b.lat, seg.b.lng);
+        headingRef.current = segHeading;
+        applyHeadingToDom(segHeading);
+      }
+
+      if (t < 1) {
+        animFrameRef.current = requestAnimationFrame(animate);
+      } else {
+        animFrameRef.current = null;
+        currentPosRef.current = { lat: toLat, lng: toLng };
+        marker.setLatLng([toLat, toLng]);
+        syncVehicleCardPosition(toLat, toLng);
+        if (tipLine) {
+          tipLine.setLatLngs(rawChain.map(p => [p.lat, p.lng]));
+        }
+      }
+    };
+
+    animFrameRef.current = requestAnimationFrame(animate);
+
+    return () => {
+      if (animFrameRef.current) {
+        cancelAnimationFrame(animFrameRef.current);
+        animFrameRef.current = null;
+      }
+    };
+  }, [activePoint, validCurrentIndex, validPoints, isPlaying, playbackSpeed, activeMarkerRef, applyHeadingToDom, map, syncVehicleCardPosition]);
+
+  return (
+    <Marker
+      position={initialPosition}
+      icon={icon}
+      zIndexOffset={1000}
+      ref={activeMarkerRef}
+      eventHandlers={{
+        click: (e) => {
+          const lat = parseFloat(activePoint.lat);
+          const lng = parseFloat(activePoint.lng);
+          e.target._map?.panTo([lat, lng], { animate: true, duration: 0.4 });
+        }
+      }}
+    />
+  );
+};
+
+const RouteMap = ({ points = [], activePoint = null, vehicle = null, vehicleName = 'Vehicle', vehicleLastKnownPosition = null, playbackSpeed = 1, isPlaying = false, onSetGeofence = null, selectedStoppage = null, rightPanelWidth = 0, leftPanelWidth = 0 }) => {
   const location = useLocation();
+
+  const [mapType, setMapType] = useState(() => {
+    try {
+      return localStorage.getItem('ft_selected_map_type') || 'google';
+    } catch {
+      return 'google';
+    }
+  });
+
+  useEffect(() => {
+    const syncMapType = () => {
+      try {
+        setMapType(localStorage.getItem('ft_selected_map_type') || 'google');
+      } catch {
+        setMapType('google');
+      }
+    };
+    const onCustomChange = (e) => setMapType(e?.detail || 'google');
+    window.addEventListener('storage', syncMapType);
+    window.addEventListener('ft-maptype-changed', onCustomChange);
+    return () => {
+      window.removeEventListener('storage', syncMapType);
+      window.removeEventListener('ft-maptype-changed', onCustomChange);
+    };
+  }, []);
 
   // 5-second Stoppage Card overlay state & timer
   const [displayedStoppage, setDisplayedStoppage] = useState(null);
@@ -168,12 +698,6 @@ const RouteMap = ({ points = [], activePoint = null, vehicle = null, vehicleName
   const apiKey = profile?.api_key || '';
 
   const activeMarkerRef = useRef(null);
-
-  useEffect(() => {
-    if (activeMarkerRef.current) {
-      activeMarkerRef.current.openPopup();
-    }
-  }, [activePoint]);
   const defaultCenter = [17.3411, 78.5317];
   const center = defaultCenter;
 
@@ -337,8 +861,6 @@ const RouteMap = ({ points = [], activePoint = null, vehicle = null, vehicleName
     return { routeSegments: segs, gapSegments: gaps };
   };
 
-  const splitIntoSegments = (pts) => splitIntoSegmentsAndGaps(pts).routeSegments;
-
   // Valid points (only valid India coordinates, sorted chronologically, minimal safe filtering)
   const validPoints = React.useMemo(() => {
     const raw = points
@@ -349,7 +871,7 @@ const RouteMap = ({ points = [], activePoint = null, vehicle = null, vehicleName
 
     const filtered = [raw[0]];
     let consecutiveRejects = 0;
-    
+
     for (let i = 1; i < raw.length; i++) {
       const p = raw[i];
       const prev = filtered[filtered.length - 1];
@@ -366,7 +888,7 @@ const RouteMap = ({ points = [], activePoint = null, vehicle = null, vehicleName
           const distPrevPrev = getDistance(prevPrev.lat, prevPrev.lng, p.lat, p.lng);
           const timeDiffPrevPrev = (new Date(p.device_time).getTime() - new Date(prevPrev.device_time).getTime()) / 60000;
           const speedPrevPrev = timeDiffPrevPrev > 0 ? (distPrevPrev / (timeDiffPrevPrev / 60)) : (distPrevPrev > 0.05 ? Infinity : 0);
-          
+
           if (speedPrevPrev < 150) {
             filtered.pop();
             filtered.push(p);
@@ -374,7 +896,7 @@ const RouteMap = ({ points = [], activePoint = null, vehicle = null, vehicleName
             continue;
           }
         }
-        
+
         consecutiveRejects++;
         if (consecutiveRejects > 3) {
           filtered.push(p);
@@ -382,7 +904,7 @@ const RouteMap = ({ points = [], activePoint = null, vehicle = null, vehicleName
         }
         continue;
       }
-      
+
       consecutiveRejects = 0;
       filtered.push(p);
     }
@@ -488,14 +1010,6 @@ const RouteMap = ({ points = [], activePoint = null, vehicle = null, vehicleName
     return 0;
   }, [activePoint, validPoints]);
 
-  const pastPoints = React.useMemo(() => {
-    if (validCurrentIndex < 0 || validPoints.length === 0) return [];
-    // Include validCurrentIndex so the green trail extends directly to activePoint!
-    return validPoints.slice(0, validCurrentIndex + 1);
-  }, [validPoints, validCurrentIndex]);
-
-  const pastSegments = React.useMemo(() => splitIntoSegments(pastPoints), [pastPoints]);
-
   // Memoize the icon so react-leaflet doesn't destroy and recreate the DOM node on every frame
   const currentStatus = React.useMemo(() => {
     if (!activePoint) return 'offline';
@@ -505,47 +1019,143 @@ const RouteMap = ({ points = [], activePoint = null, vehicle = null, vehicleName
   }, [activePoint]);
 
   const activeVehicleIcon = React.useMemo(() => {
-    return createPinIcon(
-      vehicle || {}, // fallback to empty object if no vehicle provided
-      false, // noGps
-      0, // clusterRank
+    return createTopDownVehicleIcon(
+      vehicle || {},
       {
         status: currentStatus,
-        hideSpeed: true, // Don't show speed bubble over the car in history map
+        type: 'car',
         className: 'history-playback-marker',
-        popupAnchor: [0, -50]
+        popupAnchor: [0, -24]
       }
     );
   }, [vehicle, currentStatus]);
 
   return (
     <div style={{ width: '100%', height: '100%', position: 'relative', overflow: 'hidden' }}>
-      {/* 5-Second Stoppage Floating Card (Bottom-left above gauges, clear of marker popup) */}
-      {displayedStoppage && (
+      {/* Vehicle-Tracking Telemetry Card moving with the car and clamped strictly inside the visible map area */}
+      {activePoint && activePoint.lat && activePoint.lng && isValidCoord(activePoint.lat, activePoint.lng) && (() => {
+        const fuelMeters = getRoutePointFuelMeters(vehicle, activePoint, validPoints);
+        const odoText = (() => {
+          const srv = activePoint.odometer != null ? Number(activePoint.odometer) : null;
+          if (srv != null && !isNaN(srv)) return (srv >= 100 ? srv.toFixed(1) : srv.toFixed(2)) + ' km';
+          const base = parseFloat(vehicle?.metadata?.odometerReading) || (validPoints[0]?.odometer ? Number(validPoints[0].odometer) : 0);
+          const val = base + (activePoint.cDist || 0);
+          return (val >= 100 ? val.toFixed(1) : val.toFixed(2)) + ' km';
+        })();
+
+        return (
+          <div
+            id="history-vehicle-card"
+            style={{
+              position: 'absolute',
+              top: 0,
+              left: 0,
+              zIndex: 995,
+              opacity: 0,
+              background: 'rgba(255, 255, 255, 0.96)',
+              backdropFilter: 'blur(8px)',
+              borderRadius: '9px',
+              padding: '8px 11px',
+              boxShadow: '0 6px 20px rgba(15, 23, 42, 0.18)',
+              border: '1px solid #CBD5E1',
+              width: '265px',
+              fontFamily: 'system-ui, -apple-system, sans-serif',
+              fontSize: '11px',
+              lineHeight: '1.3',
+              pointerEvents: 'auto',
+              willChange: 'transform'
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', borderBottom: '1px solid #E2E8F0', paddingBottom: '4px', marginBottom: '6px' }}>
+              <span style={{ fontWeight: 800, color: '#0F172A', fontSize: '12px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                {vehicle?.name || vehicleName || 'Vehicle'}
+              </span>
+              <span style={{ fontWeight: 700, color: '#2563EB', fontSize: '10.5px', whiteSpace: 'nowrap', flexShrink: 0 }}>
+                {formatLocalTime(activePoint.device_time)}
+              </span>
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '4px 12px', color: '#334155', fontSize: '11px' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', gap: '4px' }}>
+                <span style={{ fontWeight: 600, color: '#64748B' }}>Spd</span>
+                <span style={{ fontWeight: 700, color: '#2563EB' }}>{Math.round(activePoint.speed || 0)} km/h</span>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', gap: '4px' }}>
+                <span style={{ fontWeight: 600, color: '#64748B' }}>Dist</span>
+                <span style={{ fontWeight: 700, color: '#2563EB' }}>{activePoint.cDist !== undefined && activePoint.cDist !== null ? Number(activePoint.cDist).toFixed(2) : '0.00'} km</span>
+              </div>
+
+              {fuelMeters.length > 1 ? (
+                <>
+                  {fuelMeters.map((m) => (
+                    <div key={m.key} style={{ display: 'flex', justifyContent: 'space-between', gap: '4px' }}>
+                      <span style={{ fontWeight: 600, color: '#64748B' }}>{m.label}</span>
+                      <span style={{ fontWeight: 700, color: '#059669' }}>{Number(m.value || 0).toFixed(1)} L</span>
+                    </div>
+                  ))}
+                  <div style={{ display: 'flex', justifyContent: 'space-between', gap: '4px' }}>
+                    <span style={{ fontWeight: 600, color: '#64748B' }}>Volt</span>
+                    <span style={{ fontWeight: 700, color: '#2563EB' }}>{activePoint.voltage !== undefined && activePoint.voltage !== null ? Number(activePoint.voltage).toFixed(1) : '-'} V</span>
+                  </div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', gap: '4px' }}>
+                    <span style={{ fontWeight: 600, color: '#64748B' }}>Odo</span>
+                    <span style={{ fontWeight: 700, color: '#2563EB' }}>{odoText}</span>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', gap: '4px' }}>
+                    <span style={{ fontWeight: 600, color: '#64748B' }}>Fuel</span>
+                    <span style={{ fontWeight: 700, color: '#059669' }}>{activePoint.fuel !== undefined && activePoint.fuel !== null ? Number(activePoint.fuel).toFixed(2) : '0.00'} L</span>
+                  </div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', gap: '4px' }}>
+                    <span style={{ fontWeight: 600, color: '#64748B' }}>Volt</span>
+                    <span style={{ fontWeight: 700, color: '#2563EB' }}>{activePoint.voltage !== undefined && activePoint.voltage !== null ? Number(activePoint.voltage).toFixed(1) : '-'} V</span>
+                  </div>
+                  <div style={{ gridColumn: '1 / -1', display: 'flex', justifyContent: 'space-between', gap: '4px' }}>
+                    <span style={{ fontWeight: 600, color: '#64748B' }}>Odo</span>
+                    <span style={{ fontWeight: 700, color: '#2563EB' }}>{odoText}</span>
+                  </div>
+                </>
+              )}
+            </div>
+
+            <LocationDisplay lat={activePoint.lat} lng={activePoint.lng} compact />
+          </div>
+        );
+      })()}
+
+      {/* 5-Second Stoppage Floating Card (Positioned cleanly beside Fleet drawer when open, or top-left when collapsed) */}
+      {displayedStoppage && (() => {
+        const isDesktop = typeof window !== 'undefined' && window.innerWidth >= 768;
+        const stopLeft = isDesktop && leftPanelWidth > 0 ? `${leftPanelWidth + 10}px` : '10px';
+        const stopTop = isDesktop && leftPanelWidth > 0 ? '14px' : '56px';
+        return (
         <div
+          id="history-stoppage-card"
           onMouseEnter={handleStoppageMouseEnter}
           onMouseLeave={handleStoppageMouseLeave}
           style={{
             position: 'absolute',
-            bottom: activePoint ? '156px' : '16px',
-            left: '16px',
-            zIndex: 1100,
+            top: stopTop,
+            left: stopLeft,
+            zIndex: 990,
             background: '#ffffff',
             borderRadius: '10px',
-            padding: '12px',
-            boxShadow: '0 8px 24px rgba(0,0,0,0.22)',
+            padding: '10px 12px',
+            boxShadow: '0 8px 22px rgba(15,23,42,0.2)',
             border: '1px solid #cbd5e1',
-            width: '220px',
-            maxWidth: 'calc(100% - 32px)',
+            width: '215px',
+            maxWidth: 'calc(100% - 20px)',
             maxHeight: 'calc(100% - 210px)',
             overflowY: 'auto',
             fontFamily: 'system-ui, -apple-system, sans-serif',
-            animation: 'fadeIn 0.25s ease-out'
+            animation: 'fadeIn 0.2s ease-out'
           }}
         >
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderBottom: '1px solid #e2e8f0', paddingBottom: '8px', marginBottom: '12px' }}>
-            <div style={{ fontWeight: 800, color: '#ef4444', fontSize: '13.5px', display: 'flex', alignItems: 'center', gap: '6px' }}>
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderBottom: '1px solid #e2e8f0', paddingBottom: '6px', marginBottom: '8px' }}>
+            <div style={{ fontWeight: 800, color: '#ef4444', fontSize: '12.5px', display: 'flex', alignItems: 'center', gap: '5px' }}>
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>
               Vehicle Stopped
             </div>
             <button
@@ -556,9 +1166,9 @@ const RouteMap = ({ points = [], activePoint = null, vehicle = null, vehicleName
                 border: 'none',
                 color: '#94a3b8',
                 cursor: 'pointer',
-                padding: '2px 6px',
+                padding: '2px 5px',
                 borderRadius: '4px',
-                fontSize: '14px',
+                fontSize: '13px',
                 fontWeight: 700,
                 lineHeight: 1
               }}
@@ -567,30 +1177,30 @@ const RouteMap = ({ points = [], activePoint = null, vehicle = null, vehicleName
               ✕
             </button>
           </div>
-          <table style={{ width: '100%', borderCollapse: 'collapse', color: '#334155', marginBottom: '12px', fontSize: '12px' }}>
+          <table style={{ width: '100%', borderCollapse: 'collapse', color: '#334155', marginBottom: '8px', fontSize: '11px' }}>
             <tbody>
               <tr>
-                <td style={{ paddingBottom: '6px', fontWeight: 600 }}>Stopped At</td>
-                <td style={{ paddingBottom: '6px', textAlign: 'right', fontWeight: 700 }}>{formatLocalTime(displayedStoppage.startTime)}</td>
+                <td style={{ paddingBottom: '4px', fontWeight: 600, color: '#475569' }}>Stopped</td>
+                <td style={{ paddingBottom: '4px', textAlign: 'right', fontWeight: 700 }}>{formatLocalTime(displayedStoppage.startTime)}</td>
               </tr>
               <tr>
-                <td style={{ paddingBottom: '6px', fontWeight: 600 }}>Started At</td>
-                <td style={{ paddingBottom: '6px', textAlign: 'right', fontWeight: 700 }}>{formatLocalTime(displayedStoppage.endTime)}</td>
+                <td style={{ paddingBottom: '4px', fontWeight: 600, color: '#475569' }}>Started</td>
+                <td style={{ paddingBottom: '4px', textAlign: 'right', fontWeight: 700 }}>{formatLocalTime(displayedStoppage.endTime)}</td>
               </tr>
               <tr>
-                <td style={{ paddingBottom: '6px', fontWeight: 600 }}>Duration</td>
-                <td style={{ paddingBottom: '6px', textAlign: 'right', fontWeight: 700, color: '#ef4444' }}>{formatDuration(displayedStoppage.durationMs)}</td>
+                <td style={{ paddingBottom: '2px', fontWeight: 600, color: '#475569' }}>Duration</td>
+                <td style={{ paddingBottom: '2px', textAlign: 'right', fontWeight: 800, color: '#ef4444' }}>{formatDuration(displayedStoppage.durationMs)}</td>
               </tr>
             </tbody>
           </table>
-          <div style={{ textAlign: 'center', color: '#64748B', fontSize: '11px', background: '#f8fafc', padding: '8px', borderRadius: '6px', marginBottom: '12px', lineHeight: '1.4' }}>
+          <div style={{ textAlign: 'center', color: '#64748B', fontSize: '10.5px', background: '#f8fafc', padding: '5px 6px', borderRadius: '6px', marginBottom: '8px', lineHeight: '1.3' }}>
             <LocationDisplay lat={displayedStoppage.lat} lng={displayedStoppage.lng} />
           </div>
           <a
             href={`https://maps.google.com/?q=${displayedStoppage.lat},${displayedStoppage.lng}`}
             target="_blank"
             rel="noopener noreferrer"
-            style={{ display: 'block', textAlign: 'center', background: '#3B82F6', color: '#FFFFFF', padding: '7px 0', borderRadius: '6px', textDecoration: 'none', fontWeight: 600, fontSize: '12px', transition: 'background 0.2s', marginBottom: '8px' }}
+            style={{ display: 'block', textAlign: 'center', background: '#2563EB', color: '#FFFFFF', padding: '6px 0', borderRadius: '6px', textDecoration: 'none', fontWeight: 700, fontSize: '11px', transition: 'background 0.2s', marginBottom: '6px' }}
           >
             View in Google Maps
           </a>
@@ -605,15 +1215,15 @@ const RouteMap = ({ points = [], activePoint = null, vehicle = null, vehicleName
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                gap: '6px',
+                gap: '5px',
                 width: '100%',
-                background: '#10B981',
+                background: '#059669',
                 color: '#FFFFFF',
-                padding: '8px 0',
+                padding: '6px 0',
                 borderRadius: '6px',
                 border: 'none',
                 fontWeight: 700,
-                fontSize: '12px',
+                fontSize: '11px',
                 cursor: 'pointer',
                 boxShadow: '0 2px 4px rgba(16,185,129,0.25)'
               }}
@@ -622,17 +1232,14 @@ const RouteMap = ({ points = [], activePoint = null, vehicle = null, vehicleName
             </button>
           )}
         </div>
-      )}
+        );
+      })()}
 
       <style>
         {`
           .leaflet-top.leaflet-left {
             margin-top: 55px !important;
             margin-left: 6px !important;
-          }
-          .leaflet-marker-pane .leaflet-marker-icon.history-playback-marker,
-          .leaflet-popup-pane .history-playback-popup {
-             transition: ${isPlaying ? `transform ${playbackSpeed === 'Slow' ? '1s' : playbackSpeed === 'Fast' ? '0.1s' : '0.4s'} linear` : 'none'} !important;
           }
         `}
       </style>
@@ -645,37 +1252,35 @@ const RouteMap = ({ points = [], activePoint = null, vehicle = null, vehicleName
               ? [parseFloat(points[0].lat), parseFloat(points[0].lng)]
               : center)
         }
-        zoom={18}
+        zoom={16}
         maxZoom={22}
         className="w-full h-full"
         zoomControl={false}
       >
-        <LayersControl position="topleft">
-          <BaseLayer checked name="Google Maps">
-            <TileLayer
-              attribution='&copy; Google'
-              url="https://mt1.google.com/vt/lyrs=m&x={x}&y={y}&z={z}"
-              maxNativeZoom={20}
-              maxZoom={22}
-            />
-          </BaseLayer>
-          <BaseLayer name="Google Satellite">
-            <TileLayer
-              attribution='&copy; Google'
-              url="https://mt1.google.com/vt/lyrs=y&x={x}&y={y}&z={z}"
-              maxNativeZoom={20}
-              maxZoom={22}
-            />
-          </BaseLayer>
-        </LayersControl>
+        {/* Inherit map type (Google / Satellite) directly from Live Map without layer switcher */}
+        {mapType === 'satellite' ? (
+          <TileLayer
+            attribution='&copy; Google'
+            url="https://mt1.google.com/vt/lyrs=y&x={x}&y={y}&z={z}"
+            maxNativeZoom={20}
+            maxZoom={22}
+          />
+        ) : (
+          <TileLayer
+            attribution='&copy; Google'
+            url="https://mt1.google.com/vt/lyrs=m&x={x}&y={y}&z={z}"
+            maxNativeZoom={20}
+            maxZoom={22}
+          />
+        )}
 
         {points.length > 0 && (
           <RecenterMap
             activePoint={activePoint}
             points={points}
-            playbackSpeed={playbackSpeed}
             isPlaying={isPlaying}
             rightPanelWidth={rightPanelWidth}
+            leftPanelWidth={leftPanelWidth}
             isStoppageOpen={Boolean(displayedStoppage)}
           />
         )}
@@ -729,14 +1334,14 @@ const RouteMap = ({ points = [], activePoint = null, vehicle = null, vehicleName
               lineJoin="round"
             >
               <Popup
-              className="premium-popup modern-hover-card"
-              autoPan={true}
-              autoPanPaddingTopLeft={[110, 75]}
-              autoPanPaddingBottomRight={[safeRightPadding, 30]}
-            >
+                className="premium-popup modern-hover-card"
+                autoPan={true}
+                autoPanPaddingTopLeft={[110, 75]}
+                autoPanPaddingBottomRight={[safeRightPadding, 30]}
+              >
                 <div style={{ fontFamily: 'system-ui, -apple-system, sans-serif', fontSize: '11.5px', padding: '6px', minWidth: '220px', background: '#FFFFFF' }}>
                   <div style={{ fontWeight: 700, color: '#ef4444', borderBottom: '1px solid #fee2e2', paddingBottom: '6px', marginBottom: '8px', fontSize: '12.5px', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#ef4444" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#ef4444" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" /><line x1="12" y1="9" x2="12" y2="13" /><line x1="12" y1="17" x2="12.01" y2="17" /></svg>
                     No Data Received
                   </div>
                   <div style={{ color: '#1e293b', fontWeight: 600, fontSize: '11.5px', marginBottom: '8px', lineHeight: '1.4' }}>
@@ -776,14 +1381,14 @@ const RouteMap = ({ points = [], activePoint = null, vehicle = null, vehicleName
               })}
             >
               <Popup
-              className="premium-popup modern-hover-card"
-              autoPan={true}
-              autoPanPaddingTopLeft={[110, 75]}
-              autoPanPaddingBottomRight={[safeRightPadding, 30]}
-            >
+                className="premium-popup modern-hover-card"
+                autoPan={true}
+                autoPanPaddingTopLeft={[110, 75]}
+                autoPanPaddingBottomRight={[safeRightPadding, 30]}
+              >
                 <div style={{ fontFamily: 'system-ui, -apple-system, sans-serif', fontSize: '11.5px', padding: '6px', minWidth: '220px', background: '#FFFFFF' }}>
                   <div style={{ fontWeight: 700, color: '#ef4444', borderBottom: '1px solid #fee2e2', paddingBottom: '6px', marginBottom: '8px', fontSize: '12.5px', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#ef4444" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#ef4444" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" /><line x1="12" y1="9" x2="12" y2="13" /><line x1="12" y1="17" x2="12.01" y2="17" /></svg>
                     No Data Received
                   </div>
                   <div style={{ color: '#1e293b', fontWeight: 600, fontSize: '11.5px', marginBottom: '8px', lineHeight: '1.4' }}>
@@ -810,19 +1415,6 @@ const RouteMap = ({ points = [], activePoint = null, vehicle = null, vehicleName
               </Popup>
             </Marker>
           </React.Fragment>
-        ))}
-
-        {/* Driven Path Trail Effect (Vibrant Green over the path already traveled) */}
-        {pastSegments.map((seg, idx) => seg.length > 1 && (
-          <Polyline
-            key={`past-group-${idx}`}
-            positions={seg}
-            color="#10B981"
-            weight={4}
-            opacity={1}
-            lineCap="round"
-            lineJoin="round"
-          />
         ))}
 
         {/* Premium Directional Markers (Distance-based dynamic spacing) */}
@@ -873,11 +1465,11 @@ const RouteMap = ({ points = [], activePoint = null, vehicle = null, vehicleName
                   interactive={true}
                 >
                   <Popup
-              className="premium-popup modern-hover-card"
-              autoPan={true}
-              autoPanPaddingTopLeft={[110, 75]}
-              autoPanPaddingBottomRight={[safeRightPadding, 30]}
-            >
+                    className="premium-popup modern-hover-card"
+                    autoPan={true}
+                    autoPanPaddingTopLeft={[110, 75]}
+                    autoPanPaddingBottomRight={[safeRightPadding, 30]}
+                  >
                     <div style={{ fontFamily: 'system-ui, -apple-system, sans-serif', fontSize: '11.5px', padding: '6px', minWidth: '190px', background: '#FFFFFF' }}>
                       <div style={{ fontWeight: 700, color: '#1e293b', borderBottom: '1px solid #e2e8f0', paddingBottom: '6px', marginBottom: '8px', fontSize: '12.5px' }}>Route Point Details</div>
                       <table style={{ width: '100%', borderCollapse: 'collapse', color: '#334155', marginBottom: '8px' }}>
@@ -896,7 +1488,7 @@ const RouteMap = ({ points = [], activePoint = null, vehicle = null, vehicleName
                           </tr>
                           <tr>
                             <td style={{ paddingBottom: '4px', fontWeight: 600 }}>Fuel</td>
-                            <td style={{ paddingBottom: '4px', textAlign: 'right', fontWeight: 700, color: '#3B82F6' }}>{p.fuel !== undefined && p.fuel !== null ? Number(p.fuel).toFixed(2) : '0.00'} L</td>
+                            <td style={{ paddingBottom: '4px', textAlign: 'right', fontWeight: 700, color: '#3B82F6' }}>{(() => { const fv = p.filtered_fuel ?? p.fuel ?? p.obd_data?.fuel ?? p.obd_data?.fuel_level; return fv !== undefined && fv !== null ? Number(fv).toFixed(2) : '0.00'; })()} L</td>
                           </tr>
                           <tr>
                             <td style={{ paddingBottom: '0px', fontWeight: 600 }}>Odometer</td>
@@ -1073,81 +1665,21 @@ const RouteMap = ({ points = [], activePoint = null, vehicle = null, vehicleName
           </Marker>
         ))}
 
-        {/* Active Animated Playback Marker */}
-        {(() => {
-          if (!activePoint || !activePoint.lat || !activePoint.lng || !isValidCoord(activePoint.lat, activePoint.lng)) return null;
-
-          let heading = activePoint.direction !== undefined ? activePoint.direction : (activePoint.course || 0);
-          if (activePoint.direction === undefined && !activePoint.course && validCurrentIndex > 0) {
-            const prev = validPoints[validCurrentIndex - 1];
-            if (prev && prev.lat && prev.lng) {
-              const lat1 = prev.lat * Math.PI / 180;
-              const lat2 = activePoint.lat * Math.PI / 180;
-              const dLon = (activePoint.lng - prev.lng) * Math.PI / 180;
-              const y = Math.sin(dLon) * Math.cos(lat2);
-              const x = Math.cos(lat1) * Math.sin(lat2) - Math.sin(lat1) * Math.cos(lat2) * Math.cos(dLon);
-              heading = (Math.atan2(y, x) * 180 / Math.PI + 360) % 360;
-            }
-          }
-
-          return (
-            <Marker
-              position={[parseFloat(activePoint.lat), parseFloat(activePoint.lng)]}
-              icon={activeVehicleIcon}
-              zIndexOffset={1000}
-              ref={activeMarkerRef}
-              eventHandlers={{
-                click: (e) => {
-                  const lat = parseFloat(activePoint.lat);
-                  const lng = parseFloat(activePoint.lng);
-                  e.target._map?.setView([lat, lng], 18, { animate: true });
-                }
-              }}
-            >
-              <Popup
-                className="premium-popup modern-hover-card history-playback-popup"
-                autoPan={false}
-              >
-                <div style={{ fontFamily: 'system-ui, -apple-system, sans-serif', fontSize: '11.5px', padding: '6px', minWidth: '190px', background: '#FFFFFF' }}>
-                  <div style={{ fontWeight: 700, color: '#1e293b', borderBottom: '1px solid #e2e8f0', paddingBottom: '6px', marginBottom: '8px', fontSize: '12.5px' }}>{vehicle?.name || vehicleName || 'Vehicle'}</div>
-                  <table style={{ width: '100%', borderCollapse: 'collapse', color: '#334155', marginBottom: '8px' }}>
-                    <tbody>
-                      <tr>
-                        <td style={{ paddingBottom: '4px', fontWeight: 600 }}>LocTime</td>
-                        <td style={{ paddingBottom: '4px', textAlign: 'right', fontWeight: 700, color: '#3B82F6' }}>{formatLocalTime(activePoint.device_time)}</td>
-                      </tr>
-                      <tr>
-                        <td style={{ paddingBottom: '4px', fontWeight: 600 }}>Speed</td>
-                        <td style={{ paddingBottom: '4px', textAlign: 'right', fontWeight: 700, color: '#3B82F6' }}>{Math.round(activePoint.speed || 0)} km/h</td>
-                      </tr>
-                      <tr>
-                        <td style={{ paddingBottom: '4px', fontWeight: 600 }}>DistCov</td>
-                        <td style={{ paddingBottom: '4px', textAlign: 'right', fontWeight: 700, color: '#3B82F6' }}>{activePoint.cDist !== undefined && activePoint.cDist !== null ? Number(activePoint.cDist).toFixed(2) : '0.00'} km</td>
-                      </tr>
-                      <tr>
-                        <td style={{ paddingBottom: '4px', fontWeight: 600 }}>Fuel</td>
-                        <td style={{ paddingBottom: '4px', textAlign: 'right', fontWeight: 700, color: '#3B82F6' }}>{activePoint.fuel !== undefined && activePoint.fuel !== null ? Number(activePoint.fuel).toFixed(2) : '0.00'} L</td>
-                      </tr>
-                      <tr>
-                        <td style={{ paddingBottom: '4px', fontWeight: 600 }}>Voltage</td>
-                        <td style={{ paddingBottom: '4px', textAlign: 'right', fontWeight: 700, color: '#3B82F6' }}>{activePoint.voltage !== undefined && activePoint.voltage !== null ? Number(activePoint.voltage).toFixed(1) : '-'} V</td>
-                      </tr>
-                      <tr>
-                        <td style={{ paddingBottom: '0px', fontWeight: 600 }}>Odometer</td>
-                        <td style={{ paddingBottom: '0px', textAlign: 'right', fontWeight: 700, color: '#3B82F6' }}>
-                          {(() => { const srv = activePoint.odometer != null ? Number(activePoint.odometer) : null; if (srv != null && !isNaN(srv)) return (srv >= 100 ? srv.toFixed(1) : srv.toFixed(2)) + ' km'; const base = parseFloat(vehicle?.metadata?.odometerReading) || (validPoints[0]?.odometer ? Number(validPoints[0].odometer) : 0); const val = base + (activePoint.cDist || 0); return (val >= 100 ? val.toFixed(1) : val.toFixed(2)) + ' km'; })()}
-                        </td>
-                      </tr>
-                    </tbody>
-                  </table>
-                  <div style={{ textAlign: 'center', color: '#64748B', fontSize: '10.5px', background: '#f8fafc', padding: '4px', borderRadius: '4px' }}>
-                    <LocationDisplay lat={activePoint.lat} lng={activePoint.lng} />
-                  </div>
-                </div>
-              </Popup>
-            </Marker>
-          );
-        })()}
+        {/* Active Animated Playback Marker (real rotating top-down vehicle locked onto the trail) */}
+        {activePoint && activePoint.lat && activePoint.lng && isValidCoord(activePoint.lat, activePoint.lng) && (
+          <PlaybackVehicleMarker
+            activePoint={activePoint}
+            validPoints={validPoints}
+            validCurrentIndex={validCurrentIndex}
+            icon={activeVehicleIcon}
+            isPlaying={isPlaying}
+            playbackSpeed={playbackSpeed}
+            activeMarkerRef={activeMarkerRef}
+            rightPanelWidth={rightPanelWidth}
+            leftPanelWidth={leftPanelWidth}
+            isStoppageOpen={Boolean(displayedStoppage)}
+          />
+        )}
 
 
       </MapContainer>

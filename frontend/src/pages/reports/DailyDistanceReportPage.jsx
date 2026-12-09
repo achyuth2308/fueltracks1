@@ -1,6 +1,20 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import CustomDatePicker from '../../components/ui/CustomDatePicker';
 import { formatLocalDate } from '../../utils/dateUtils';
+import { getAddressFromCoordinates } from '../../utils/geocodeUtils';
+
+const AddressCell = ({ lat, lng }) => {
+  const [addr, setAddr] = useState(() => (lat != null && lng != null ? `${Number(lat).toFixed(4)}, ${Number(lng).toFixed(4)}` : '-'));
+  useEffect(() => {
+    if (lat == null || lng == null) return;
+    let active = true;
+    getAddressFromCoordinates(lat, lng).then(res => {
+      if (active && res && res !== 'Location unavailable') setAddr(res);
+    });
+    return () => { active = false; };
+  }, [lat, lng]);
+  return <span>{addr}</span>;
+};
 import { Search, Loader2, Calendar, FileSpreadsheet, FileText, Download, Play } from 'lucide-react';
 import axiosInstance from '../../api/axios';
 import { exportToExcel, exportToPDF, exportToCSV } from '../../utils/exportUtils';
@@ -491,13 +505,15 @@ const DailyDistanceReportPage = () => {
                 <th style={{ background: '#064E3B', color: '#FFFFFF', fontWeight: 800, fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.04em', padding: '8px 8px', border: '1px solid rgba(255,255,255,0.15)', textAlign: 'center' }}>Start Odometer</th>
                 <th style={{ background: '#064E3B', color: '#FFFFFF', fontWeight: 800, fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.04em', padding: '8px 8px', border: '1px solid rgba(255,255,255,0.15)', textAlign: 'center' }}>End Odometer</th>
                 <th style={{ background: '#064E3B', color: '#FFFFFF', fontWeight: 800, fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.04em', padding: '8px 8px', border: '1px solid rgba(255,255,255,0.15)', textAlign: 'center' }}>Distance Travelled (km)</th>
-                <th style={{ background: '#064E3B', color: '#FFFFFF', fontWeight: 800, fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.04em', padding: '8px 8px', border: '1px solid rgba(255,255,255,0.15)', textAlign: 'center' }}>Points Logged</th>
+                <th style={{ background: '#064E3B', color: '#FFFFFF', fontWeight: 800, fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.04em', padding: '8px 8px', border: '1px solid rgba(255,255,255,0.15)', textAlign: 'center' }}>Start Location</th>
+                <th style={{ background: '#064E3B', color: '#FFFFFF', fontWeight: 800, fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.04em', padding: '8px 8px', border: '1px solid rgba(255,255,255,0.15)', textAlign: 'center' }}>End Location</th>
+                <th style={{ background: '#064E3B', color: '#FFFFFF', fontWeight: 800, fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.04em', padding: '8px 8px', border: '1px solid rgba(255,255,255,0.15)', textAlign: 'center' }}>Link</th>
               </tr>
             </thead>
             <tbody>
               {loading ? (
                 <tr>
-                  <td colSpan={7} style={{ padding: '40px', textAlign: 'center', border: '1px solid #CBD5E1' }}>
+                  <td colSpan={9} style={{ padding: '40px', textAlign: 'center', border: '1px solid #CBD5E1' }}>
                     <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', color: '#059669', fontSize: '12px', fontWeight: 600 }}>
                       <Loader2 size={16} className="animate-spin" />
                       <span>Loading daily distance records...</span>
@@ -506,7 +522,7 @@ const DailyDistanceReportPage = () => {
                 </tr>
               ) : data.length === 0 ? (
                 <tr>
-                  <td colSpan={7} style={{ padding: '40px 20px', textAlign: 'center', border: '1px solid #CBD5E1', background: '#FFFFFF' }}>
+                  <td colSpan={9} style={{ padding: '40px 20px', textAlign: 'center', border: '1px solid #CBD5E1', background: '#FFFFFF' }}>
                     <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '8px' }}>
                       <div style={{
                         width: '44px',
@@ -555,10 +571,31 @@ const DailyDistanceReportPage = () => {
                         {row.end_odometer || 0}
                       </td>
                       <td style={{ padding: '4px 8px', border: '1px solid #CBD5E1', textAlign: 'center', fontWeight: 700, color: '#059669' }}>
-                        {row.distance_travelled || 0} km
+                        {(() => {
+                          const s = Number(row.start_odometer || 0);
+                          const e = Number(row.end_odometer || 0);
+                          const d = Number(row.distance_travelled || 0);
+                          const calc = (e >= s && (s > 0 || e > 0)) ? Math.round((e - s) * 100) / 100 : d;
+                          return `${calc} km`;
+                        })()}
                       </td>
-                      <td style={{ padding: '4px 8px', border: '1px solid #CBD5E1', textAlign: 'center', color: '#475569' }}>
-                        {row.point_count || 0}
+                      <td style={{ padding: '4px 8px', border: '1px solid #CBD5E1', textAlign: 'left', color: '#475569', fontSize: '11px', maxWidth: '180px' }}>
+                        <AddressCell lat={row.start_lat} lng={row.start_lng} />
+                      </td>
+                      <td style={{ padding: '4px 8px', border: '1px solid #CBD5E1', textAlign: 'left', color: '#475569', fontSize: '11px', maxWidth: '180px' }}>
+                        <AddressCell lat={row.end_lat} lng={row.end_lng} />
+                      </td>
+                      <td style={{ padding: '4px 8px', border: '1px solid #CBD5E1', textAlign: 'center' }}>
+                        {(row.end_lat != null && row.end_lng != null) || (row.start_lat != null && row.start_lng != null) ? (
+                          <a
+                            href={`https://www.google.com/maps?q=${row.end_lat ?? row.start_lat},${row.end_lng ?? row.start_lng}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            style={{ color: '#2563EB', fontWeight: 700, fontSize: '11px', textDecoration: 'none' }}
+                          >
+                            Link
+                          </a>
+                        ) : '-'}
                       </td>
                     </tr>
                   );
