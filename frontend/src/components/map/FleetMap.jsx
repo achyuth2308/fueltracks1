@@ -219,7 +219,7 @@ const VehicleRouteAndFit = ({ selectedVehicle, selectedVehicles = [], vehicles =
   // 3. Pan to follow vehicle as it moves in real time (unless user manually dragged the map away)
   useEffect(() => {
     const targetId = selectedVehicle?.id || (selectedVehicles && selectedVehicles[0]?.id);
-    if (!followSelected || !targetId) return;
+    if (!followSelected || !targetId) { map._ftFollow = null; return; }
 
     // ALways fetch the freshest coordinate from the vehicles array
     const latestTarget = vehicles?.find(v => v.id === targetId);
@@ -242,9 +242,9 @@ const VehicleRouteAndFit = ({ selectedVehicle, selectedVehicles = [], vehicles =
       const isMovingTrailSpeed = liveSpeed >= 7;
 
       // Only pan if it's an update to the SAME vehicle and the user hasn't manually moved the map
-      if (!isNewVehicle && !userDraggedMapRef.current) {
-        map.panTo([lat, lng], { animate: true, duration: 0.8 });
-      }
+      // Following is now done frame-by-frame by the marker glide (see VehicleMarker), so the map
+      // moves continuously with the vehicle instead of hopping on each packet.
+      map._ftFollow = { on: true, id: targetId, dragged: userDraggedMapRef };
 
       // Delay drawing the permanent trail by the exact duration of the marker animation (800ms).
       // While it's delayed, the VehicleMarker draws a temporary animated "pouring" line.
@@ -430,7 +430,8 @@ const VehicleMarker = ({ vehicle, isSelected, onMarkerClick, zIndexOffset = 0, l
       }
     }
     lastPacketAtRef.current = nowMs;
-    const DURATION = Math.min(12000, Math.max(1200, packetGapRef.current || 3000));
+    // Slightly longer than the gap so the next packet restarts the glide before it stops (continuous motion)
+    const DURATION = Math.min(12000, Math.max(1200, (packetGapRef.current || 3000) * 1.15));
     const startTime = performance.now();
 
     let pouringLine = null;
@@ -446,6 +447,12 @@ const VehicleMarker = ({ vehicle, isSelected, onMarkerClick, zIndexOffset = 0, l
 
       if (marker && marker.setLatLng) {
         marker.setLatLng([lat, lng]);
+      }
+
+      // Keep the map centred on the followed vehicle every frame (unless the user dragged the map)
+      const follow = map && map._ftFollow;
+      if (follow && follow.on && follow.id === vehicle.id && !(follow.dragged && follow.dragged.current)) {
+        map.setView([lat, lng], map.getZoom(), { animate: false });
       }
 
       // Draw the "pouring" trail behind the vehicle while it animates (only when speed >= 7 km/h)
