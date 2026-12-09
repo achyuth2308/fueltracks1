@@ -448,6 +448,20 @@ const VehicleMarker = ({ vehicle, isSelected, onMarkerClick, zIndexOffset = 0, l
 
       if (t < 1) {
         animFrameRef.current = requestAnimationFrame(animate);
+      } else if (status === 'running' && speed > 0 && elapsed - DURATION < 5000) {
+        // Continue smooth dead-reckoning along course/speed for up to 5s between packets
+        const extraSec = (elapsed - DURATION) / 1000;
+        const distMeters = (speed / 3.6) * extraSec;
+        const rad = ((Number(course) || 0) * Math.PI) / 180;
+        const dLat = (distMeters * Math.cos(rad)) / 111320;
+        const dLng = (distMeters * Math.sin(rad)) / (111320 * Math.cos((targetLat * Math.PI) / 180));
+        const drLat = targetLat + dLat;
+        const drLng = targetLng + dLng;
+        if (marker && marker.setLatLng) {
+          marker.setLatLng([drLat, drLng]);
+        }
+        prevLatLngRef.current = { lat: drLat, lng: drLng };
+        animFrameRef.current = requestAnimationFrame(animate);
       } else {
         animFrameRef.current = null;
         prevLatLngRef.current = { lat: targetLat, lng: targetLng };
@@ -490,13 +504,13 @@ const VehicleMarker = ({ vehicle, isSelected, onMarkerClick, zIndexOffset = 0, l
 
   // Memoize the initial icon so react-leaflet never destroys the DOM node during position updates
   const initialIcon = useMemo(() => {
-    return createPinIcon(vehicle, noGps, clusterRank, { speed, course, status, showPlateLabel: isMultiMode || isSelected });
+    return createPinIcon(vehicle, noGps, clusterRank, { speed, course, status, showPlateLabel: true });
   }, [isMultiMode, isSelected]); // Only run once on mount
 
   // Manually update the icon HTML when properties change
   useEffect(() => {
     if (markerRef.current && markerRef.current._icon) {
-      const newIcon = createPinIcon(vehicle, noGps, clusterRank, { speed, course, status, showPlateLabel: isMultiMode || isSelected });
+      const newIcon = createPinIcon(vehicle, noGps, clusterRank, { speed, course, status, showPlateLabel: true });
       markerRef.current._icon.innerHTML = newIcon.options.html;
     }
   }, [speed, course, status, noGps, clusterRank, vehicle, isMultiMode, isSelected]);
@@ -518,6 +532,8 @@ const VehicleMarker = ({ vehicle, isSelected, onMarkerClick, zIndexOffset = 0, l
       <Popup
         className="legacy-style-popup"
         closeButton={true}
+        minWidth={380}
+        maxWidth={440}
         offset={[0, -5]}
         autoPan={true}
         autoPanPaddingTopLeft={[20, 20]}

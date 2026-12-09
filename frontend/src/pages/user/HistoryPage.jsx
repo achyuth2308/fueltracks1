@@ -118,7 +118,7 @@ const HistoryPage = ({ setAppVehicles }) => {
   // Playback state
   const [currentPointIndex, setCurrentPointIndex] = useState(0);
   const [isPlaying, setIsPlaying] = useState(false);
-  const [playbackSpeed, setPlaybackSpeed] = useState('Slow');
+  const [playbackSpeed, setPlaybackSpeed] = useState('1x');
   const stopWatchTimeRef = useRef(0); // Tracks real-world ms spent watching a parked point
 
   // Pagination state
@@ -576,10 +576,10 @@ const HistoryPage = ({ setAppVehicles }) => {
     let timer = null;
     if (isPlaying && filteredPoints.length > 0) {
       const speedMs = {
-        'Slow': 800,
-        'Normal': 350,
-        'Fast': 70
-      }[playbackSpeed] || 350;
+        '1x': 800,
+        '2x': 350,
+        '4x': 70
+      }[playbackSpeed] || 800;
 
       const isZeroSpeed = (pt) => pt && Math.round(pt.speed || 0) === 0;
 
@@ -1160,7 +1160,7 @@ const HistoryPage = ({ setAppVehicles }) => {
                 </button>
               </div>
               <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
-                {['Slow', 'Normal', 'Fast'].map(spd => (
+                {['1x', '2x', '4x'].map(spd => (
                   <label key={spd} style={{ fontSize: '11px', display: 'flex', alignItems: 'center', gap: '4px', cursor: 'pointer', color: '#0F172A', fontWeight: 700 }}>
                     <input type="radio" checked={playbackSpeed === spd} onChange={() => setPlaybackSpeed(spd)} style={{ margin: 0, accentColor: '#2563EB' }} />
                     {spd}
