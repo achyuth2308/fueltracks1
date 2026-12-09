@@ -10,6 +10,7 @@ import axiosInstance, { adminApi } from '../../api/axios';
 import VehicleGeofenceEditorModal from '../../components/geofence/VehicleGeofenceEditorModal';
 import { hasPhysicalFuelSensor } from '../../utils/licenseUtils';
 import { getRoutePointFuelMeters } from '../../utils/tankUtils';
+import { holdFuelDropouts } from '../../utils/fuelDropout';
 
 const formatDurationText = (ms) => {
   if (!ms || ms < 0) return '0s';
@@ -469,7 +470,9 @@ const HistoryPage = ({ setAppVehicles }) => {
           });
 
           // Ensure chronological (string comparison is safe for ISO dates and much faster)
-          const sorted = [...processedPoints].sort((a, b) => a.device_time.localeCompare(b.device_time));
+          const sorted = holdFuelDropouts(
+            [...processedPoints].sort((a, b) => a.device_time.localeCompare(b.device_time))
+          );
 
           // Anomaly Filter: Removes LBS teleports and GPS glitches
           const anomalyFiltered = [];
