@@ -1553,7 +1553,7 @@ const VehicleController = {
         points.forEach(p => p.odometer = baseline + Math.max(0, (p.odometer || 0) - snapshot));
       }
 
-      const MAX_ROUTE_POINTS = parseInt(process.env.MAX_ROUTE_POINTS) || 10000;
+      const MAX_ROUTE_POINTS = parseInt(process.env.MAX_ROUTE_POINTS) || 40000;
       const isTruncated = points && points.length >= MAX_ROUTE_POINTS;
 
       const responseData = {

@@ -341,13 +341,30 @@ const GpsModel = {
       dateFilter += ` AND device_time <= $${params.length}`;
     }
 
+    // Fast devices (1 packet / 2 s) exceed the safety limit in a day, which used to cut off the END of
+    // the day (History showed no data / 0 km). Stationary repeats (same position, speed, fuel, ignition)
+    // are collapsed: the first and last point of each identical run are kept, so durations, stops and
+    // fuel changes are preserved while the payload shrinks a lot.
     const result = await db.query(
-      `SELECT lat, lng, speed, fuel, ignition, odometer, direction, battery, voltage, device_time,
-              obd_data->'tanks' AS tanks
-       FROM gps_points
-       WHERE vehicle_id = $1 ${dateFilter}
+      `WITH base AS (
+         SELECT lat, lng, speed, fuel, ignition, odometer, direction, battery, voltage, device_time,
+                obd_data->'tanks' AS tanks,
+                (lat, lng, COALESCE(speed,0), fuel, ignition) AS sig
+         FROM gps_points
+         WHERE vehicle_id = $1 ${dateFilter}
+       ), marked AS (
+         SELECT *,
+                LAG(sig)  OVER (ORDER BY device_time) AS prev_sig,
+                LEAD(sig) OVER (ORDER BY device_time) AS next_sig
+         FROM base
+       )
+       SELECT lat, lng, speed, fuel, ignition, odometer, direction, battery, voltage, device_time, tanks
+       FROM marked
+       WHERE COALESCE(speed,0) > 0
+          OR prev_sig IS DISTINCT FROM sig
+          OR next_sig IS DISTINCT FROM sig
        ORDER BY device_time ASC
-       LIMIT 20000`, // Hard limit to prevent Node.js Out-Of-Memory crashes
+       LIMIT 40000`, // Hard limit to prevent Node.js Out-Of-Memory crashes
       params
     );
 
