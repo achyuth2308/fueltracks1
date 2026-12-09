@@ -10,6 +10,7 @@ const VehicleModel = require('../models/vehicleModel');
 const GpsModel = require('../models/gpsModel');
 const liveFuelGuard = require('../utils/liveFuelGuard');
 const ingestStream = require('../utils/ingestStream');
+const odoRebase = require('../utils/odoRebase');
 let stopIngest = null;
 const GeofenceModel = require('../models/geofenceModel');
 const RouteModel = require('../models/routeModel');
@@ -537,9 +538,19 @@ async function start(io) {
         // once — a persistent device-odometer offset (device swap/recalibration)
         // must self-heal instead of freezing the odometer forever.
         if (odoJumpKm > 2000 || (odoDtHours != null && odoDtHours < 24 && impliedAvgKmph > 250 && odoJumpKm > 20)) {
-          finalOdometer = prevOdoForCheck;
-          odoSource = 'rejected-jump';
-          console.warn(`[ODO-REJECT] IMEI ${imei}: packet odometer ${parsedPacketOdo} implausible vs prev ${prevOdoForCheck} (jump ${Math.round(odoJumpKm)}km)`);
+          // Self-heal: a long consistent, plausible rising series of "rejected" values means the device
+          // odometer is genuine and the stored one is stale (device swap/reset) -> re-baseline once.
+          const dtMsForRebase = deviceTime ? new Date(deviceTime).getTime() : NaN;
+          if (odoRebase.onRejected(vehicleId, parsedPacketOdo, dtMsForRebase)) {
+            odoSource = 'rebased';
+            console.warn(`[ODO-REBASE] IMEI ${imei}: stored odometer ${prevOdoForCheck} replaced by consistent device odometer ${parsedPacketOdo}`);
+          } else {
+            finalOdometer = prevOdoForCheck;
+            odoSource = 'rejected-jump';
+            console.warn(`[ODO-REJECT] IMEI ${imei}: packet odometer ${parsedPacketOdo} implausible vs prev ${prevOdoForCheck} (jump ${Math.round(odoJumpKm)}km)`);
+          }
+        } else {
+          odoRebase.onAccepted(vehicleId);
         }
       }
 
