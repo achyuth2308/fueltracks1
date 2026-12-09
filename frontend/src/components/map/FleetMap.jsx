@@ -452,7 +452,12 @@ const VehicleMarker = ({ vehicle, isSelected, onMarkerClick, zIndexOffset = 0, l
       // Keep the map centred on the followed vehicle every frame (unless the user dragged the map)
       const follow = map && map._ftFollow;
       if (follow && follow.on && follow.id === vehicle.id && !(follow.dragged && follow.dragged.current)) {
-        map.setView([lat, lng], map.getZoom(), { animate: false });
+        // panBy (not setView) shifts the map pane without resetting every tile layer each frame
+        const size = map.getSize();
+        const pt = map.latLngToContainerPoint([lat, lng]);
+        const dx = pt.x - size.x / 2;
+        const dy = pt.y - size.y / 2;
+        if (Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5) map.panBy([dx, dy], { animate: false });
       }
 
       // Draw the "pouring" trail behind the vehicle while it animates (only when speed >= 7 km/h)
