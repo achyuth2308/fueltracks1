@@ -15,12 +15,12 @@ import TelematicsTimePicker from '../../components/ui/TelematicsTimePicker';
 import { Calendar, Clock, Filter } from 'lucide-react';
 
 const DEFAULT_COLUMNS = [
-  { key: 'received_at', label: 'Date & Time', visible: true, width: '160px' },
-  { key: 'device_time', label: 'Device Time', visible: true, width: '160px' },
-  { key: 'odometer', label: 'Device Odo', visible: true, width: '115px' },
-  { key: 'raw_hex', label: 'Device Message', visible: true, width: '280px' },
-  { key: 'alert', label: 'Protocol Status', visible: true, width: '140px' },
-  { key: 'packet_type', label: 'Packet Type', visible: true, width: '130px' },
+  { key: 'received_at', label: 'Date & Time', visible: true, width: '150px' },
+  { key: 'device_time', label: 'Device Time', visible: true, width: '150px' },
+  { key: 'odometer', label: 'Device Odo', visible: true, width: '95px' },
+  { key: 'raw_hex', label: 'Device Message', visible: true, width: 'auto' },
+  { key: 'alert', label: 'Protocol Status', visible: true, width: '105px' },
+  { key: 'packet_type', label: 'Packet Type', visible: true, width: '135px' },
   { key: 'imei', label: 'Device IMEI', visible: false, width: '155px' },
   { key: 'coords', label: 'Coordinates (Lat, Lng)', visible: false, width: '170px' },
   { key: 'speed', label: 'Speed', visible: false, width: '95px' },
@@ -464,7 +464,7 @@ const SensorLogsPage = () => {
         );
       case 'raw_hex':
         return (
-          <td key="raw_hex" style={{ padding: '10px 14px', borderRight: '1px solid #F1F5F9', fontFamily: 'monospace', fontSize: '11px', color: '#EA580C', maxWidth: '220px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={m.raw_hex || m.raw}>
+          <td key="raw_hex" style={{ padding: '10px 14px', borderRight: '1px solid #F1F5F9', fontFamily: 'monospace', fontSize: '11px', color: '#EA580C', wordBreak: 'break-all', whiteSpace: 'normal', lineHeight: 1.35 }} title={m.raw_hex || m.raw}>
             {m.raw_hex || m.raw || '—'}
           </td>
         );
@@ -750,7 +750,7 @@ const SensorLogsPage = () => {
           </div>
         ) : (
           <div style={{ flex: 1, background: '#FFFFFF', borderRadius: '12px', border: '1px solid #E2E8F0', overflow: 'auto', boxShadow: '0 2px 6px rgba(0,0,0,0.03)' }}>
-            <table style={{ width: '100%', borderCollapse: 'separate', borderSpacing: 0, textAlign: 'left', fontSize: '12px', minWidth: '1600px' }}>
+            <table style={{ width: '100%', borderCollapse: 'separate', borderSpacing: 0, textAlign: 'left', fontSize: '12px', minWidth: '0' }}>
               <thead>
                 <tr style={{ background: '#F8FAFC', position: 'sticky', top: 0, zIndex: 2 }}>
                   <th style={{ padding: '10px 14px', width: '45px', borderBottom: '2px solid #E2E8F0', borderRight: '1px solid #F1F5F9', color: '#475569', fontWeight: 700, textAlign: 'center', background: '#F8FAFC', position: 'sticky', left: 0, zIndex: 3 }}>
