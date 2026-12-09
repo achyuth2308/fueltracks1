@@ -1567,6 +1567,48 @@ const VehiclesAdminPage = () => {
                                   </div>
                                   <span>Reprocess</span>
                                 </button>
+
+                                {/* 8. Device Logs */}
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setActiveActionDropdownId(null);
+                                    navigate(`/vehicles/${v.id}/messages`);
+                                  }}
+                                  style={{
+                                    width: '100%',
+                                    padding: '8px 12px',
+                                    textAlign: 'left',
+                                    background: 'transparent',
+                                    border: 'none',
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    gap: '10px',
+                                    fontSize: '12.5px',
+                                    fontWeight: 600,
+                                    color: '#374151',
+                                    cursor: 'pointer',
+                                    borderRadius: '6px'
+                                  }}
+                                  onMouseEnter={e => e.currentTarget.style.background = '#F3F4F6'}
+                                  onMouseLeave={e => e.currentTarget.style.background = 'transparent'}
+                                >
+                                  <div style={{
+                                    width: '23px',
+                                    height: '23px',
+                                    borderRadius: '6px',
+                                    background: '#F0FDFA',
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                    color: '#0D9488',
+                                    flexShrink: 0
+                                  }}>
+                                    <FileText size={13} />
+                                  </div>
+                                  <span>Device Logs</span>
+                                </button>
                               </div>
                             )}
                           </div>

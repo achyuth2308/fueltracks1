@@ -31,6 +31,7 @@ import {
   Gauge,
   Fuel,
   Database,
+  FolderTree,
   X,
   Check,
   RotateCcw,
@@ -50,10 +51,7 @@ const Sidebar = ({ isOpen, toggleMobileSidebar, vehicles = [] }) => {
   const isCustomer = user?.role === 'customer';
   const isSuperAdminOrDealer = user?.role === 'superadmin' || user?.role === 'dealer';
 
-  // For customer: default to collapsed icon-only rail (64px)
-  // For superadmin/dealer: always keep full expanded sidebar (210px) as previous
-  const [customerCollapsed, setCustomerCollapsed] = useState(true);
-  const collapsed = isCustomer ? customerCollapsed : false;
+  const collapsed = !isOpen;
 
   const [brandProfile, setBrandProfile] = useState(null);
   const [activeFlyoutItem, setActiveFlyoutItem] = useState(null);
@@ -63,12 +61,9 @@ const Sidebar = ({ isOpen, toggleMobileSidebar, vehicles = [] }) => {
   const flyoutRef = useRef(null);
 
   useEffect(() => {
-    if (isCustomer) {
-      setCustomerCollapsed(!isOpen);
-    }
     setActiveFlyoutItem(null);
     setShowSupportFlyout(false);
-  }, [isOpen, isCustomer]);
+  }, [isOpen]);
 
   useEffect(() => {
     setActiveFlyoutItem(null);
@@ -280,12 +275,12 @@ const Sidebar = ({ isOpen, toggleMobileSidebar, vehicles = [] }) => {
       { name: 'Device Inventory', path: '/admin/devices', icon: Cpu, color: '#0284C7', roles: ['superadmin', 'dealer'] },
       { name: 'Billing', path: '/admin/billing', icon: FileText, color: '#059669', roles: ['superadmin', 'dealer'] },
       { name: 'Vehicles', path: '/admin/vehicles', icon: Truck, color: '#DB2777', roles: ['superadmin', 'dealer'] },
-      { name: 'Groups', path: '/admin/groups', icon: Users, color: '#4F46E5', roles: ['superadmin', 'dealer'] },
+      { name: 'Groups', path: '/admin/groups', icon: FolderTree, color: '#4F46E5', roles: ['superadmin', 'dealer'] },
       { name: 'Users', path: '/admin/users', icon: Users, color: '#7C3AED', roles: ['superadmin', 'dealer'] },
       { name: 'Organization', path: '/admin/organizations', icon: Briefcase, color: '#D97706', roles: ['superadmin', 'dealer'] },
       { name: 'Dealers', path: '/admin/dealers', icon: Building2, color: '#9333EA', roles: ['superadmin'] },
       { name: 'Terminal', path: '/admin/terminal', icon: Terminal, color: '#0D9488', roles: ['superadmin', 'dealer'] },
-      { name: 'OBD Terminal', path: '/admin/obd-terminal', icon: Cpu, color: '#2563EB', roles: ['superadmin', 'dealer'] },
+      { name: 'OBD Terminal', path: '/admin/obd-terminal', icon: Gauge, color: '#2563EB', roles: ['superadmin', 'dealer'] },
       { name: 'Audit', path: '/admin/audit-logs', icon: ClipboardList, color: '#EA580C', roles: ['superadmin', 'dealer'] },
       { name: 'Archived Audit', path: '/admin/audit-logs?archived=true', icon: Archive, color: '#475569', roles: ['superadmin', 'dealer'] },
       nonSensorFuelItem,
@@ -456,30 +451,29 @@ const Sidebar = ({ isOpen, toggleMobileSidebar, vehicles = [] }) => {
           flexShrink: 0,
           zIndex: 10000,
           overflow: 'hidden',
-          width: '210px',
+          width: collapsed ? '64px' : '210px',
           position: 'relative',
-          marginLeft: isOpen ? '0px' : '-210px',
-          transition: 'margin-left 0.3s cubic-bezier(0.4, 0, 0.2, 1), transform 0.3s cubic-bezier(0.4, 0, 0.2, 1)'
+          transition: 'width 0.22s cubic-bezier(0.4, 0, 0.2, 1), transform 0.3s cubic-bezier(0.4, 0, 0.2, 1)'
         }}
         className={isCustomer
           ? `fixed md:static top-0 bottom-0 left-0 ${isOpen && (typeof window !== 'undefined' && window.innerWidth <= 768) ? 'translate-x-0 w-[240px]' : ((typeof window !== 'undefined' && window.innerWidth <= 768) ? '-translate-x-full' : 'translate-x-0')}`
-          : `fixed md:static top-0 bottom-0 left-0 w-[240px] md:w-[210px] ${isOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0'}`
+          : `fixed md:static top-0 bottom-0 left-0 ${isOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0'}`
         }
       >
         {/* Clean Sidebar Header - Tenant Identity Badge */}
         <div style={{
-          padding: (isCustomer && collapsed) ? '14px 0' : '14px 14px 12px 14px',
+          padding: collapsed ? '14px 0' : '14px 14px 12px 14px',
           display: 'flex',
           alignItems: 'center',
-          justifyContent: (isCustomer && collapsed) ? 'center' : 'space-between',
+          justifyContent: collapsed ? 'center' : 'space-between',
           borderBottom: '1px solid #E2E8F0',
           marginBottom: '8px',
           position: 'relative',
           zIndex: 2
         }}>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: (isCustomer && collapsed) ? 'center' : 'flex-start', gap: '9px', minWidth: 0, flex: (isCustomer && collapsed) ? 0 : 1 }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: collapsed ? 'center' : 'flex-start', gap: '9px', minWidth: 0, flex: collapsed ? 0 : 1 }}>
             <div
-              title={(isCustomer && collapsed) ? (user?.role === 'superadmin' ? 'Super Admin' : (user?.name || 'Customer')) : undefined}
+              title={collapsed ? (user?.role === 'superadmin' ? 'Super Admin' : (user?.name || 'Customer')) : undefined}
               style={{
                 width: isCustomer ? '32px' : '28px',
                 height: isCustomer ? '32px' : '28px',
@@ -497,7 +491,7 @@ const Sidebar = ({ isOpen, toggleMobileSidebar, vehicles = [] }) => {
             >
               {(user?.name || (user?.role === 'superadmin' ? 'S' : 'C')).charAt(0).toUpperCase()}
             </div>
-            {(!collapsed || !isCustomer) && (
+            {!collapsed && (
               <div style={{ minWidth: 0, flex: 1 }}>
                 <div style={{
                   fontSize: '13px',

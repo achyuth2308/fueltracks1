@@ -15,26 +15,26 @@ import TelematicsTimePicker from '../../components/ui/TelematicsTimePicker';
 import { Calendar, Clock, Filter } from 'lucide-react';
 
 const DEFAULT_COLUMNS = [
-  { key: 'imei', label: 'Device IMEI', visible: true, width: '155px' },
-  { key: 'received_at', label: 'Server Time', visible: true, width: '160px' },
-  { key: 'device_time', label: 'GPS Time', visible: true, width: '160px' },
-  { key: 'coords', label: 'Coordinates (Lat, Lng)', visible: true, width: '170px' },
-  { key: 'speed', label: 'Speed', visible: true, width: '95px' },
-  { key: 'heading', label: 'Heading', visible: true, width: '90px' },
-  { key: 'ignition', label: 'Ignition', visible: true, width: '95px' },
-  { key: 'fuel', label: 'Fuel (L)', visible: true, width: '110px' },
-  { key: 'voltage', label: 'Main Voltage', visible: true, width: '110px' },
-  { key: 'battery', label: 'Backup Batt', visible: true, width: '110px' },
+  { key: 'received_at', label: 'Date & Time', visible: true, width: '160px' },
+  { key: 'device_time', label: 'Device Time', visible: true, width: '160px' },
+  { key: 'odometer', label: 'Device Odo', visible: true, width: '115px' },
+  { key: 'raw_hex', label: 'Device Message', visible: true, width: '280px' },
+  { key: 'alert', label: 'Protocol Status', visible: true, width: '140px' },
+  { key: 'packet_type', label: 'Packet Type', visible: true, width: '130px' },
+  { key: 'imei', label: 'Device IMEI', visible: false, width: '155px' },
+  { key: 'coords', label: 'Coordinates (Lat, Lng)', visible: false, width: '170px' },
+  { key: 'speed', label: 'Speed', visible: false, width: '95px' },
+  { key: 'heading', label: 'Heading', visible: false, width: '90px' },
+  { key: 'ignition', label: 'Ignition', visible: false, width: '95px' },
+  { key: 'fuel', label: 'Fuel (L)', visible: false, width: '110px' },
+  { key: 'voltage', label: 'Main Voltage', visible: false, width: '110px' },
+  { key: 'battery', label: 'Backup Batt', visible: false, width: '110px' },
   { key: 'serial', label: 'Serial Port Data', visible: false, width: '130px' },
   { key: 'gps_fix', label: 'GPS Fix', visible: false, width: '90px' },
-  { key: 'odometer', label: 'Odometer', visible: false, width: '115px' },
   { key: 'satellites', label: 'Satellites', visible: false, width: '90px' },
   { key: 'gsm', label: 'GSM CSQ', visible: false, width: '90px' },
   { key: 'cell_lac', label: 'Cell ID / LAC', visible: false, width: '130px' },
-  { key: 'relay', label: 'Relay (DO1)', visible: false, width: '100px' },
-  { key: 'alert', label: 'Alert Status', visible: true, width: '140px' },
-  { key: 'packet_type', label: 'Packet Type', visible: true, width: '130px' },
-  { key: 'raw_hex', label: 'Raw Packet (Hex)', visible: true, width: '220px' }
+  { key: 'relay', label: 'Relay (DO1)', visible: false, width: '100px' }
 ];
 
 function extractParsedData(m) {

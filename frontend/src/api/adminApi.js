@@ -27,6 +27,11 @@ export const setVehicleBillingAmount = (data) => axiosInstance.post('/api/admin/
 
 
 
+export const bulkAssignDealer = async (orgIds, parentId) => {
+  const response = await axiosInstance.post('/api/admin/orgs/bulk-assign-dealer', { orgIds, parentId });
+  return response.data;
+};
+
 export const updateOrg = async (id, data) => {
   const response = await axiosInstance.put(`/api/admin/orgs/${id}`, data);
   return response.data;

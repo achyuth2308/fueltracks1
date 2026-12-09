@@ -141,55 +141,55 @@ const DealersDashboardPage = () => {
       </div>
 
       {/* Metric KPI Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
-        <div className="bg-white border border-slate-200 rounded-2xl p-4.5 shadow-sm hover:shadow-md transition">
-          <div className="flex items-center justify-between mb-2">
-            <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Total Dealers</span>
-            <div className="w-8 h-8 rounded-lg bg-indigo-50 flex items-center justify-center text-indigo-600">
-              <Building2 size={16} />
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-5">
+        <div className="bg-white border border-slate-200 rounded-xl p-3 shadow-sm hover:shadow-md transition">
+          <div className="flex items-center justify-between mb-1">
+            <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Total Dealers</span>
+            <div className="w-7 h-7 rounded-lg bg-indigo-50 flex items-center justify-center text-indigo-600">
+              <Building2 size={14} />
             </div>
           </div>
-          <div className="text-2xl sm:text-3xl font-black text-slate-900">{aggregateMetrics.dealersCount}</div>
-          <div className="text-xs text-slate-500 mt-1 font-medium">Enterprise Authorized Partners</div>
+          <div className="text-xl sm:text-2xl font-black text-slate-900">{aggregateMetrics.dealersCount}</div>
+          <div className="text-[11px] text-slate-500 mt-0.5 font-medium">Enterprise Authorized Partners</div>
         </div>
 
-        <div className="bg-white border border-slate-200 rounded-2xl p-4.5 shadow-sm hover:shadow-md transition">
-          <div className="flex items-center justify-between mb-2">
-            <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Dealer Devices</span>
-            <div className="w-8 h-8 rounded-lg bg-blue-50 flex items-center justify-center text-blue-600">
-              <Cpu size={16} />
+        <div className="bg-white border border-slate-200 rounded-xl p-3 shadow-sm hover:shadow-md transition">
+          <div className="flex items-center justify-between mb-1">
+            <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Dealer Devices</span>
+            <div className="w-7 h-7 rounded-lg bg-blue-50 flex items-center justify-center text-blue-600">
+              <Cpu size={14} />
             </div>
           </div>
-          <div className="text-2xl sm:text-3xl font-black text-slate-900">{aggregateMetrics.totalDevices}</div>
-          <div className="text-xs text-slate-500 mt-1 font-medium">
+          <div className="text-xl sm:text-2xl font-black text-slate-900">{aggregateMetrics.totalDevices}</div>
+          <div className="text-[11px] text-slate-500 mt-0.5 font-medium">
             {aggregateMetrics.totalAllocated > 0 
               ? `${Math.round((aggregateMetrics.totalUsed / aggregateMetrics.totalAllocated) * 100)}% of ${aggregateMetrics.totalAllocated} Allocated`
               : 'Across all dealer fleets'}
           </div>
         </div>
 
-        <div className="bg-white border border-slate-200 rounded-2xl p-4.5 shadow-sm hover:shadow-md transition">
-          <div className="flex items-center justify-between mb-2">
-            <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Dealer Vehicles</span>
-            <div className="w-8 h-8 rounded-lg bg-emerald-50 flex items-center justify-center text-emerald-600">
-              <Truck size={16} />
+        <div className="bg-white border border-slate-200 rounded-xl p-3 shadow-sm hover:shadow-md transition">
+          <div className="flex items-center justify-between mb-1">
+            <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Dealer Vehicles</span>
+            <div className="w-7 h-7 rounded-lg bg-emerald-50 flex items-center justify-center text-emerald-600">
+              <Truck size={14} />
             </div>
           </div>
-          <div className="text-2xl sm:text-3xl font-black text-slate-900">{aggregateMetrics.totalVehicles}</div>
-          <div className="text-xs text-emerald-600 mt-1 font-semibold flex items-center gap-1">
-            <CheckCircle2 size={12} /> Active Telematics Units
+          <div className="text-xl sm:text-2xl font-black text-slate-900">{aggregateMetrics.totalVehicles}</div>
+          <div className="text-[11px] text-emerald-600 mt-0.5 font-semibold flex items-center gap-1">
+            <CheckCircle2 size={11} /> Active Telematics Units
           </div>
         </div>
 
-        <div className="bg-white border border-slate-200 rounded-2xl p-4.5 shadow-sm hover:shadow-md transition">
-          <div className="flex items-center justify-between mb-2">
-            <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Dealer Users</span>
-            <div className="w-8 h-8 rounded-lg bg-violet-50 flex items-center justify-center text-violet-600">
-              <Users size={16} />
+        <div className="bg-white border border-slate-200 rounded-xl p-3 shadow-sm hover:shadow-md transition">
+          <div className="flex items-center justify-between mb-1">
+            <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Dealer Users</span>
+            <div className="w-7 h-7 rounded-lg bg-violet-50 flex items-center justify-center text-violet-600">
+              <Users size={14} />
             </div>
           </div>
-          <div className="text-2xl sm:text-3xl font-black text-slate-900">{aggregateMetrics.totalUsers}</div>
-          <div className="text-xs text-slate-500 mt-1 font-medium">Sub-accounts & Customers</div>
+          <div className="text-xl sm:text-2xl font-black text-slate-900">{aggregateMetrics.totalUsers}</div>
+          <div className="text-[11px] text-slate-500 mt-0.5 font-medium">Sub-accounts & Customers</div>
         </div>
       </div>
 
@@ -203,7 +203,7 @@ const DealersDashboardPage = () => {
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Search dealers by brand name, contact person, email, phone, or subdomain..."
-            className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 bg-slate-50/50 text-sm text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition"
+            className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-800 bg-slate-50/50 text-sm text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition"
           />
           {searchQuery && (
             <button
@@ -252,7 +252,7 @@ const DealersDashboardPage = () => {
 
       {/* Loading Skeleton */}
       {loading && (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
           {[1, 2, 3, 4, 5, 6].map(i => (
             <div key={i} className="bg-white border border-slate-200 rounded-3xl p-6 animate-pulse">
               <div className="flex items-center justify-between mb-4">
@@ -296,7 +296,7 @@ const DealersDashboardPage = () => {
 
       {/* Dealer Cards Grid */}
       {!loading && filteredDealers.length > 0 && (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
           {filteredDealers.map((d) => {
             const displayName = d.brand_name || d.name || 'Unnamed Dealer';
             const companyName = d.company_name || d.name;
@@ -315,7 +315,7 @@ const DealersDashboardPage = () => {
               <div
                 key={d.id}
                 onClick={() => navigate(`/admin/dealers/${d.id}`)}
-                className="group bg-white border border-slate-200 hover:border-indigo-400 rounded-3xl p-6 shadow-sm hover:shadow-xl transition-all duration-200 cursor-pointer flex flex-col justify-between relative overflow-hidden"
+                className="group bg-white border border-slate-200 hover:border-indigo-400 rounded-2xl p-4 shadow-sm hover:shadow-lg transition-all duration-200 cursor-pointer flex flex-col justify-between relative overflow-hidden"
               >
                 {/* Top Subtle Color Accent Bar */}
                 <div 
@@ -325,7 +325,7 @@ const DealersDashboardPage = () => {
 
                 {/* Card Top Row: Status & Domain */}
                 <div>
-                  <div className="flex items-center justify-between gap-2 mb-4 pt-1">
+                  <div className="flex items-center justify-between gap-2 mb-2.5 pt-1">
                     <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                       <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
                       Active Dealer
@@ -340,8 +340,8 @@ const DealersDashboardPage = () => {
                   </div>
 
                   {/* Center: Dealer Logo & Name */}
-                  <div className="flex flex-col items-center text-center my-3">
-                    <div className="w-20 h-20 rounded-2xl p-1.5 bg-slate-50 border-2 border-slate-100 group-hover:border-indigo-200 flex items-center justify-center shadow-inner transition-transform duration-200 group-hover:scale-105 mb-3 overflow-hidden">
+                  <div className="flex flex-col items-center text-center my-1.5">
+                    <div className="w-12 h-12 rounded-xl p-1 bg-slate-50 border border-slate-200 group-hover:border-indigo-200 flex items-center justify-center shadow-inner transition-transform duration-200 group-hover:scale-105 mb-2 overflow-hidden">
                       {logo ? (
                         <img
                           src={logo}
@@ -354,7 +354,7 @@ const DealersDashboardPage = () => {
                         />
                       ) : (
                         <div 
-                          className="w-full h-full rounded-xl flex items-center justify-center font-black text-xl text-white shadow-sm"
+                          className="w-full h-full rounded-lg flex items-center justify-center font-black text-sm text-white shadow-sm"
                           style={{ background: `linear-gradient(135deg, ${primaryColor}, #1e1b4b)` }}
                         >
                           {displayName.slice(0, 2).toUpperCase()}
@@ -362,7 +362,7 @@ const DealersDashboardPage = () => {
                       )}
                     </div>
 
-                    <h3 className="text-lg font-black text-slate-900 tracking-tight group-hover:text-indigo-600 transition">
+                    <h3 className="text-base font-black text-slate-900 tracking-tight group-hover:text-indigo-600 transition">
                       {displayName}
                     </h3>
 
@@ -375,16 +375,19 @@ const DealersDashboardPage = () => {
                     )}
 
                     {/* Contact Badges */}
-                    <div className="flex items-center justify-center gap-3 mt-2 text-xs text-slate-500">
+                    <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 mt-2 text-xs text-slate-500">
                       {d.email && (
-                        <span className="inline-flex items-center gap-1 hover:text-indigo-600 truncate max-w-[150px]">
-                          <Mail size={12} className="text-slate-400" />
-                          {d.email}
+                        <span
+                          title={d.email}
+                          className="inline-flex items-center gap-1 hover:text-indigo-600 max-w-[200px] min-w-0"
+                        >
+                          <Mail size={12} className="text-slate-400 shrink-0" />
+                          <span className="truncate">{d.email}</span>
                         </span>
                       )}
                       {d.phone && (
-                        <span className="inline-flex items-center gap-1 text-slate-500">
-                          <Phone size={12} className="text-slate-400" />
+                        <span className="inline-flex items-center gap-1 text-slate-500 shrink-0">
+                          <Phone size={12} className="text-slate-400 shrink-0" />
                           {d.phone}
                         </span>
                       )}
@@ -392,7 +395,7 @@ const DealersDashboardPage = () => {
                   </div>
 
                   {/* License Segregation Matrix */}
-                  <div className="mt-5 pt-4 border-t border-slate-100">
+                  <div className="mt-auto pt-3 border-t border-slate-100">
                     <div className="flex items-center justify-between mb-2">
                       <div className="flex items-center gap-1.5 text-xs font-bold text-slate-700">
                         <Layers size={13} className="text-indigo-600" />
@@ -404,7 +407,7 @@ const DealersDashboardPage = () => {
                     </div>
 
                     {/* Progress Bar */}
-                    <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden mb-3.5">
+                    <div className="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden mb-2.5">
                       <div
                         className="h-full rounded-full transition-all duration-500"
                         style={{
@@ -416,49 +419,32 @@ const DealersDashboardPage = () => {
 
                     {/* 4 Tiers Badges */}
                     <div className="grid grid-cols-2 gap-2 text-xs">
-                      {/* Starter */}
-                      <div className="bg-slate-50 rounded-xl p-2 border border-slate-100">
-                        <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Starter</div>
-                        <div className="flex items-baseline justify-between mt-0.5">
-                          <span className="font-bold text-slate-800">{used.Starter || 0} / {limits.Starter || 0}</span>
-                          <span className="text-[10px] font-semibold text-emerald-600">
-                            {leftover.Starter || 0} left
-                          </span>
-                        </div>
-                      </div>
-
-                      {/* Basic */}
-                      <div className="bg-slate-50 rounded-xl p-2 border border-slate-100">
-                        <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Basic</div>
-                        <div className="flex items-baseline justify-between mt-0.5">
-                          <span className="font-bold text-slate-800">{used.Basic || 0} / {limits.Basic || 0}</span>
-                          <span className="text-[10px] font-semibold text-emerald-600">
-                            {leftover.Basic || 0} left
-                          </span>
-                        </div>
-                      </div>
-
-                      {/* Advanced */}
-                      <div className="bg-slate-50 rounded-xl p-2 border border-slate-100">
-                        <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Advanced</div>
-                        <div className="flex items-baseline justify-between mt-0.5">
-                          <span className="font-bold text-slate-800">{used.Advanced || 0} / {limits.Advanced || 0}</span>
-                          <span className="text-[10px] font-semibold text-emerald-600">
-                            {leftover.Advanced || 0} left
-                          </span>
-                        </div>
-                      </div>
-
-                      {/* Premium */}
-                      <div className="bg-slate-50 rounded-xl p-2 border border-slate-100">
-                        <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Premium</div>
-                        <div className="flex items-baseline justify-between mt-0.5">
-                          <span className="font-bold text-slate-800">{used.Premium || 0} / {limits.Premium || 0}</span>
-                          <span className="text-[10px] font-semibold text-emerald-600">
-                            {leftover.Premium || 0} left
-                          </span>
-                        </div>
-                      </div>
+                      {['Starter', 'Basic', 'Advanced', 'Premium'].map((tier) => {
+                        const tierUsed = used[tier] || 0;
+                        const tierLimit = limits[tier] || 0;
+                        const tierLeft = leftover[tier] || 0;
+                        const hasQuota = tierLimit > 0;
+                        return (
+                          <div
+                            key={tier}
+                            className={`rounded-lg p-1.5 border border-slate-100 ${hasQuota ? 'bg-slate-50' : 'bg-slate-50/50 opacity-60'}`}
+                          >
+                            <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">{tier}</div>
+                            <div className="flex items-baseline justify-between mt-0.5">
+                              <span className={`font-bold ${hasQuota ? 'text-slate-800' : 'text-slate-400'}`}>
+                                {tierUsed} / {tierLimit}
+                              </span>
+                              {hasQuota ? (
+                                <span className="text-[10px] font-semibold text-emerald-600">
+                                  {tierLeft} left
+                                </span>
+                              ) : (
+                                <span className="text-[10px] font-medium text-slate-400">—</span>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
                     </div>
                   </div>
                 </div>

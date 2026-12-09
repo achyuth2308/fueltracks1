@@ -34,6 +34,7 @@ router.post('/orgs/:id/sites', authorize('superadmin', 'dealer'), AdminControlle
 router.get('/orgs/:id/tracks', authorize('superadmin', 'dealer'), AdminController.getOrgTracks);
 router.post('/orgs/:id/tracks', authorize('superadmin', 'dealer'), AdminController.createOrgTrack);
 router.delete('/orgs/:id/tracks/:trackId', authorize('superadmin', 'dealer'), AdminController.deleteOrgTrack);
+router.post('/orgs/bulk-assign-dealer', authorize('superadmin'), AdminController.bulkAssignDealer);
 router.put('/orgs/:id', authorize('superadmin', 'dealer'), AdminController.updateOrg);
 router.delete('/orgs/:id', authorize('superadmin', 'dealer'), AdminController.deleteOrg);
 
