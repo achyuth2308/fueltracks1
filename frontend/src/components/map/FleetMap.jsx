@@ -56,6 +56,8 @@ const VehicleRouteAndFit = ({ selectedVehicle, selectedVehicles = [], vehicles =
   const map = useMap();
   const [routePoints, setRoutePoints] = useState([]);
   const [liveTrail, setLiveTrail] = useState([]);
+  const routePointsRef = useRef([]);
+  routePointsRef.current = routePoints;
   const hasFitInitially = useRef(false);
   const prevVehicleIdRef = useRef(selectedVehicle?.id);
   const userDraggedMapRef = useRef(false);
@@ -253,6 +255,22 @@ const VehicleRouteAndFit = ({ selectedVehicle, selectedVehicles = [], vehicles =
       // arrives (or is cut short by the next packet), so the trail can never run ahead of the marker.
       map._ftReached = (id, rLat, rLng) => {
         if (id !== targetId || !(liveSpeed >= 7)) return;
+        // The history route fetched from the DB can already contain packets the marker has not reached
+        // yet. Appending the marker's (older) position after those made the trail run ahead and then jump
+        // back (zig-zag / fan of lines). Skip any reached point that lies BEHIND the trail's current end.
+        {
+          const rp = routePointsRef.current;
+          if (rp.length >= 2) {
+            const L = rp[rp.length - 1]; const K = rp[rp.length - 2];
+            const kx = (parseFloat(L.lng) - parseFloat(K.lng)) * Math.cos((parseFloat(L.lat) * Math.PI) / 180);
+            const ky = parseFloat(L.lat) - parseFloat(K.lat);
+            const wx = (rLng - parseFloat(L.lng)) * Math.cos((parseFloat(L.lat) * Math.PI) / 180);
+            const wy = rLat - parseFloat(L.lat);
+            const behind = (kx * wx + ky * wy) < 0;
+            const wMeters = Math.sqrt(wx * wx + wy * wy) * 111320;
+            if (behind && wMeters < 1500) return;
+          }
+        }
         setRoutePoints(prev => {
           const last = prev[prev.length - 1];
           if (!last || last.lat !== rLat || last.lng !== rLng) return [...prev, { lat: rLat, lng: rLng }];
