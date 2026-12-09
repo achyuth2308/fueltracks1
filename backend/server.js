@@ -145,6 +145,15 @@ const io = socketIo(server, {
 });
 app.set('io', io);
 
+// Optional: share socket rooms through Redis so a separate packet-worker process
+// (backend/worker.js) can push live updates to browsers connected to this API.
+if (process.env.SOCKET_REDIS_ADAPTER === 'true') {
+  const { createAdapter } = require('@socket.io/redis-adapter');
+  const { redis: _r, createSubscriber: _cs } = require('./config/redis');
+  io.adapter(createAdapter(_r.duplicate(), _cs()));
+  console.log('[BOOT] Socket.io Redis adapter enabled');
+}
+
 // ============================================================
 // MIDDLEWARE STACK
 // ============================================================
@@ -677,9 +686,13 @@ async function bootstrap() {
 
 
     // 2. Start Redis subscribers for background processing
-    await locationSubscriber.start(io);
-    await alertSubscriber.start(io);
-    console.log('[BOOT] Redis subscribers started');
+    if (process.env.RUN_SUBSCRIBERS !== 'false') {
+      await locationSubscriber.start(io);
+      await alertSubscriber.start(io);
+      console.log('[BOOT] Redis subscribers started');
+    } else {
+      console.log('[BOOT] Redis subscribers disabled here (running in fueltracks-worker)');
+    }
 
     // 3. Start Express server
     server.listen(env.API_PORT, '0.0.0.0', () => {

@@ -9,6 +9,8 @@ const { redis, createSubscriber } = require('../config/redis');
 const VehicleModel = require('../models/vehicleModel');
 const GpsModel = require('../models/gpsModel');
 const liveFuelGuard = require('../utils/liveFuelGuard');
+const ingestStream = require('../utils/ingestStream');
+let stopIngest = null;
 const GeofenceModel = require('../models/geofenceModel');
 const RouteModel = require('../models/routeModel');
 const db = require('../config/db');
@@ -238,11 +240,8 @@ async function start(io) {
     console.log('[SUBSCRIBER] Location subscriber connected to Redis (immediate writes)');
   });
 
-  // Subscribe to 'tracking' and 'raw_logs'
-  await subscriber.subscribe('tracking');
-  await subscriber.subscribe('raw_logs');
-
-  subscriber.on('message', async (channel, message) => {
+  // Messages arrive via pub/sub (default) or via durable Redis Streams (INGEST_MODE=stream)
+  const handleMessage = async (channel, message) => {
     // ── raw_logs channel: persist raw packet to DB ──────────────────────────
     if (channel === 'raw_logs') {
       try {
@@ -1890,13 +1889,16 @@ async function start(io) {
     } catch (err) {
       console.error('[SUBSCRIBER] Error processing location packet:', err.message);
     }
-  });
+  };
+
+  stopIngest = await ingestStream.attach({ subscriber, channels: ['tracking', 'raw_logs'], handler: handleMessage, name: 'location' });
 }
 
 /**
  * Stop subscriber — flush any pending batch before closing
  */
 async function stop() {
+  if (stopIngest) { await stopIngest(); stopIngest = null; }
   if (subscriber) {
     await subscriber.quit();
     subscriber = null;
