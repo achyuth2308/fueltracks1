@@ -87,15 +87,17 @@ const StoppageReportPage = () => {
       const res = await axiosInstance.get(`/api/reports/stoppages?${params.toString()}`);
       if (res.data?.success) {
         const rawList = res.data.data || [];
-        const dataWithAddresses = await Promise.all(rawList.map(async (row) => {
-          if (row.status === 'Moving') return { ...row, address: '-' };
-          let address = row.address;
-          if (!address && row.lat && row.lng) {
-            address = await getAddressFromCoordinates(row.lat, row.lng);
-          }
-          return { ...row, address: address || '-' };
-        }));
-        setData(dataWithAddresses);
+        // Show rows immediately; resolve addresses in the background (never block the report on geocoding)
+        const baseRows = rawList.map(row => ({ ...row, address: row.status === 'Moving' ? '-' : (row.address || '-') }));
+        setData(baseRows);
+        baseRows.forEach((row, idx) => {
+          if (row.status === 'Moving' || row.address !== '-' || !row.lat || !row.lng) return;
+          Promise.resolve(getAddressFromCoordinates(row.lat, row.lng)).then(addr => {
+            if (!addr) return;
+            setData(prev => (prev && prev[idx] && prev[idx].start_time === row.start_time && prev[idx].vehicle_id === row.vehicle_id)
+              ? prev.map((r, i) => (i === idx ? { ...r, address: addr } : r)) : prev);
+          }).catch(() => {});
+        });
       } else {
         setData([]);
       }
