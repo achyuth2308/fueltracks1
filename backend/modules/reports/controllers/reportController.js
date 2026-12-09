@@ -1,6 +1,10 @@
 const reportService = require('../services/reportService');
 const geofenceTransitService = require('../services/geofenceTransitService');
 const VehicleModel = require('../../../models/vehicleModel');
+const { runHeavy } = require('../utils/heavyReportGate');
+
+// Fuel/consolidated reports are heavy; cap how wide a range one request may ask for.
+const MAX_HEAVY_RANGE_DAYS = 35;
 
 class ReportController {
   
@@ -23,6 +27,24 @@ class ReportController {
       start: new Date(startDate),
       end: new Date(endDate)
     };
+  }
+
+  // Rejects ranges wider than maxDays with a clean 400 (instead of a heavy scan that freezes the API)
+  assertRange(start, end, maxDays = MAX_HEAVY_RANGE_DAYS) {
+    const days = (end.getTime() - start.getTime()) / 86400000;
+    if (days > maxDays) {
+      const e = new Error(`Please select a date range of up to ${maxDays} days for this report.`);
+      e.statusCode = 400;
+      throw e;
+    }
+  }
+
+  // 503 (server busy) / 400 (bad range) are returned as clean JSON; everything else uses the normal error handler
+  sendHeavyError(err, res, next) {
+    if (err && (err.statusCode === 503 || err.statusCode === 400)) {
+      return res.status(err.statusCode).json({ success: false, message: err.message });
+    }
+    return next(err);
   }
 
   // Helper to inject user scope
@@ -150,12 +172,14 @@ class ReportController {
       const allowToday = Boolean(includeToday || req.query.includeToday === 'true');
       const groupByDate = req.query.groupByDate === 'true';
 
-      const data = groupByDate
-        ? await reportService.getConsolidatedDailyBreakdown(orgId, role, userId, start, end, vehicleId, groupId, allowToday)
-        : await reportService.getConsolidatedReport(orgId, role, userId, start, end, vehicleId, groupId, allowToday);
+      this.assertRange(start, end, 62);
+      const hKey = JSON.stringify(['consolidated', orgId, role, userId, start, end, vehicleId, groupId, allowToday, groupByDate]);
+      const data = await runHeavy(() => (groupByDate
+        ? reportService.getConsolidatedDailyBreakdown(orgId, role, userId, start, end, vehicleId, groupId, allowToday)
+        : reportService.getConsolidatedReport(orgId, role, userId, start, end, vehicleId, groupId, allowToday)), hKey);
       res.json({ success: true, data });
     } catch (err) {
-      next(err);
+      this.sendHeavyError(err, res, next);
     }
   }
 
@@ -172,10 +196,12 @@ class ReportController {
       const vehicleId = req.query.vehicleId || null;
       const groupId = req.query.groupId || null;
 
-      const data = await reportService.getFuelRefillEventsReport(orgId, role, userId, start, end, vehicleId, groupId);
+      this.assertRange(start, end);
+      const hKey = JSON.stringify(['refill', orgId, role, userId, start, end, vehicleId, groupId]);
+      const data = await runHeavy(() => reportService.getFuelRefillEventsReport(orgId, role, userId, start, end, vehicleId, groupId), hKey);
       res.json({ success: true, data });
     } catch (err) {
-      next(err);
+      this.sendHeavyError(err, res, next);
     }
   }
 
@@ -192,10 +218,12 @@ class ReportController {
       const vehicleId = req.query.vehicleId || null;
       const groupId = req.query.groupId || null;
 
-      const data = await reportService.getFuelTheftEventsReport(orgId, role, userId, start, end, vehicleId, groupId);
+      this.assertRange(start, end);
+      const hKey = JSON.stringify(['theft', orgId, role, userId, start, end, vehicleId, groupId]);
+      const data = await runHeavy(() => reportService.getFuelTheftEventsReport(orgId, role, userId, start, end, vehicleId, groupId), hKey);
       res.json({ success: true, data });
     } catch (err) {
-      next(err);
+      this.sendHeavyError(err, res, next);
     }
   }
 

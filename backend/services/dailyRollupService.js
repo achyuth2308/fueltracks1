@@ -9,6 +9,7 @@
 const { Pool } = require('pg');
 const env = require('../config/env');
 const geocodeUtils = require('../utils/geocodeUtils');
+const fuelDailyService = require('./fuelDailyService');
 
 // Dedicated rollup pool with statement_timeout = 0 — same pattern as the
 // archiver jobs. Nightly full-day scans legitimately exceed the API pool's
@@ -204,7 +205,27 @@ class DailyRollupService {
         ]
       );
 
-      return { vehicleId, date: dateStr, status: 'ROLLED_UP', totalKm };
+      // Fuel daily pass: run the same fuelFilterEngine used by live reports
+      // over the full day's points and store per-day fuel metrics + events in
+      // vehicle_fuel_daily. Runs on its own pool; failures never break the
+      // summary rollup. Skipped entirely for vehicles without fuel capability
+      // or with zero points that day (computeFuelDay handles both).
+      let fuelStatus = 'SKIPPED';
+      try {
+        const vRes = await rollupQuery(
+          `SELECT id, name, model, metadata FROM vehicles WHERE id = $1`,
+          [vehicleId]
+        );
+        if (vRes.rows.length > 0) {
+          const fuelRes = await fuelDailyService.computeFuelDay(vRes.rows[0], dateStr);
+          fuelStatus = fuelRes.status;
+        }
+      } catch (fuelErr) {
+        console.error(`[DAILY-ROLLUP] Fuel pass failed for ${vehicleId} ${dateStr}:`, fuelErr.message);
+        fuelStatus = 'FUEL_ERROR';
+      }
+
+      return { vehicleId, date: dateStr, status: 'ROLLED_UP', totalKm, fuelStatus };
     } catch (err) {
       console.error(`[DAILY-ROLLUP] Error rolling up vehicle ${vehicleId} for ${dateStr}:`, err.message);
       return { vehicleId, date: dateStr, status: 'ERROR', error: err.message };

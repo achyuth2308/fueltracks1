@@ -1115,6 +1115,127 @@ class ReportRepository {
   }
 
   /**
+   * Pre-aggregated per-day fuel metrics from vehicle_fuel_daily for closed
+   * IST days. Returns per-vehicle merged aggregates plus concatenated
+   * refuels[]/thefts[] event arrays (oldest -> newest). Returns empty map
+   * if the table does not exist yet (pre-migration) so callers fall back
+   * to the legacy raw-points path.
+   */
+  async getFuelDailyForVehicles(vehicleIds, startDateStr, endDateStr) {
+    if (!vehicleIds || vehicleIds.length === 0) return { map: {}, rolledDates: new Set() };
+    try {
+      const [aggRes, evtRes, datesRes] = await Promise.all([
+        db.reportQuery(`
+          SELECT
+            vehicle_id,
+            (ARRAY_AGG(start_fuel ORDER BY report_date ASC) FILTER (WHERE start_fuel IS NOT NULL))[1] AS start_fuel,
+            (ARRAY_AGG(end_fuel ORDER BY report_date DESC) FILTER (WHERE end_fuel IS NOT NULL))[1] AS end_fuel,
+            COALESCE(SUM(consumption), 0)   AS consumption,
+            COALESCE(SUM(total_refill), 0)  AS total_refill,
+            COALESCE(SUM(total_theft), 0)   AS total_theft,
+            COALESCE(SUM(distance_km), 0)   AS distance_km,
+            COALESCE(SUM(engine_hours), 0)  AS engine_hours,
+            COUNT(DISTINCT report_date)::int AS days_covered
+          FROM vehicle_fuel_daily
+          WHERE vehicle_id = ANY($1::uuid[])
+            AND report_date >= $2::date
+            AND report_date <= $3::date
+          GROUP BY vehicle_id;
+        `, [vehicleIds, startDateStr, endDateStr]),
+        db.reportQuery(`
+          SELECT vehicle_id, TO_CHAR(report_date, 'YYYY-MM-DD') AS d, refuels, thefts
+          FROM vehicle_fuel_daily
+          WHERE vehicle_id = ANY($1::uuid[])
+            AND report_date >= $2::date
+            AND report_date <= $3::date
+            AND (refuels <> '[]'::jsonb OR thefts <> '[]'::jsonb);
+        `, [vehicleIds, startDateStr, endDateStr]),
+        db.reportQuery(`
+          SELECT DISTINCT TO_CHAR(report_date, 'YYYY-MM-DD') AS d
+          FROM vehicle_fuel_daily
+          WHERE report_date >= $1::date
+            AND report_date <= $2::date;
+        `, [startDateStr, endDateStr])
+      ]);
+
+      const map = {};
+      for (const row of aggRes.rows) {
+        map[row.vehicle_id] = {
+          start_fuel: row.start_fuel != null ? parseFloat(row.start_fuel) : null,
+          end_fuel: row.end_fuel != null ? parseFloat(row.end_fuel) : null,
+          consumption: parseFloat(row.consumption) || 0,
+          total_refill: parseFloat(row.total_refill) || 0,
+          total_theft: parseFloat(row.total_theft) || 0,
+          distance_km: parseFloat(row.distance_km) || 0,
+          engine_hours: parseFloat(row.engine_hours) || 0,
+          days_covered: row.days_covered || 0,
+          refuels: [],
+          thefts: []
+        };
+      }
+      // Merge event arrays per vehicle, ordered by report_date then array order.
+      const evtByVehicle = {};
+      for (const r of evtRes.rows) {
+        (evtByVehicle[r.vehicle_id] = evtByVehicle[r.vehicle_id] || []).push(r);
+      }
+      for (const [vid, rows] of Object.entries(evtByVehicle)) {
+        rows.sort((a, b) => String(a.d).localeCompare(String(b.d)));
+        const target = map[vid] || (map[vid] = {
+          start_fuel: null, end_fuel: null, consumption: 0, total_refill: 0,
+          total_theft: 0, distance_km: 0, engine_hours: 0, days_covered: 0,
+          refuels: [], thefts: []
+        });
+        for (const r of rows) {
+          if (Array.isArray(r.refuels)) target.refuels.push(...r.refuels);
+          if (Array.isArray(r.thefts)) target.thefts.push(...r.thefts);
+        }
+      }
+      const rolledDates = new Set(datesRes.rows.map(r => r.d));
+      return { map, rolledDates };
+    } catch (err) {
+      console.error('[REPORT_REPO] getFuelDailyForVehicles error:', err.message);
+      return { map: {}, rolledDates: new Set() };
+    }
+  }
+
+  /**
+   * Pre-computed refuel/theft events per vehicle per IST day (vehicle_fuel_daily).
+   * One indexed read instead of scanning raw gps_points for ~100 vehicles.
+   * Returns { rows: [{ vehicle_id, d, refuels, thefts }], coveredDates:Set<'YYYY-MM-DD'>, ok }.
+   * ok=false means the query failed (caller must fall back, never treat as "no events").
+   */
+  async getFuelEventsFromDaily(vehicleIds, startDateStr, endDateStr) {
+    if (!vehicleIds || vehicleIds.length === 0) return { rows: [], coveredDates: new Set(), ok: true };
+    try {
+      const [evtRes, datesRes] = await Promise.all([
+        db.reportQuery(`
+          SELECT vehicle_id, TO_CHAR(report_date, 'YYYY-MM-DD') AS d, refuels, thefts
+          FROM vehicle_fuel_daily
+          WHERE vehicle_id = ANY($1::uuid[])
+            AND report_date >= $2::date
+            AND report_date <= $3::date
+            AND (refuels <> '[]'::jsonb OR thefts <> '[]'::jsonb)
+          ORDER BY report_date ASC;
+        `, [vehicleIds, startDateStr, endDateStr]),
+        db.reportQuery(`
+          SELECT DISTINCT TO_CHAR(report_date, 'YYYY-MM-DD') AS d
+          FROM vehicle_fuel_daily
+          WHERE report_date >= $1::date
+            AND report_date <= $2::date;
+        `, [startDateStr, endDateStr])
+      ]);
+      return {
+        rows: evtRes.rows,
+        coveredDates: new Set(datesRes.rows.map(r => r.d)),
+        ok: true
+      };
+    } catch (err) {
+      console.error('[REPORT_REPO] getFuelEventsFromDaily error:', err.message);
+      return { rows: [], coveredDates: new Set(), ok: false };
+    }
+  }
+
+  /**
    * Reads per-day pre-aggregated summary rows for a single vehicle cleanly in < 2ms.
    */
   async getDailySummaryRowsForVehicle(vehicleId, startDateStr, endDateStr) {

@@ -16,14 +16,14 @@ module.exports = {
       exec_mode: 'fork',
 
       // Cap heap to avoid OOM on t3.medium (4GB); Node will GC more aggressively before this
-      node_args: '--max-old-space-size=1024 --heapsnapshot-near-heap-limit=1 --diagnostic-dir=/home/fueltracks/snapshots',
+      node_args: '--max-old-space-size=2048 --heapsnapshot-near-heap-limit=1 --diagnostic-dir=/home/fueltracks/snapshots',
 
       env_production: {
         NODE_ENV: 'production',
       },
 
       // Auto-restart if memory grows past 600 MB (leak guard)
-      max_memory_restart: '600M',
+      max_memory_restart: '2500M',
 
       // Log paths — ensure /var/log/pm2/ exists and is writable by ubuntu
       error_file: '/var/log/pm2/fueltracks-api-error.log',
@@ -91,7 +91,7 @@ module.exports = {
       script: 'backend/jobs/archiveRawPacketsJob.js',
       instances: 1,
       exec_mode: 'fork',
-      cron_restart: '0 1 * * *',
+      cron_restart: "0 19 * * *", // 19:00 UTC = 00:30 IST dead-of-night
       autorestart: false,
       env_production: { NODE_ENV: 'production' },
       error_file: '/var/log/pm2/fueltracks-raw-archiver-error.log',

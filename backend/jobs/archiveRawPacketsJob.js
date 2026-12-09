@@ -1,10 +1,15 @@
 const { Pool } = require('pg');
 const env = require('../config/env');
-const { uploadRawPacketsToS3, BUCKET_NAME } = require('../services/rawPacketArchiveService');
+const { upsertRawPacketsToS3, BUCKET_NAME } = require('../services/rawPacketArchiveService');
 
 const RETENTION_DAYS = parseInt(process.env.RAW_PACKETS_RETENTION_DAYS, 10) || 2;
-const BATCH_SIZE = 5000;
 const PARTITION_HORIZON_DAYS = 30;
+// Parallel archiving: N vehicles processed concurrently. Each worker does
+// SELECT -> S3 upsert (merge-safe) -> DELETE of exactly the uploaded row ids.
+const ARCHIVE_CONCURRENCY = parseInt(process.env.ARCHIVE_CONCURRENCY, 10) || 6;
+const VEHICLE_ATTEMPTS = 2;
+const DELETE_ID_CHUNK = 5000;
+const SELECT_COLS = `id, imei, raw, parsed, error, received_at, packet_type, device_time, odometer, raw_hex, parsed_data`;
 
 /**
  * Ensures daily RANGE partitions exist for raw_packets far enough ahead.
@@ -59,12 +64,15 @@ async function ensureRawPacketPartitions(client, horizonDays = PARTITION_HORIZON
 }
 
 /**
- * If a dedicated daily partition exists for dayStr, verify every row in it was
- * uploaded to S3 (count equality) then DETACH+DROP it for instant disk reclaim.
- * Returns true when the partition path handled the day; false => caller should
- * fall back to the micro-batch DELETE (e.g. rows still in the default partition).
+ * If a dedicated daily partition exists for dayStr AND it is completely empty
+ * (all rows already deleted by id after verified S3 upload), DETACH+DROP it for
+ * instant disk reclaim. Returns true when the partition was dropped.
+ *
+ * ZERO-DATA-LOSS CONTRACT: this is only called after the caller has verified
+ * count(*) for the whole day range == 0. The partition count is re-checked
+ * here as a second gate before dropping.
  */
-async function tryDropDayPartition(client, dayStr, uploadedCount) {
+async function tryDropEmptyDayPartition(client, dayStr) {
   const partName = `raw_packets_p${dayStr.replace(/-/g, '_')}`;
   const existsRes = await client.query(
     `SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
@@ -75,8 +83,8 @@ async function tryDropDayPartition(client, dayStr, uploadedCount) {
 
   const cntRes = await client.query(`SELECT count(*)::int AS c FROM ONLY ${partName}`);
   const partitionRows = cntRes.rows[0].c;
-  if (partitionRows !== uploadedCount) {
-    console.warn(`[RAW-ARCHIVER] Partition ${partName} has ${partitionRows} rows but only ${uploadedCount} uploaded to S3 — keeping it, falling back to DELETE.`);
+  if (partitionRows !== 0) {
+    console.warn(`[RAW-ARCHIVER] Partition ${partName} still has ${partitionRows} rows — not dropping.`);
     return false;
   }
 
@@ -85,25 +93,46 @@ async function tryDropDayPartition(client, dayStr, uploadedCount) {
     await client.query(`ALTER TABLE raw_packets DETACH PARTITION ${partName}`);
     await client.query(`DROP TABLE ${partName}`);
     await client.query('COMMIT');
-    console.log(`[RAW-ARCHIVER] Dropped partition ${partName} (${partitionRows} rows) — disk reclaimed instantly.`);
+    console.log(`[RAW-ARCHIVER] Dropped empty partition ${partName} — disk reclaimed instantly.`);
     return true;
   } catch (err) {
     await client.query('ROLLBACK');
-    console.warn(`[RAW-ARCHIVER] Partition drop failed for ${partName}: ${err.message} — falling back to DELETE.`);
+    console.warn(`[RAW-ARCHIVER] Partition drop failed for ${partName}: ${err.message}`);
     return false;
   }
 }
 
-// Dedicated archival pool with statement_timeout = 0 (no timeout for heavy batch jobs)
+/**
+ * Count rows remaining for a single UTC day — the zero-loss gate.
+ * Partition-pruned, runs once per day (and once more only if leftovers exist).
+ */
+async function dayRemainingCount(client, dayStartStr, dayEndStr) {
+  const res = await client.query(
+    `SELECT count(*)::int AS c FROM raw_packets
+     WHERE received_at >= $1::timestamp AND received_at < $2::timestamp`,
+    [dayStartStr, dayEndStr]
+  );
+  return res.rows[0].c;
+}
+
+// Dedicated archival pool with statement_timeout = 0 (no timeout for heavy batch jobs).
+// max is sized for ARCHIVE_CONCURRENCY workers + the main client.
 const pool = new Pool({
   host: env.DB_HOST || '127.0.0.1',
   port: parseInt(env.DB_PORT, 10) || 5432,
   database: env.DB_NAME || 'fueltracks_restore_test',
   user: env.DB_USER || 'fuel',
   password: env.DB_PASS,
-  max: 2,
+  max: 10,
   idleTimeoutMillis: 30000,
-  statement_timeout: 0 // Disable timeout for archiver
+  options: '-c statement_timeout=0'
+});
+
+// A terminated idle client must NOT crash the whole job — log and let the
+// pool replace it. (Observed on prod: "terminating connection due to
+// administrator command" was killing the run mid-scan.)
+pool.on('error', (err) => {
+  console.error('[RAW-ARCHIVER] Pool idle-client error (non-fatal):', err.message);
 });
 
 /**
@@ -129,34 +158,44 @@ async function runRawPacketsArchiveJob() {
 
     console.log(`[RAW-ARCHIVER] Archiving raw packets received before: ${cutoffStr} 00:00:00 UTC`);
 
-    // 2. Find all distinct dates older than cutoff that have packets in raw_packets
-    const oldestRes = await client.query(
-      `SELECT received_at::date AS oldest_day 
-       FROM raw_packets 
-       WHERE received_at < $1::timestamp 
-       ORDER BY received_at ASC 
-       LIMIT 1`,
-      [cutoffStr]
-    );
+    // 2. Find all distinct dates older than cutoff that have packets in raw_packets.
+    //    ARCHIVE_SPECIFIC_DAY=YYYY-MM-DD pins the run to exactly one day —
+    //    used for manual parallel catch-up runs (e.g. archiving a backlog day
+    //    while the scheduled run handles another). Still zero-loss: same gates.
+    let oldestDay;
+    let endDay;
+    const pinDay = (process.env.ARCHIVE_SPECIFIC_DAY || '').trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(pinDay)) {
+      oldestDay = new Date(`${pinDay}T00:00:00.000Z`);
+      if (isNaN(oldestDay.getTime())) {
+        console.error(`[RAW-ARCHIVER] Invalid ARCHIVE_SPECIFIC_DAY: ${pinDay}`);
+        return;
+      }
+      endDay = new Date(oldestDay);
+      endDay.setUTCDate(endDay.getUTCDate() + 1);
+      console.log(`[RAW-ARCHIVER] PINNED single-day mode: ${pinDay}`);
+    } else {
+      const oldestRes = await client.query(
+        `SELECT received_at::date AS oldest_day
+         FROM raw_packets
+         WHERE received_at < $1::timestamp
+         ORDER BY received_at ASC
+         LIMIT 1`,
+        [cutoffStr]
+      );
 
-    if (oldestRes.rows.length === 0 || !oldestRes.rows[0].oldest_day) {
-      console.log(`[RAW-ARCHIVER] No raw packets older than ${RETENTION_DAYS} days found. Database is clean.`);
-      return;
+      if (oldestRes.rows.length === 0 || !oldestRes.rows[0].oldest_day) {
+        console.log(`[RAW-ARCHIVER] No raw packets older than ${RETENTION_DAYS} days found. Database is clean.`);
+        return;
+      }
+
+      oldestDay = new Date(oldestRes.rows[0].oldest_day);
+      endDay = new Date(cutoffDate);
     }
-
-    const oldestDay = new Date(oldestRes.rows[0].oldest_day);
-    const endDay = new Date(cutoffDate);
 
     console.log(`[RAW-ARCHIVER] Date range to archive: ${oldestDay.toISOString().split('T')[0]} to ${endDay.toISOString().split('T')[0]}`);
 
-    // 3. Get all registered vehicle IMEIs
-    const vehRes = await client.query(
-      `SELECT DISTINCT imei FROM vehicles WHERE imei IS NOT NULL AND TRIM(imei) != ''`
-    );
-    const vehicleImeis = vehRes.rows.map(r => String(r.imei).trim());
-    console.log(`[RAW-ARCHIVER] Found ${vehicleImeis.length} registered vehicles to check.`);
-
-    // 4. Iterate through each day
+    // 3. Iterate through each day
     let curDay = new Date(oldestDay);
     while (curDay < endDay) {
       const dayStartStr = curDay.toISOString().split('T')[0];
@@ -168,85 +207,143 @@ async function runRawPacketsArchiveJob() {
       console.log(`[RAW-ARCHIVER] Processing Day: ${dayStartStr}`);
       console.log(`============================================================`);
 
-      let totalDayPackets = 0;
-      let totalDayUploaded = 0;
-      let totalCompressedBytes = 0;
+      // 3a. PRIMARY IMEI list comes from the vehicles table — instant lookup.
+      // The old approach (SELECT DISTINCT imei over the whole day partition)
+      // index-scans ~38M rows ≈ 20+ min of heavy IO per day — that IO spike
+      // was starving the API pool and causing user-facing 500s. Orphan IMEIs
+      // (packets from devices not in the vehicles table) are handled by the
+      // leftover pass in 3c — the expensive DISTINCT scan only runs when
+      // rows actually remain unarchived, which is rare.
+      const vehRes = await client.query(
+        `SELECT DISTINCT imei FROM vehicles WHERE imei IS NOT NULL AND TRIM(imei) != ''`
+      );
+      const processedImeis = new Set(
+        vehRes.rows
+          .map(r => (r.imei === null || r.imei === undefined) ? '' : String(r.imei).trim())
+          .filter(Boolean)
+      );
 
-      // Archive per vehicle IMEI using btree index (idx_raw_packets_imei_time)
-      for (let i = 0; i < vehicleImeis.length; i++) {
-        const imei = vehicleImeis[i];
-        try {
-          const packetsRes = await client.query(
-            `SELECT id, imei, raw, parsed, error, received_at, packet_type, device_time, odometer, raw_hex, parsed_data
-             FROM raw_packets
-             WHERE imei = $1 AND received_at >= $2::timestamp AND received_at < $3::timestamp
-             ORDER BY received_at ASC, id ASC`,
-            [imei, dayStartStr, dayEndStr]
-          );
+      if (processedImeis.size === 0) {
+        console.log(`[RAW-ARCHIVER] Day ${dayStartStr}: no registered IMEIs — will check for orphan rows.`);
+      } else {
+        console.log(`[RAW-ARCHIVER] Day ${dayStartStr}: ${processedImeis.size} registered IMEIs to check.`);
+      }
 
-          if (packetsRes.rows.length > 0) {
-            const uploadRes = await uploadRawPacketsToS3(dayStartStr, imei, packetsRes.rows);
-            if (uploadRes.uploaded) {
-              totalDayPackets += uploadRes.count;
-              totalCompressedBytes += uploadRes.compressedBytes;
-              totalDayUploaded++;
+      const failedImeis = [];
+      let uploadedPackets = 0;
+      let compressedBytes = 0;
+
+      // Per IMEI: SELECT rows -> upsert to S3 (merge-safe: never shrinks an
+      // existing object) -> DELETE exactly the uploaded row ids.
+      // A vehicle that fails all attempts keeps its rows -> retried next run.
+      const archiveOneImei = async (imei) => {
+        let lastErr = null;
+        for (let attempt = 1; attempt <= VEHICLE_ATTEMPTS; attempt++) {
+          try {
+            const packetsRes = await pool.query(
+              `SELECT ${SELECT_COLS}
+               FROM raw_packets
+               WHERE imei = $1 AND received_at >= $2::timestamp AND received_at < $3::timestamp
+               ORDER BY received_at ASC, id ASC`,
+              [imei, dayStartStr, dayEndStr]
+            );
+            const rows = packetsRes.rows;
+            if (rows.length === 0) return; // already fully archived in a prior run
+
+            const up = await upsertRawPacketsToS3(dayStartStr, imei, rows);
+            if (!up.uploaded) throw new Error('S3 upload not verified');
+
+            // Delete ONLY the exact row ids that were just archived.
+            // Late-arriving packets (new ids) and failed IMEIs are untouched.
+            const ids = rows.map(r => r.id);
+            for (let i = 0; i < ids.length; i += DELETE_ID_CHUNK) {
+              await pool.query(
+                `DELETE FROM raw_packets WHERE id = ANY($1::bigint[])`,
+                [ids.slice(i, i + DELETE_ID_CHUNK)]
+              );
+            }
+
+            uploadedPackets += rows.length;
+            compressedBytes += up.compressedBytes || 0;
+            return;
+          } catch (err) {
+            lastErr = err;
+            if (attempt < VEHICLE_ATTEMPTS) {
+              await new Promise(r => setTimeout(r, 2000 * attempt));
             }
           }
-        } catch (vehErr) {
-          console.error(`[RAW-ARCHIVER] Error archiving IMEI ${imei} for ${dayStartStr}:`, vehErr.message);
         }
+        failedImeis.push(imei);
+        console.error(`[RAW-ARCHIVER] IMEI ${imei} failed for ${dayStartStr} after ${VEHICLE_ATTEMPTS} attempts — rows retained: ${lastErr && lastErr.message}`);
+      };
 
-        if ((i + 1) % 100 === 0 || i === vehicleImeis.length - 1) {
-          console.log(`[RAW-ARCHIVER] Vehicle scan progress: ${i + 1}/${vehicleImeis.length} vehicles checked (${totalDayUploaded} archived)...`);
-        }
-      }
+      // Runs a set of IMEIs through the worker pool; returns when all done.
+      const archiveImeis = async (imeis) => {
+        let cursor = 0;
+        let completed = 0;
+        const total = imeis.length;
+        const workers = Array.from({ length: ARCHIVE_CONCURRENCY }, async () => {
+          while (cursor < total) {
+            const imei = imeis[cursor++];
+            await archiveOneImei(imei);
+            completed++;
+            if (completed % 100 === 0 || completed === total) {
+              console.log(`[RAW-ARCHIVER] Progress: ${completed}/${total} IMEIs done, ${failedImeis.length} failed, ${uploadedPackets} packets archived.`);
+            }
+          }
+        });
+        await Promise.all(workers);
+      };
 
-      console.log(`[RAW-ARCHIVER] Day ${dayStartStr} S3 Upload Complete: ${totalDayPackets} packets across ${totalDayUploaded} vehicles (${(totalCompressedBytes / (1024 * 1024)).toFixed(2)} MB compressed).`);
+      // 3b. Archive all registered IMEIs
+      await archiveImeis([...processedImeis]);
 
-      // 4b. If this day lives in its own daily partition and every row was
-      // uploaded to S3, DROP the partition — instant OS-level disk reclaim.
-      const partitionDropped = await tryDropDayPartition(client, dayStartStr, totalDayPackets);
-      if (partitionDropped) {
-        console.log(`[RAW-ARCHIVER] Day ${dayStartStr} fully reclaimed via partition drop.`);
-        curDay = nextDay;
-        continue;
-      }
-
-      // 5. Safe Micro-Batch Deletion in PostgreSQL for this day
-      console.log(`[RAW-ARCHIVER] Safely deleting raw packets for ${dayStartStr} from PostgreSQL in micro-batches...`);
-      let deletedForDay = 0;
-      let hasMore = true;
-
-      while (hasMore) {
-        const deleteRes = await client.query(
-          `WITH to_delete AS (
-             SELECT id FROM raw_packets
-             WHERE received_at >= $1::timestamp AND received_at < $2::timestamp
-             LIMIT $3
-           )
-           DELETE FROM raw_packets
-           WHERE id IN (SELECT id FROM to_delete)
-             AND received_at >= $1::timestamp AND received_at < $2::timestamp
-           RETURNING id`,
-          [dayStartStr, dayEndStr, BATCH_SIZE]
+      // 3c. Leftover pass — rows may belong to IMEIs NOT in the vehicles table
+      // (unregistered devices). Only runs the expensive DISTINCT scan when the
+      // day count proves rows remain. Archived orphans are merged into S3 the
+      // same way; the day only completes when count(*) == 0.
+      let remaining = await dayRemainingCount(client, dayStartStr, dayEndStr);
+      if (remaining > 0) {
+        console.log(`[RAW-ARCHIVER] Day ${dayStartStr}: ${remaining} rows remain — scanning for non-registered IMEIs (one-time cost).`);
+        const orphanRes = await client.query(
+          `SELECT DISTINCT imei FROM raw_packets
+           WHERE received_at >= $1::timestamp AND received_at < $2::timestamp`,
+          [dayStartStr, dayEndStr]
         );
+        const orphanImeis = [
+          ...new Set(
+            orphanRes.rows
+              .map(r => (r.imei === null || r.imei === undefined) ? '' : String(r.imei).trim())
+              .filter(Boolean)
+          )
+        ].filter(i => !processedImeis.has(i));
 
-        const count = deleteRes.rowCount || 0;
-        deletedForDay += count;
-
-        if (count < BATCH_SIZE) {
-          hasMore = false;
-        } else {
-          // Pause 30ms between batches to release database locks and CPU
-          await new Promise(resolve => setTimeout(resolve, 30));
-        }
-
-        if (deletedForDay % 50000 === 0 && deletedForDay > 0) {
-          console.log(`[RAW-ARCHIVER] Progress: deleted ${deletedForDay} packets for ${dayStartStr}...`);
+        if (orphanImeis.length > 0) {
+          console.log(`[RAW-ARCHIVER] Day ${dayStartStr}: ${orphanImeis.length} orphan IMEIs found — archiving.`);
+          await archiveImeis(orphanImeis);
+          remaining = await dayRemainingCount(client, dayStartStr, dayEndStr);
         }
       }
 
-      console.log(`[RAW-ARCHIVER] Day ${dayStartStr} finished: safely removed ${deletedForDay} rows from PostgreSQL.`);
+      // 3d. SAFETY GATE: count what remains for this day. Only when ZERO rows
+      // remain is the day fully archived — then (and only then) drop the empty
+      // partition. Any remainder = failed IMEIs or late arrivals -> retained
+      // and retried on the next run. Nothing is ever deleted unarchived.
+
+      if (remaining > 0) {
+        console.warn(`[RAW-ARCHIVER] Day ${dayStartStr} RETAINED IN POSTGRES: ${remaining} rows not yet archived (${failedImeis.length} IMEI failures). Will retry next run — no data deleted.`);
+        if (failedImeis.length > 0) {
+          console.warn(`[RAW-ARCHIVER] Failed IMEIs (first 20): ${failedImeis.slice(0, 20).join(', ')}`);
+        }
+      } else {
+        console.log(`[RAW-ARCHIVER] Day ${dayStartStr} S3 Upload Complete: ${uploadedPackets} packets across ${processedImeis.size} registered IMEIs (${(compressedBytes / (1024 * 1024)).toFixed(2)} MB compressed).`);
+        const partitionDropped = await tryDropEmptyDayPartition(client, dayStartStr);
+        if (partitionDropped) {
+          console.log(`[RAW-ARCHIVER] Day ${dayStartStr} fully reclaimed via partition drop.`);
+        } else {
+          console.log(`[RAW-ARCHIVER] Day ${dayStartStr} fully archived (no empty daily partition to drop).`);
+        }
+      }
 
       curDay = nextDay;
     }
