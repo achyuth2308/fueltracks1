@@ -660,8 +660,64 @@ function processVehicleFuelHistory(points, vehicle) {
   };
 }
 
+/**
+ * Single source of truth for "does this vehicle have fuel telemetry".
+ * Mirrors the hasFuelCap heuristic previously inlined in reportService so the
+ * nightly fuel rollup and the consolidated report agree on exactly which
+ * vehicles get fuel_daily coverage.
+ * Accepts { metadata, name|vehicle_name, model, is_dispenser, is_generator }.
+ */
+function hasFuelCapability(v) {
+  if (!v) return false;
+  let meta = v.metadata || {};
+  if (typeof meta === 'string') {
+    try { meta = JSON.parse(meta); } catch { meta = {}; }
+  }
+  const name = String(v.name || v.vehicle_name || '');
+  const model = String(v.model || '');
+  const lcName = name.toLowerCase();
+  const lcModel = model.toLowerCase();
+  const lcCat = String(meta.vehicleCategory || '').toLowerCase();
+  const lcMode = String(meta.modeOfVehicle || '').toLowerCase();
+
+  const isDispenser =
+    v.is_dispenser === true ||
+    lcCat.includes('dispenser') || lcCat.includes('bowser') ||
+    lcCat.includes('fkpcm') ||
+    lcModel.includes('dispenser') || lcModel.includes('bowser') ||
+    lcName.includes('dispenser') || lcName.includes('bowser') || lcName.includes('fkpcm');
+  const isGenerator =
+    v.is_generator === true ||
+    lcCat.includes('generator') || lcMode.includes('generator') ||
+    lcModel.includes('generator') || lcName.includes('generator');
+
+  const sensorNum = String(meta.sensorNo || meta.sensorNumber || '').trim();
+  return (
+    isDispenser ||
+    isGenerator ||
+    meta.hasFuel === true ||
+    meta.hasFuel === 'true' ||
+    meta.fuel_sensor === true ||
+    meta.has_fuel_sensor === true ||
+    meta.hasFuelSensor === true ||
+    meta.hasFuelSensor === 'YES' ||
+    meta.fuelSensor === true ||
+    meta.fuelSensor === 'YES' ||
+    meta.fuelCalibration != null ||
+    meta.fuelConfig != null ||
+    (sensorNum !== '' && sensorNum !== '0') ||
+    parseFloat(meta.fuelCapacity || meta.tankSize || meta.tank_size || meta.tankCapacity || 0) > 0 ||
+    lcName.includes('fuel') ||
+    lcName.includes('sensor') ||
+    lcName.includes('tank') ||
+    lcName.includes('fmb') ||
+    lcName.includes('fkpcm')
+  );
+}
+
 module.exports = {
   haversine,
   calibrateFuelValue,
-  processVehicleFuelHistory
+  processVehicleFuelHistory,
+  hasFuelCapability
 };

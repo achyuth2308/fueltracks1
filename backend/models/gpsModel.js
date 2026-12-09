@@ -284,12 +284,20 @@ const GpsModel = {
     // Default paginated behavior
     let total = 0;
     if (!noCount) {
-      const countResult = await db.query(
-        `SELECT COUNT(*) FROM gps_points
-         WHERE vehicle_id = $1 ${dateFilter}`,
-        params
-      );
-      total = parseInt(countResult.rows[0].count);
+      try {
+        const countResult = await db.query(
+          `SELECT COUNT(*) FROM gps_points
+           WHERE vehicle_id = $1 ${dateFilter}`,
+          params
+        );
+        total = parseInt(countResult.rows[0].count);
+      } catch (countErr) {
+        // Count is cosmetic (pagination display) — NEVER fail the request for it.
+        // Under heavy DB load the count can hit statement_timeout while the
+        // actual point fetch (indexed, LIMIT'd) still succeeds.
+        console.warn(`[GPS-MODEL] History count skipped for vehicle ${vehicleId}: ${countErr.message}`);
+        total = 0;
+      }
     }
 
     // Fetch

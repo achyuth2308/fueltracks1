@@ -16,14 +16,14 @@ module.exports = {
       exec_mode: 'fork',
 
       // Cap heap to avoid OOM on t3.medium (4GB); Node will GC more aggressively before this
-      node_args: '--max-old-space-size=1024 --heapsnapshot-near-heap-limit=1 --diagnostic-dir=/home/fueltracks/snapshots',
+      node_args: '--max-old-space-size=2048 --heapsnapshot-near-heap-limit=1 --diagnostic-dir=/home/fueltracks/snapshots',
 
       env_production: {
         NODE_ENV: 'production',
       },
 
       // Auto-restart if memory grows past 600 MB (leak guard)
-      max_memory_restart: '600M',
+      max_memory_restart: '2500M',
 
       // Log paths — ensure /var/log/pm2/ exists and is writable by ubuntu
       error_file: '/var/log/pm2/fueltracks-api-error.log',
@@ -39,6 +39,46 @@ module.exports = {
       max_restarts: 50,
       min_uptime: '30s',
 
+      watch: false,
+      autorestart: true,
+    },
+
+    // ── Zero-loss ingestion (added 2026-12-09; NOT started until the documented cutover) ──
+    // Bridge: copies TCP-server pub/sub messages into durable Redis Streams. Tiny; rarely restarted.
+    {
+      name: 'fueltracks-stream-bridge',
+      script: 'backend/streamBridge.js',
+      instances: 1,
+      exec_mode: 'fork',
+      node_args: '--max-old-space-size=256',
+      env_production: { NODE_ENV: 'production' },
+      error_file: '/var/log/pm2/fueltracks-bridge-error.log',
+      out_file: '/var/log/pm2/fueltracks-bridge-out.log',
+      log_date_format: 'YYYY-MM-DD HH:mm:ss Z',
+      merge_logs: true,
+      restart_delay: 1000,
+      max_restarts: 1000,
+      min_uptime: '10s',
+      watch: false,
+      autorestart: true,
+    },
+
+    // Packet worker: consumes the streams (INGEST_MODE=stream); web API runs with RUN_SUBSCRIBERS=false.
+    {
+      name: 'fueltracks-worker',
+      script: 'backend/worker.js',
+      instances: 1,
+      exec_mode: 'fork',
+      node_args: '--max-old-space-size=2048',
+      env_production: { NODE_ENV: 'production', INGEST_MODE: 'stream' },
+      max_memory_restart: '2500M',
+      error_file: '/var/log/pm2/fueltracks-worker-error.log',
+      out_file: '/var/log/pm2/fueltracks-worker-out.log',
+      log_date_format: 'YYYY-MM-DD HH:mm:ss Z',
+      merge_logs: true,
+      restart_delay: 3000,
+      max_restarts: 50,
+      min_uptime: '30s',
       watch: false,
       autorestart: true,
     },
@@ -91,7 +131,7 @@ module.exports = {
       script: 'backend/jobs/archiveRawPacketsJob.js',
       instances: 1,
       exec_mode: 'fork',
-      cron_restart: '0 1 * * *',
+      cron_restart: "0 19 * * *", // 19:00 UTC = 00:30 IST dead-of-night
       autorestart: false,
       env_production: { NODE_ENV: 'production' },
       error_file: '/var/log/pm2/fueltracks-raw-archiver-error.log',

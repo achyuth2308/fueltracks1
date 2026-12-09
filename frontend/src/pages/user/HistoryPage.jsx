@@ -10,6 +10,7 @@ import axiosInstance, { adminApi } from '../../api/axios';
 import VehicleGeofenceEditorModal from '../../components/geofence/VehicleGeofenceEditorModal';
 import { hasPhysicalFuelSensor } from '../../utils/licenseUtils';
 import { getRoutePointFuelMeters } from '../../utils/tankUtils';
+import { holdFuelDropouts } from '../../utils/fuelDropout';
 
 const formatDurationText = (ms) => {
   if (!ms || ms < 0) return '0s';
@@ -118,7 +119,7 @@ const HistoryPage = ({ setAppVehicles }) => {
   // Playback state
   const [currentPointIndex, setCurrentPointIndex] = useState(0);
   const [isPlaying, setIsPlaying] = useState(false);
-  const [playbackSpeed, setPlaybackSpeed] = useState('Slow');
+  const [playbackSpeed, setPlaybackSpeed] = useState('1x');
   const stopWatchTimeRef = useRef(0); // Tracks real-world ms spent watching a parked point
 
   // Pagination state
@@ -469,7 +470,9 @@ const HistoryPage = ({ setAppVehicles }) => {
           });
 
           // Ensure chronological (string comparison is safe for ISO dates and much faster)
-          const sorted = [...processedPoints].sort((a, b) => a.device_time.localeCompare(b.device_time));
+          const sorted = holdFuelDropouts(
+            [...processedPoints].sort((a, b) => a.device_time.localeCompare(b.device_time))
+          );
 
           // Anomaly Filter: Removes LBS teleports and GPS glitches
           const anomalyFiltered = [];
@@ -576,10 +579,10 @@ const HistoryPage = ({ setAppVehicles }) => {
     let timer = null;
     if (isPlaying && filteredPoints.length > 0) {
       const speedMs = {
-        'Slow': 800,
-        'Normal': 350,
-        'Fast': 70
-      }[playbackSpeed] || 350;
+        '1x': 800,
+        '2x': 350,
+        '4x': 70
+      }[playbackSpeed] || 800;
 
       const isZeroSpeed = (pt) => pt && Math.round(pt.speed || 0) === 0;
 
@@ -1160,7 +1163,7 @@ const HistoryPage = ({ setAppVehicles }) => {
                 </button>
               </div>
               <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
-                {['Slow', 'Normal', 'Fast'].map(spd => (
+                {['1x', '2x', '4x'].map(spd => (
                   <label key={spd} style={{ fontSize: '11px', display: 'flex', alignItems: 'center', gap: '4px', cursor: 'pointer', color: '#0F172A', fontWeight: 700 }}>
                     <input type="radio" checked={playbackSpeed === spd} onChange={() => setPlaybackSpeed(spd)} style={{ margin: 0, accentColor: '#2563EB' }} />
                     {spd}

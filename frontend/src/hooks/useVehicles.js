@@ -94,6 +94,12 @@ export const useVehicles = (initialParams = {}) => {
       setVehicles((prevVehicles) =>
         prevVehicles.map((vehicle) => {
           if (vehicle.id === data.vehicleId) {
+              // Ignore out-of-order / replayed packets so the marker never jumps back to an older position
+              if (data.deviceTime && vehicle.last_seen) {
+                const incoming = new Date(data.deviceTime).getTime();
+                const current = new Date(vehicle.last_seen).getTime();
+                if (!Number.isNaN(incoming) && !Number.isNaN(current) && incoming < current) return vehicle;
+              }
               const isOnlineStatus = data.is_online !== undefined ? data.is_online : (data.isOnline !== undefined ? data.isOnline : true);
               return {
                 ...vehicle,

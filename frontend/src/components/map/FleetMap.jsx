@@ -152,7 +152,7 @@ const VehicleRouteAndFit = ({ selectedVehicle, selectedVehicles = [], vehicles =
     const hasValidCoords = !isNaN(lat) && !isNaN(lng) && lat > 6.5 && lat < 37.5 && lng > 68.0 && lng < 98.0;
 
     if (hasValidCoords) {
-      map.setView([lat, lng], 18, { animate: false });
+      map.setView([lat, lng], 17, { animate: false });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedVehicle?.id, selectedVehicles?.[0]?.id]);
@@ -219,7 +219,7 @@ const VehicleRouteAndFit = ({ selectedVehicle, selectedVehicles = [], vehicles =
   // 3. Pan to follow vehicle as it moves in real time (unless user manually dragged the map away)
   useEffect(() => {
     const targetId = selectedVehicle?.id || (selectedVehicles && selectedVehicles[0]?.id);
-    if (!followSelected || !targetId) return;
+    if (!followSelected || !targetId) { map._ftFollow = null; return; }
 
     // ALways fetch the freshest coordinate from the vehicles array
     const latestTarget = vehicles?.find(v => v.id === targetId);
@@ -242,19 +242,35 @@ const VehicleRouteAndFit = ({ selectedVehicle, selectedVehicles = [], vehicles =
       const isMovingTrailSpeed = liveSpeed >= 7;
 
       // Only pan if it's an update to the SAME vehicle and the user hasn't manually moved the map
-      if (!isNewVehicle && !userDraggedMapRef.current) {
-        map.panTo([lat, lng], { animate: true, duration: 0.8 });
-      }
+      // Following is now done frame-by-frame by the marker glide (see VehicleMarker), so the map
+      // moves continuously with the vehicle instead of hopping on each packet.
+      map._ftFollow = { on: true, id: targetId, dragged: userDraggedMapRef };
 
       // Delay drawing the permanent trail by the exact duration of the marker animation (800ms).
       // While it's delayed, the VehicleMarker draws a temporary animated "pouring" line.
-      const delay = isNewVehicle ? 0 : 800;
+      // Trail points are now committed only when the marker has actually REACHED them (like the
+      // mobile app's confirmed trail): VehicleMarker calls map._ftReached(id, lat, lng) when its glide
+      // arrives (or is cut short by the next packet), so the trail can never run ahead of the marker.
+      map._ftReached = (id, rLat, rLng) => {
+        if (id !== targetId || !(liveSpeed >= 7)) return;
+        setRoutePoints(prev => {
+          const last = prev[prev.length - 1];
+          if (!last || last.lat !== rLat || last.lng !== rLng) return [...prev, { lat: rLat, lng: rLng }];
+          return prev;
+        });
+        setLiveTrail(prev => {
+          const nextList = [...prev, [rLat, rLng]];
+          if (nextList.length > 10) nextList.shift();
+          return nextList;
+        });
+      };
+
+      const delay = 0;
 
       timeoutId = setTimeout(() => {
+        if (!isNewVehicle) return; // existing vehicle: marker glide commits the trail
         if (!isMovingTrailSpeed) {
-          if (isNewVehicle) {
-            setLiveTrail([]);
-          }
+          setLiveTrail([]);
           return;
         }
 
@@ -361,6 +377,8 @@ const VehicleMarker = ({ vehicle, isSelected, onMarkerClick, zIndexOffset = 0, l
   const animFrameRef = useRef(null);
   const prevLatLngRef = useRef(null);
   const isMountedRef = useRef(false);
+  const lastPacketAtRef = useRef(0);
+  const packetGapRef = useRef(0);
 
   const status = getVehicleStatus(vehicle);
   const cfg = STATUS_CONFIG[status];
@@ -417,8 +435,31 @@ const VehicleMarker = ({ vehicle, isSelected, onMarkerClick, zIndexOffset = 0, l
     const fromLat = currentLatLng ? currentLatLng.lat : prev.lat;
     const fromLng = currentLatLng ? currentLatLng.lng : prev.lng;
 
-    // Use a brisk 800ms duration so the marker swiftly keeps up with the trail
-    const DURATION = 800;
+    // Glide to the new packet over (about) the time the packets are actually arriving, so the
+    // marker keeps moving at the vehicle's real pace and reaches the packet just as the next one
+    // is due. It never runs ahead of the last known position, so it cannot snap back.
+    const nowMs = performance.now();
+    if (lastPacketAtRef.current) {
+      const gap = nowMs - lastPacketAtRef.current;
+      if (gap > 300 && gap < 300000) {
+        packetGapRef.current = packetGapRef.current ? packetGapRef.current * 0.6 + gap * 0.4 : gap;
+      }
+    }
+    lastPacketAtRef.current = nowMs;
+    // Mobile-app parity: glide time = distance / speed (kinematic), clamped 2-10 s, but never longer
+    // than ~1.3x the real packet gap so the marker cannot fall further and further behind.
+    const dLatM = (targetLat - fromLat) * 111320;
+    const dLngM = (targetLng - fromLng) * 111320 * Math.cos((targetLat * Math.PI) / 180);
+    const strideMeters = Math.sqrt(dLatM * dLatM + dLngM * dLngM);
+    let DURATION;
+    if (speed >= 1.5) {
+      const kinematicMs = (strideMeters / (Math.max(1.5, speed / 3.6))) * 1000;
+      const gapCap = packetGapRef.current ? packetGapRef.current * 1.3 : 65000;
+      // Up to 5 min so slow reporters (e.g. 1 packet/min) keep moving the whole gap, not 10 s then stop.
+      DURATION = Math.min(300000, Math.max(2000, Math.min(kinematicMs, Math.max(2000, gapCap))));
+    } else {
+      DURATION = 600;
+    }
     const startTime = performance.now();
 
     let pouringLine = null;
@@ -436,6 +477,17 @@ const VehicleMarker = ({ vehicle, isSelected, onMarkerClick, zIndexOffset = 0, l
         marker.setLatLng([lat, lng]);
       }
 
+      // Keep the map centred on the followed vehicle every frame (unless the user dragged the map)
+      const follow = map && map._ftFollow;
+      if (follow && follow.on && follow.id === vehicle.id && !(follow.dragged && follow.dragged.current)) {
+        // panBy (not setView) shifts the map pane without resetting every tile layer each frame
+        const size = map.getSize();
+        const pt = map.latLngToContainerPoint([lat, lng]);
+        const dx = pt.x - size.x / 2;
+        const dy = pt.y - size.y / 2;
+        if (Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5) map.panBy([dx, dy], { animate: false });
+      }
+
       // Draw the "pouring" trail behind the vehicle while it animates (only when speed >= 7 km/h)
       if (map && !isMultiMode && speed >= 7) {
         if (!pouringLine) {
@@ -451,6 +503,7 @@ const VehicleMarker = ({ vehicle, isSelected, onMarkerClick, zIndexOffset = 0, l
       } else {
         animFrameRef.current = null;
         prevLatLngRef.current = { lat: targetLat, lng: targetLng };
+        if (map && map._ftReached) map._ftReached(vehicle.id, targetLat, targetLng);
         // Clean up the temporary pouring line (the permanent route line takes over now)
         if (pouringLine) {
           pouringLine.remove();
@@ -466,6 +519,9 @@ const VehicleMarker = ({ vehicle, isSelected, onMarkerClick, zIndexOffset = 0, l
       if (animFrameRef.current) {
         cancelAnimationFrame(animFrameRef.current);
         animFrameRef.current = null;
+        // Glide was cut short by the next packet: commit the point the marker actually reached
+        const cur = marker && marker.getLatLng && marker.getLatLng();
+        if (cur && map && map._ftReached) map._ftReached(vehicle.id, cur.lat, cur.lng);
       }
       if (pouringLine) {
         pouringLine.remove();
@@ -490,13 +546,13 @@ const VehicleMarker = ({ vehicle, isSelected, onMarkerClick, zIndexOffset = 0, l
 
   // Memoize the initial icon so react-leaflet never destroys the DOM node during position updates
   const initialIcon = useMemo(() => {
-    return createPinIcon(vehicle, noGps, clusterRank, { speed, course, status, showPlateLabel: isMultiMode || isSelected });
+    return createPinIcon(vehicle, noGps, clusterRank, { speed, course, status, showPlateLabel: true });
   }, [isMultiMode, isSelected]); // Only run once on mount
 
   // Manually update the icon HTML when properties change
   useEffect(() => {
     if (markerRef.current && markerRef.current._icon) {
-      const newIcon = createPinIcon(vehicle, noGps, clusterRank, { speed, course, status, showPlateLabel: isMultiMode || isSelected });
+      const newIcon = createPinIcon(vehicle, noGps, clusterRank, { speed, course, status, showPlateLabel: true });
       markerRef.current._icon.innerHTML = newIcon.options.html;
     }
   }, [speed, course, status, noGps, clusterRank, vehicle, isMultiMode, isSelected]);
@@ -518,6 +574,8 @@ const VehicleMarker = ({ vehicle, isSelected, onMarkerClick, zIndexOffset = 0, l
       <Popup
         className="legacy-style-popup"
         closeButton={true}
+        minWidth={380}
+        maxWidth={440}
         offset={[0, -5]}
         autoPan={true}
         autoPanPaddingTopLeft={[20, 20]}

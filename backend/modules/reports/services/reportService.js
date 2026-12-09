@@ -170,6 +170,11 @@ class ReportService {
       const baseline = parseFloat(vInfo.baseline) || 0;
       const vls = latestStateMap[vId] || {};
 
+      // Start/end location per day (summary rows carry none). Skipped for very long ranges.
+      const endpoints = (data.length > 0 && data.length <= 40)
+        ? await reportRepository.getDailyEndpoints(vId, data.map(x => x.date))
+        : {};
+
       return data.map(d => {
         const dist = Math.max(0, parseFloat(d.distance_travelled) || 0);
         let startOdo = parseFloat(d.start_odometer) || 0;
@@ -196,6 +201,7 @@ class ReportService {
 
         return {
           ...d,
+          ...(endpoints[d.date] || {}),
           start_odometer: startOdo,
           end_odometer:   endOdo,
           vehicle_id: vId,
@@ -359,7 +365,7 @@ class ReportService {
     return list;
   }
 
-  _computeVehicleConsolidatedSummary(v, vIntervals = [], vPoints = null, startDate, endDate, past = null) {
+  _computeVehicleConsolidatedSummary(v, vIntervals = [], vPoints = null, startDate, endDate, past = null, pastFuel = null) {
     if (vIntervals.length === 0 && !past && (!vPoints || vPoints.length === 0)) {
       const fullSec = Math.max(0, Math.round((new Date(endDate) - new Date(startDate)) / 1000));
       return {
@@ -479,6 +485,14 @@ class ReportService {
       ? fuelFilterEngine.processVehicleFuelHistory(vPoints, { ...v, metadata: meta })
       : null;
 
+    // pastFuel = pre-aggregated vehicle_fuel_daily rows covering the closed
+    // (rolled) portion of the window. When present, vPoints only covers the
+    // live (unrolled) tail, so fuel metrics merge both sources.
+    const pf = pastFuel || null;
+    const pfRefill = pf ? (pf.total_refill || 0) : 0;
+    const pfTheft = pf ? (pf.total_theft || 0) : 0;
+    const pfConsumed = pf ? (pf.consumption || 0) : 0;
+
     let firstPtLat = null;
     let firstPtLng = null;
     let lastPtLat = null;
@@ -505,13 +519,19 @@ class ReportService {
       }
     }
 
-    const effectiveStartFuel = filteredFuel && filteredFuel.start_fuel != null ? filteredFuel.start_fuel : startFuel;
-    const effectiveEndFuel = filteredFuel && filteredFuel.end_fuel != null ? filteredFuel.end_fuel : endFuel;
-    const liveRefill = filteredFuel ? filteredFuel.total_refill : Math.round(totalRefill * 10) / 10;
-    const liveTheft = filteredFuel ? filteredFuel.total_theft : Math.round(totalTheft * 10) / 10;
-    const liveConsumed = (effectiveStartFuel != null && effectiveEndFuel != null && !v.is_dispenser)
-      ? Math.max(0, Math.round((effectiveStartFuel + liveRefill - effectiveEndFuel - liveTheft) * 100) / 100)
-      : (filteredFuel ? filteredFuel.consumption : finalConsumed);
+    const effectiveStartFuel = (pf && pf.start_fuel != null)
+      ? pf.start_fuel
+      : (filteredFuel && filteredFuel.start_fuel != null ? filteredFuel.start_fuel : startFuel);
+    const effectiveEndFuel = (filteredFuel && filteredFuel.end_fuel != null)
+      ? filteredFuel.end_fuel
+      : (pf && pf.end_fuel != null ? pf.end_fuel : endFuel);
+    const liveRefill = Math.round((((filteredFuel ? filteredFuel.total_refill : totalRefill) || 0) + pfRefill) * 10) / 10;
+    const liveTheft = Math.round((((filteredFuel ? filteredFuel.total_theft : totalTheft) || 0) + pfTheft) * 10) / 10;
+    const liveConsumed = pf
+      ? Math.round(((pfConsumed + (filteredFuel ? filteredFuel.consumption : 0)) * 100) / 100)
+      : ((effectiveStartFuel != null && effectiveEndFuel != null && !v.is_dispenser)
+        ? Math.max(0, Math.round((effectiveStartFuel + liveRefill - effectiveEndFuel - liveTheft) * 100) / 100)
+        : (filteredFuel ? filteredFuel.consumption : finalConsumed));
     const fullResDist = roundedDist + (past ? past.total_km : 0);
     const liveDist = fullResDist > 0
       ? fullResDist
@@ -530,6 +550,16 @@ class ReportService {
     const mergedRefill = Math.round(liveRefill * 10) / 10;
     const mergedTheft = Math.round(liveTheft * 10) / 10;
     const mergedConsumed = Math.round(liveConsumed * 100) / 100;
+
+    // Merge refuel/theft event lists: closed days come from vehicle_fuel_daily
+    // (oldest first), live tail from the engine run on today's points.
+    const mergedRefuels = pf
+      ? [...(pf.refuels || []), ...((filteredFuel && filteredFuel.refuels) || [])]
+      : ((filteredFuel && filteredFuel.refuels) || []);
+    const mergedThefts = pf
+      ? [...(pf.thefts || []), ...((filteredFuel && filteredFuel.thefts) || [])]
+      : ((filteredFuel && filteredFuel.thefts) || []);
+    const lastRefuel = mergedRefuels.length > 0 ? mergedRefuels[mergedRefuels.length - 1] : null;
     const effectiveEngineSec = mergedRunningSec + mergedIdleSec;
     const mergedEngineHours = effectiveEngineSec / 3600;
 
@@ -567,45 +597,53 @@ class ReportService {
       start_lng: (filteredFuel && filteredFuel.refill_lng) || firstPtLng || v.start_lng,
       end_lat: lastPtLat || v.end_lat,
       end_lng: lastPtLng || v.end_lng,
-      refill_lat: (filteredFuel && filteredFuel.refill_lat) || null,
-      refill_lng: (filteredFuel && filteredFuel.refill_lng) || null,
-      refuels: (filteredFuel && filteredFuel.refuels) || [],
-      thefts: (filteredFuel && filteredFuel.thefts) || [],
+      refill_lat: (lastRefuel && lastRefuel.lat) || (filteredFuel && filteredFuel.refill_lat) || null,
+      refill_lng: (lastRefuel && lastRefuel.lng) || (filteredFuel && filteredFuel.refill_lng) || null,
+      refuels: mergedRefuels,
+      thefts: mergedThefts,
       intervals: finalIntervals
     };
   }
 
+  // Short-TTL cache for consolidated reports: fleet-wide calls are heavy,
+  // and many users request identical windows. 5 minutes keeps "today" fresh
+  // enough while making repeat loads instant.
+  _getCachedConsolidated(key) {
+    const c = this._consolidatedCache;
+    if (!c) return undefined;
+    const e = c.get(key);
+    if (!e) return undefined;
+    if (Date.now() - e.t > 5 * 60 * 1000) {
+      c.delete(key);
+      return undefined;
+    }
+    return e.v;
+  }
+
+  _setCachedConsolidated(key, v) {
+    if (!this._consolidatedCache) this._consolidatedCache = new Map();
+    if (this._consolidatedCache.size > 500) {
+      this._consolidatedCache.delete(this._consolidatedCache.keys().next().value);
+    }
+    this._consolidatedCache.set(key, { t: Date.now(), v });
+  }
+
   async getConsolidatedReport(orgId, role, userId, startDate, endDate, vehicleId, groupId, includeToday = false) {
+    const cacheKey = JSON.stringify([orgId, role, userId, startDate, endDate, vehicleId || null, groupId || null, !!includeToday]);
+    const cached = this._getCachedConsolidated(cacheKey);
+    if (cached !== undefined) return cached;
+    const result = await this._computeConsolidatedReport(orgId, role, userId, startDate, endDate, vehicleId, groupId, includeToday);
+    this._setCachedConsolidated(cacheKey, result);
+    return result;
+  }
+
+  async _computeConsolidatedReport(orgId, role, userId, startDate, endDate, vehicleId, groupId, includeToday = false) {
     const data = await reportRepository.getConsolidatedActivity(orgId, role, userId, startDate, endDate, vehicleId, groupId);
     if (!data || data.length === 0) return [];
 
-    const hasFuelCap = (v) => {
-      const meta = this._parseMeta(v.metadata);
-      const sensorNum = String(meta.sensorNo || meta.sensorNumber || '').trim();
-      return (
-        v.is_dispenser ||
-        v.is_generator ||
-        meta.hasFuel === true ||
-        meta.hasFuel === 'true' ||
-        meta.fuel_sensor === true ||
-        meta.has_fuel_sensor === true ||
-        meta.hasFuelSensor === true ||
-        meta.hasFuelSensor === 'YES' ||
-        meta.fuelSensor === true ||
-        meta.fuelSensor === 'YES' ||
-        meta.fuelCalibration != null ||
-        meta.fuelConfig != null ||
-        (sensorNum !== '' && sensorNum !== '0') ||
-        parseFloat(meta.fuelCapacity || meta.tankSize || meta.tank_size || meta.tankCapacity || 0) > 0 ||
-        (v.vehicle_name && (
-          v.vehicle_name.toLowerCase().includes('fuel') ||
-          v.vehicle_name.toLowerCase().includes('sensor') ||
-          v.vehicle_name.toLowerCase().includes('tank') ||
-          v.vehicle_name.toLowerCase().includes('fmb') ||
-          v.vehicle_name.toLowerCase().includes('fkpcm')
-        ))
-      );
-    };
+    // Single source of truth shared with the nightly fuel_daily rollup so
+    // report coverage and rollup coverage can never diverge.
+    const hasFuelCap = (v) => fuelFilterEngine.hasFuelCapability(v);
 
     const allVehicleIds = data.map(d => d.vehicle_id);
     const fuelVehicleIds = (vehicleId && vehicleId !== 'ALL' && vehicleId !== 'All')
@@ -637,14 +675,50 @@ class ReportService {
     const intervalStart = (rolledAllClosedDays && includesTodayLive) ? todayStartIso : startDate;
     const shouldFetchIntervals = !rolledAllClosedDays || includesTodayLive;
 
-    const [intervalsMap, pointsMap] = await Promise.all([
+    // ---- Fuel fast path -------------------------------------------------
+    // Closed IST days are covered by vehicle_daily_summary (km/time/odo)
+    // AND vehicle_fuel_daily (fuel metrics + refuel/theft events). Raw
+    // gps_points are then needed ONLY for the live (unrolled) tail — today.
+    // Any fuel vehicle whose fuel_daily coverage is incomplete for the
+    // closed window falls back to the legacy full-range points fetch.
+    const hasLiveWindow = rolledAllClosedDays && win.effectiveEndIstStr > win.closedEndIstStr;
+    const liveStartIso = hasLiveWindow
+      ? new Date(Date.parse(`${win.closedEndIstStr}T00:00:00+05:30`) + 86400000).toISOString()
+      : null;
+
+    let pastFuelMap = null;
+    const rawFuelIds = new Set();
+    if (rolledAllClosedDays && expectedClosedDays >= 1 && fuelVehicleIds.length > 0) {
+      const fuelRes = await reportRepository.getFuelDailyForVehicles(fuelVehicleIds, win.startIstStr, win.closedEndIstStr);
+      pastFuelMap = fuelRes.map;
+      for (const fid of fuelVehicleIds) {
+        const sDays = (pastSummariesMap && pastSummariesMap[fid] && pastSummariesMap[fid].days_covered) || 0;
+        const fDays = (pastFuelMap[fid] && pastFuelMap[fid].days_covered) || 0;
+        if (fDays < sDays) rawFuelIds.add(fid);
+      }
+    } else if (fuelVehicleIds.length > 0) {
+      for (const fid of fuelVehicleIds) rawFuelIds.add(fid);
+    }
+
+    const completeFuelIds = fuelVehicleIds.filter(id => !rawFuelIds.has(id));
+    const liveFuelIds = hasLiveWindow ? completeFuelIds : [];
+
+    const [intervalsMap, livePointsMap, rawPointsMap] = await Promise.all([
       shouldFetchIntervals
         ? reportRepository.getVehicleIntervals(allVehicleIds, intervalStart, win.effectiveEndDate)
         : Promise.resolve({}),
-      fuelVehicleIds.length > 0
-        ? reportRepository.getGpsPointsForVehicles(fuelVehicleIds, startDate, win.effectiveEndDate)
+      liveFuelIds.length > 0
+        ? reportRepository.getGpsPointsForVehicles(liveFuelIds, liveStartIso, win.effectiveEndDate)
+        : Promise.resolve({}),
+      rawFuelIds.size > 0
+        ? reportRepository.getGpsPointsForVehicles([...rawFuelIds], startDate, win.effectiveEndDate)
         : Promise.resolve({})
     ]);
+
+    // Merge per-vehicle point sets (a vehicle is never in both lists).
+    const pointsMap = {};
+    for (const [vid, pts] of Object.entries(livePointsMap)) pointsMap[vid] = pts;
+    for (const [vid, pts] of Object.entries(rawPointsMap)) pointsMap[vid] = pts;
 
     const zeroPastFallback = rolledAllClosedDays ? {
       total_km: 0, moving_time_sec: 0, idle_time_sec: 0, parked_time_sec: 0,
@@ -655,7 +729,13 @@ class ReportService {
       const vIntervals = intervalsMap[v.vehicle_id] || [];
       const vPoints = pointsMap ? pointsMap[v.vehicle_id] : null;
       const past = pastSummariesMap ? (pastSummariesMap[v.vehicle_id] || zeroPastFallback) : null;
-      return this._computeVehicleConsolidatedSummary(v, vIntervals, vPoints, startDate, win.effectiveEndDate, past);
+      // Vehicles with incomplete fuel_daily coverage fetched full-range raw
+      // points instead — their engine result already covers closed days, so
+      // pastFuel must stay null to avoid double counting.
+      const pastFuel = (rolledAllClosedDays && pastFuelMap && !rawFuelIds.has(v.vehicle_id))
+        ? (pastFuelMap[v.vehicle_id] || null)
+        : null;
+      return this._computeVehicleConsolidatedSummary(v, vIntervals, vPoints, startDate, win.effectiveEndDate, past, pastFuel);
     });
   }
 
@@ -911,72 +991,116 @@ class ReportService {
     };
   }
 
+  /**
+   * Fuel refill / theft EVENTS report.
+   *
+   * Closed IST days come from the pre-computed vehicle_fuel_daily table
+   * (one indexed read). Raw gps_points are only scanned for:
+   *   - the live tail (today), and
+   *   - a small bounded gap if some closed days are not yet rolled up.
+   * Previously every request scanned raw points for ~100 vehicles over the
+   * whole range inside the API event loop, which froze the API (2026-12-09).
+   */
   async _getFuelEventsReport(orgId, role, userId, startDate, endDate, vehicleId, groupId, eventType) {
     const data = await reportRepository.getConsolidatedActivity(orgId, role, userId, startDate, endDate, vehicleId, groupId);
     if (!data || data.length === 0) return [];
 
-    const hasFuelCap = (v) => {
-      const meta = this._parseMeta(v.metadata);
-      return (
-        meta.hasFuel === true ||
-        meta.hasFuel === 'true' ||
-        meta.fuel_sensor === true ||
-        meta.has_fuel_sensor === true ||
-        meta.hasFuelSensor === true ||
-        meta.hasFuelSensor === 'YES' ||
-        meta.fuelSensor === true ||
-        meta.fuelSensor === 'YES' ||
-        meta.fuelCalibration != null ||
-        meta.fuelConfig != null ||
-        parseFloat(meta.fuelCapacity || meta.tankSize || meta.tank_size || meta.tankCapacity || 0) > 0 ||
-        (v.vehicle_name && (
-          v.vehicle_name.toLowerCase().includes('fuel') ||
-          v.vehicle_name.toLowerCase().includes('tanker') ||
-          v.vehicle_name.toLowerCase().includes('diesel')
-        ))
-      );
-    };
-
     const targetVehicles = (vehicleId && vehicleId !== 'ALL' && vehicleId !== 'All')
       ? data
-      : data.filter(hasFuelCap);
-
+      : data.filter(v => fuelFilterEngine.hasFuelCapability(v));
     if (targetVehicles.length === 0) return [];
 
-    const vehicleIds = targetVehicles.map(v => v.vehicle_id);
-    const pointsMap = await reportRepository.getGpsPointsForVehicles(vehicleIds, startDate, endDate);
-
     const isTheft = eventType === 'theft';
+    const MAX_GAP_DAYS = 3; // max not-yet-rolled-up closed days we will recompute from raw points
+    const rangeStartMs = new Date(startDate).getTime();
+    const rangeEndMs = new Date(endDate).getTime();
+    const vehicleById = new Map(targetVehicles.map(v => [v.vehicle_id, v]));
+    const vehicleIds = targetVehicles.map(v => v.vehicle_id);
+    const istDay = (iso) => new Date(iso).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+
     const allEvents = [];
-    for (const v of targetVehicles) {
-      const pts = pointsMap[v.vehicle_id] || [];
-      if (pts.length === 0) continue;
+    const pushEvent = (v, ev, idKey) => {
+      const t = new Date(ev.startTime).getTime();
+      if (!Number.isFinite(t) || t < rangeStartMs || t > rangeEndMs) return;
+      allEvents.push({
+        id: isTheft ? `${v.vehicle_id}-theft-${idKey}` : `${v.vehicle_id}-${idKey}`,
+        vehicle_id: v.vehicle_id,
+        vehicle_name: v.vehicle_name || v.plate || `Vehicle ${v.vehicle_id}`,
+        plate: v.plate || v.vehicle_name || '',
+        startTime: ev.startTime,
+        endTime: ev.endTime,
+        startFuel: ev.startFuel,
+        endFuel: ev.endFuel,
+        liters: ev.liters,
+        durationMin: ev.durationMin,
+        odometer: ev.odometer,
+        lat: ev.lat,
+        lng: ev.lng,
+        engineOn: ev.engineOn
+      });
+    };
 
-      const meta = this._parseMeta(v.metadata);
-      // Pass full vehicle object with parsed metadata so fuelFilterEngine preserves calibrationPoints & thresholds
-      const result = fuelFilterEngine.processVehicleFuelHistory(pts, { ...v, metadata: meta });
-      const rawEvents = isTheft ? result?.thefts : result?.refuels;
-
-      if (Array.isArray(rawEvents)) {
+    // Recomputes events from raw points for [fromIso, toIso]; keeps only events
+    // whose IST day passes dayFilter (used to avoid double counting rolled days).
+    const collectFromPoints = async (fromIso, toIso, dayFilter) => {
+      const pointsMap = await reportRepository.getGpsPointsForVehicles(vehicleIds, fromIso, toIso);
+      for (const v of targetVehicles) {
+        const pts = pointsMap[v.vehicle_id] || [];
+        if (pts.length === 0) continue;
+        const meta = this._parseMeta(v.metadata);
+        const result = fuelFilterEngine.processVehicleFuelHistory(pts, { ...v, metadata: meta });
+        const rawEvents = isTheft ? result?.thefts : result?.refuels;
+        if (!Array.isArray(rawEvents)) continue;
         for (const ev of rawEvents) {
-          allEvents.push({
-            id: isTheft ? `${v.vehicle_id}-theft-${ev.id}` : `${v.vehicle_id}-${ev.id}`,
-            vehicle_id: v.vehicle_id,
-            vehicle_name: v.vehicle_name || v.plate || `Vehicle ${v.vehicle_id}`,
-            plate: v.plate || v.vehicle_name || '',
-            startTime: ev.startTime,
-            endTime: ev.endTime,
-            startFuel: ev.startFuel,
-            endFuel: ev.endFuel,
-            liters: ev.liters,
-            durationMin: ev.durationMin,
-            odometer: ev.odometer,
-            lat: ev.lat,
-            lng: ev.lng,
-            engineOn: ev.engineOn
-          });
+          if (dayFilter && !dayFilter(istDay(ev.startTime))) continue;
+          pushEvent(v, ev, ev.id);
         }
       }
+    };
+
+    const win = this._resolveConsolidatedWindow(startDate, endDate, true);
+    if (win.empty) return [];
+
+    // ---- Closed days: pre-computed vehicle_fuel_daily ----
+    const hasClosed = win.startIstStr <= win.closedEndIstStr;
+    let gapDays = [];
+    if (hasClosed) {
+      const daily = await reportRepository.getFuelEventsFromDaily(vehicleIds, win.startIstStr, win.closedEndIstStr);
+      const closedDays = [];
+      for (let ms = Date.parse(`${win.startIstStr}T00:00:00Z`); ms <= Date.parse(`${win.closedEndIstStr}T00:00:00Z`); ms += 86400000) {
+        closedDays.push(new Date(ms).toISOString().slice(0, 10));
+      }
+      if (daily.ok) {
+        for (const r of daily.rows) {
+          const v = vehicleById.get(r.vehicle_id);
+          if (!v) continue;
+          const arr = isTheft ? r.thefts : r.refuels;
+          if (!Array.isArray(arr)) continue;
+          arr.forEach((ev, i) => pushEvent(v, ev, `${r.d}-${ev.id != null ? ev.id : i}`));
+        }
+        gapDays = closedDays.filter(d => !daily.coveredDates.has(d));
+      } else {
+        gapDays = closedDays; // DB read failed: never report "no events" — recompute (bounded below)
+      }
+    }
+
+    // ---- Gap: closed days not yet rolled up (bounded) ----
+    if (gapDays.length > 0) {
+      if (gapDays.length <= MAX_GAP_DAYS) {
+        const gapSet = new Set(gapDays);
+        const from = new Date(Date.parse(`${gapDays[0]}T00:00:00+05:30`)).toISOString();
+        const to = new Date(Date.parse(`${gapDays[gapDays.length - 1]}T23:59:59.999+05:30`)).toISOString();
+        await collectFromPoints(from, to, (d) => gapSet.has(d));
+      } else {
+        console.warn(`[REPORT] fuel ${eventType}: ${gapDays.length} closed day(s) have no vehicle_fuel_daily rows (${gapDays[0]}..${gapDays[gapDays.length - 1]}); skipped (cap ${MAX_GAP_DAYS})`);
+      }
+    }
+
+    // ---- Live tail: today (raw points, at most one IST day) ----
+    if (win.effectiveEndIstStr >= win.todayIstStr) {
+      const todayStartMs = Date.parse(`${win.todayIstStr}T00:00:00+05:30`);
+      const liveFromIso = new Date(Math.max(rangeStartMs, todayStartMs)).toISOString();
+      await collectFromPoints(liveFromIso, new Date(rangeEndMs).toISOString(), null);
     }
 
     allEvents.sort((a, b) => new Date(b.startTime) - new Date(a.startTime));

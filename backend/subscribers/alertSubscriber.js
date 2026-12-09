@@ -46,6 +46,8 @@ function queueGeocode(lat, lng, alertId) {
 }
 
 let subscriber = null;
+let stopIngest = null;
+const ingestStream = require('../utils/ingestStream');
 
 /**
  * Start listening to Redis alert updates
@@ -58,10 +60,8 @@ async function start(io) {
     console.log('[SUBSCRIBER] Alert subscriber connected to Redis');
   });
 
-  // Subscribe to 'alerts' channel
-  await subscriber.subscribe('alerts');
-
-  subscriber.on('message', async (channel, message) => {
+  // Messages arrive via pub/sub (default) or via durable Redis Streams (INGEST_MODE=stream)
+  const handleMessage = async (channel, message) => {
     if (channel !== 'alerts') return;
 
     try {
@@ -384,13 +384,16 @@ async function start(io) {
     } catch (err) {
       console.error('[SUBSCRIBER] Error processing alert packet:', err.message);
     }
-  });
+  };
+
+  stopIngest = await ingestStream.attach({ subscriber, channels: ['alerts'], handler: handleMessage, name: 'alerts' });
 }
 
 /**
  * Stop subscriber connection
  */
 async function stop() {
+  if (stopIngest) { await stopIngest(); stopIngest = null; }
   if (subscriber) {
     await subscriber.quit();
     subscriber = null;

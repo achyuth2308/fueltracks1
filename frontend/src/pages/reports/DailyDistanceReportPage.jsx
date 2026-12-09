@@ -575,7 +575,13 @@ const DailyDistanceReportPage = () => {
                           const s = Number(row.start_odometer || 0);
                           const e = Number(row.end_odometer || 0);
                           const d = Number(row.distance_travelled || 0);
-                          const calc = (e >= s && (s > 0 || e > 0)) ? Math.round((e - s) * 100) / 100 : d;
+                          const odoDiff = (e >= s && (s > 0 || e > 0)) ? Math.round((e - s) * 100) / 100 : null;
+                          // If the device odometer is stuck/frozen (start == end) but the GPS distance is
+                          // clearly larger, trust the GPS distance (same value as History / mobile app).
+                          const odoAgrees = odoDiff !== null && (d <= 0 || Math.abs(odoDiff - d) <= Math.max(5, d * 0.1));
+                          // Always prefer the GPS distance (same number as History, header total and exports);
+                          // device odometers are whole-km so their difference can be off by a few km.
+                          const calc = d > 0 ? Math.round(d * 100) / 100 : (odoAgrees ? odoDiff : d);
                           return `${calc} km`;
                         })()}
                       </td>

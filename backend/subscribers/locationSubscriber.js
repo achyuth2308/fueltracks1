@@ -8,6 +8,10 @@
 const { redis, createSubscriber } = require('../config/redis');
 const VehicleModel = require('../models/vehicleModel');
 const GpsModel = require('../models/gpsModel');
+const liveFuelGuard = require('../utils/liveFuelGuard');
+const ingestStream = require('../utils/ingestStream');
+const odoRebase = require('../utils/odoRebase');
+let stopIngest = null;
 const GeofenceModel = require('../models/geofenceModel');
 const RouteModel = require('../models/routeModel');
 const db = require('../config/db');
@@ -237,11 +241,8 @@ async function start(io) {
     console.log('[SUBSCRIBER] Location subscriber connected to Redis (immediate writes)');
   });
 
-  // Subscribe to 'tracking' and 'raw_logs'
-  await subscriber.subscribe('tracking');
-  await subscriber.subscribe('raw_logs');
-
-  subscriber.on('message', async (channel, message) => {
+  // Messages arrive via pub/sub (default) or via durable Redis Streams (INGEST_MODE=stream)
+  const handleMessage = async (channel, message) => {
     // ── raw_logs channel: persist raw packet to DB ──────────────────────────
     if (channel === 'raw_logs') {
       try {
@@ -537,9 +538,19 @@ async function start(io) {
         // once — a persistent device-odometer offset (device swap/recalibration)
         // must self-heal instead of freezing the odometer forever.
         if (odoJumpKm > 2000 || (odoDtHours != null && odoDtHours < 24 && impliedAvgKmph > 250 && odoJumpKm > 20)) {
-          finalOdometer = prevOdoForCheck;
-          odoSource = 'rejected-jump';
-          console.warn(`[ODO-REJECT] IMEI ${imei}: packet odometer ${parsedPacketOdo} implausible vs prev ${prevOdoForCheck} (jump ${Math.round(odoJumpKm)}km)`);
+          // Self-heal: a long consistent, plausible rising series of "rejected" values means the device
+          // odometer is genuine and the stored one is stale (device swap/reset) -> re-baseline once.
+          const dtMsForRebase = deviceTime ? new Date(deviceTime).getTime() : NaN;
+          if (odoRebase.onRejected(vehicleId, parsedPacketOdo, dtMsForRebase)) {
+            odoSource = 'rebased';
+            console.warn(`[ODO-REBASE] IMEI ${imei}: stored odometer ${prevOdoForCheck} replaced by consistent device odometer ${parsedPacketOdo}`);
+          } else {
+            finalOdometer = prevOdoForCheck;
+            odoSource = 'rejected-jump';
+            console.warn(`[ODO-REJECT] IMEI ${imei}: packet odometer ${parsedPacketOdo} implausible vs prev ${prevOdoForCheck} (jump ${Math.round(odoJumpKm)}km)`);
+          }
+        } else {
+          odoRebase.onAccepted(vehicleId);
         }
       }
 
@@ -970,7 +981,10 @@ async function start(io) {
            : (prevState && prevState.fuel != null && !isNaN(prevState.fuel) ? parseFloat(prevState.fuel) : finalFuelLiters);
 
          const currentSpeed = speed != null ? parseFloat(speed) : 0;
-         if (currentSpeed > 6.0) {
+         // Sensor dropout guard: a lone 0 L / wild reading must not drag the displayed fuel down and back up
+         if (liveFuelGuard.shouldHold(vehicleId, finalFuelLiters, prevFilt, currentSpeed, vehicleTankCapacity)) {
+           liveFilteredFuel = prevFilt;
+         } else if (currentSpeed > 6.0) {
            // Vehicle driving on highway: anti-slosh exponential smoothing to reject liquid wave ripples
            liveFilteredFuel = Math.round(((0.25 * finalFuelLiters) + (0.75 * prevFilt)) * 100) / 100;
          } else if (finalIgnition === false) {
@@ -1886,13 +1900,16 @@ async function start(io) {
     } catch (err) {
       console.error('[SUBSCRIBER] Error processing location packet:', err.message);
     }
-  });
+  };
+
+  stopIngest = await ingestStream.attach({ subscriber, channels: ['tracking', 'raw_logs'], handler: handleMessage, name: 'location' });
 }
 
 /**
  * Stop subscriber — flush any pending batch before closing
  */
 async function stop() {
+  if (stopIngest) { await stopIngest(); stopIngest = null; }
   if (subscriber) {
     await subscriber.quit();
     subscriber = null;

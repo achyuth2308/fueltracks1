@@ -541,7 +541,7 @@ const PlaybackVehicleMarker = ({
     }
 
     // Slightly overlap HistoryPage's 800/350/70ms tick interval so car never pauses between segments
-    const stepMs = playbackSpeed === 'Slow' ? 810 : playbackSpeed === 'Fast' ? 75 : 360;
+    const stepMs = (playbackSpeed === '1x' || playbackSpeed === 'Slow') ? 810 : (playbackSpeed === '4x' || playbackSpeed === 'Fast') ? 75 : 360;
 
     // Smoothly pan the map with constant linear velocity alongside the moving vehicle
     if (map) {
