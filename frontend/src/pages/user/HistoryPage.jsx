@@ -25,33 +25,45 @@ import RouteMap from '../../components/map/RouteMap';
 import { getAddressFromCoordinates } from '../../utils/geocodeUtils';
 
 const AddressCell = ({ lat, lng }) => {
-  const [address, setAddress] = useState(null);
-  const [loading, setLoading] = useState(false);
+  const [address, setAddress] = useState('...');
 
-  const fetchAddress = async (e) => {
-    e.stopPropagation();
-    if (!lat || !lng) return;
-    setLoading(true);
-    try {
-      const addr = await getAddressFromCoordinates(lat, lng, true); // true forces a cache bypass
-      setAddress(addr);
-    } catch (err) {
-      setAddress('Error fetching');
+  useEffect(() => {
+    let active = true;
+    if (!lat || !lng) {
+      setAddress('-');
+      return () => { active = false; };
     }
-    setLoading(false);
-  };
 
-  if (!address) {
-    return (
-      <td style={{ padding: '4px', borderRight: '1px solid #E5E7EB', textAlign: 'center' }}>
-        <button onClick={fetchAddress} style={{ cursor: 'pointer', background: '#F0F9FF', border: '1px solid #BAE6FD', borderRadius: '4px', color: '#0284C7', fontSize: '9px', fontWeight: 600, padding: '2px 6px' }}>
-          {loading ? '...' : 'Get Address'}
-        </button>
-      </td>
-    );
-  }
+    getAddressFromCoordinates(lat, lng)
+      .then((addr) => {
+        if (active) {
+          setAddress(addr || 'Location unavailable');
+        }
+      })
+      .catch(() => {
+        if (active) setAddress('Location unavailable');
+      });
 
-  return <td style={{ padding: '4px', borderRight: '1px solid #E5E7EB', fontSize: '9px', color: '#000000', maxWidth: '140px', whiteSpace: 'normal', wordWrap: 'break-word' }}>{address}</td>;
+    return () => { active = false; };
+  }, [lat, lng]);
+
+  return (
+    <td
+      title={address}
+      style={{
+        padding: '4px 3px',
+        borderRight: '1px solid #E5E7EB',
+        fontSize: '8.5px',
+        lineHeight: '1.2',
+        color: address === '...' ? '#94A3B8' : '#0F172A',
+        whiteSpace: 'normal',
+        wordWrap: 'break-word',
+        overflowWrap: 'anywhere'
+      }}
+    >
+      {address}
+    </td>
+  );
 };
 
 // Calculate distance between two coordinates in kilometers using Haversine formula
@@ -319,7 +331,7 @@ const HistoryPage = ({ setAppVehicles }) => {
       if (activeP) {
         const rowElement = document.getElementById(`row-time-${activeP.device_time}`);
         if (rowElement) {
-          rowElement.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          rowElement.scrollIntoView({ behavior: 'auto', block: 'nearest' });
         }
       }
     }
@@ -362,9 +374,6 @@ const HistoryPage = ({ setAppVehicles }) => {
         const response = await vehicleApi.getVehicleById(id);
         if (response.success) {
           setVehicle(response.data);
-          if (response.data.groups && response.data.groups.length > 0) {
-            setSelectedGroupId(response.data.groups[0].id);
-          }
         }
 
         // Fetch all groups and vehicles for the dropdowns
@@ -389,10 +398,15 @@ const HistoryPage = ({ setAppVehicles }) => {
     fetchInitialData();
   }, [id]);
 
-  // Filter vehicles by selected group
+  // Filter vehicles by selected group (All Groups = '' shows all vehicles)
   const baseVehicles = allVehicles.length > 0 ? allVehicles : hookVehicles;
   const displayedVehicles = selectedGroupId
-    ? baseVehicles.filter(v => v.group_name && v.group_name.includes(allGroups.find(g => g.id === selectedGroupId)?.name))
+    ? baseVehicles.filter(v => {
+        const targetGroupName = allGroups.find(g => String(g.id) === String(selectedGroupId))?.name;
+        const matchGroupArr = Array.isArray(v.groups) && v.groups.some(g => String(g.id) === String(selectedGroupId));
+        const matchGroupName = targetGroupName && v.group_name && v.group_name.includes(targetGroupName);
+        return matchGroupArr || matchGroupName;
+      })
     : baseVehicles;
 
   const fetchRouteHistory = async (overrideStart, overrideEnd) => {
@@ -1005,14 +1019,14 @@ const HistoryPage = ({ setAppVehicles }) => {
         <div style={{ width: '620px', display: 'flex', flexDirection: 'column', height: '100%' }}>
 
           {/* Top Header Row */}
-          <div style={{ padding: '8px 12px', borderBottom: '1px solid #D1D5DB', display: 'flex', alignItems: 'center', justifyContent: 'space-between', background: '#E5E7EB' }}>
+          <div style={{ padding: '6px 10px', borderBottom: '1px solid #E2E8F0', display: 'flex', alignItems: 'center', justifyContent: 'space-between', background: '#F8FAFC' }}>
             <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
               <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
                 <span style={{ fontSize: '12px', fontWeight: 700, color: '#1E293B' }}>Vehicle Group</span>
                 <SearchableSelect
                   value={selectedGroupId}
                   onChange={(val) => setSelectedGroupId(val)}
-                  options={allGroups.map(g => ({ value: g.id, label: g.name }))}
+                  options={[{ value: '', label: 'All Groups' }, ...allGroups.map(g => ({ value: g.id, label: g.name }))]}
                   placeholder="All Groups"
                   searchPlaceholder="Search group..."
                   usePortal={true}
@@ -1038,9 +1052,9 @@ const HistoryPage = ({ setAppVehicles }) => {
                 />
               </div>
             </div>
-            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', marginLeft: 'auto', whiteSpace: 'nowrap' }}>
-              <span style={{ fontWeight: 600, color: '#374151', fontSize: '10px' }}>Total Dist</span>
-              <span style={{ fontWeight: 700, color: '#111827', fontSize: '11px' }}>{Math.max(0, totalDist).toFixed(2)} Kms</span>
+            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', marginLeft: 'auto', whiteSpace: 'nowrap', background: '#FFFFFF', border: '1px solid #E2E8F0', borderRadius: '6px', padding: '3px 8px' }}>
+              <span style={{ fontWeight: 700, color: '#64748B', fontSize: '9px', textTransform: 'uppercase', letterSpacing: '0.03em' }}>Total Dist</span>
+              <span style={{ fontWeight: 800, color: '#0F172A', fontSize: '11.5px' }}>{Math.max(0, totalDist).toFixed(2)} Kms</span>
             </div>
           </div>
 
@@ -1063,22 +1077,23 @@ const HistoryPage = ({ setAppVehicles }) => {
           </div>
 
           {/* Table Tabs */}
-          <div style={{ display: 'flex', borderBottom: '1px solid #D1D5DB', background: '#FFFFFF' }}>
+          <div style={{ display: 'flex', borderBottom: '1px solid #CBD5E1', background: '#F8FAFC' }}>
             {tabs.map(tab => (
               <button
                 key={tab === 'Stoppage' && stoppagesList.length > 0 ? `Stoppage (${stoppagesList.length})` : tab}
                 onClick={() => { setActiveTab(tab); setCurrentPage(1); }}
                 style={{
-                  padding: '8px 6px',
+                  padding: '7px 5px',
                   background: activeTab === tab ? '#FFFFFF' : 'transparent',
                   border: 'none',
-                  borderBottom: activeTab === tab ? '2px solid #3B82F6' : '2px solid transparent',
-                  borderRight: '1px solid #E5E7EB',
-                  fontSize: '11.5px',
+                  borderBottom: activeTab === tab ? '2px solid #2563EB' : '2px solid transparent',
+                  borderRight: '1px solid #E2E8F0',
+                  fontSize: '11px',
                   fontWeight: activeTab === tab ? 800 : 600,
-                  color: '#000000',
+                  color: activeTab === tab ? '#0F172A' : '#475569',
                   cursor: 'pointer',
-                  flex: 1
+                  flex: 1,
+                  whiteSpace: 'nowrap'
                 }}
               >
                 {tab === 'Stoppage' && stoppagesList.length > 0 ? `Stoppage (${stoppagesList.length})` : tab}
@@ -1119,15 +1134,15 @@ const HistoryPage = ({ setAppVehicles }) => {
               </div>
 
               <div style={{ flex: 1, overflowY: 'auto' }}>
-                <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'center', fontSize: '9px' }}>
-                  <thead style={{ position: 'sticky', top: 0, background: '#F9FAFB', boxShadow: '0 1px 2px rgba(0,0,0,0.05)', zIndex: 10 }}>
+                <table className="history-data-table" style={{ width: '100%', tableLayout: 'fixed', borderCollapse: 'collapse', textAlign: 'center', fontSize: '9px' }}>
+                  <thead style={{ position: 'sticky', top: 0, zIndex: 10 }}>
                     <tr>
-                      <th style={{ padding: '4px', color: '#374151', fontWeight: 600, borderBottom: '1px solid #D1D5DB', borderRight: '1px solid #E5E7EB', width: '26px' }}>#</th>
-                      <th style={{ padding: '4px', color: '#374151', fontWeight: 600, borderBottom: '1px solid #D1D5DB', borderRight: '1px solid #E5E7EB', width: '65px' }}>Stopped At</th>
-                      <th style={{ padding: '4px', color: '#374151', fontWeight: 600, borderBottom: '1px solid #D1D5DB', borderRight: '1px solid #E5E7EB', width: '65px' }}>Started At</th>
-                      <th style={{ padding: '4px', color: '#374151', fontWeight: 600, borderBottom: '1px solid #D1D5DB', borderRight: '1px solid #E5E7EB', width: '55px' }}>Duration</th>
-                      <th style={{ padding: '4px', color: '#374151', fontWeight: 600, borderBottom: '1px solid #D1D5DB', borderRight: '1px solid #E5E7EB', width: '130px' }}>Location / Address</th>
-                      <th style={{ padding: '4px', color: '#374151', fontWeight: 600, borderBottom: '1px solid #D1D5DB', width: '50px' }}>Map</th>
+                      <th style={{ width: '6%' }}>#</th>
+                      <th style={{ width: '16%' }}>Stopped<br />At</th>
+                      <th style={{ width: '16%' }}>Started<br />At</th>
+                      <th style={{ width: '14%' }}>Duration</th>
+                      <th style={{ width: '36%' }}>Location /<br />Address</th>
+                      <th style={{ width: '12%' }}>Map</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -1195,18 +1210,18 @@ const HistoryPage = ({ setAppVehicles }) => {
             </div>
           ) : (
           <div style={{ flex: 1, overflowY: 'auto', position: 'relative', background: '#FFFFFF' }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'center', fontSize: '9px' }}>
-              <thead style={{ position: 'sticky', top: 0, background: '#F9FAFB', boxShadow: '0 1px 2px rgba(0,0,0,0.05)', zIndex: 10 }}>
+            <table className="history-data-table" style={{ width: '100%', tableLayout: 'fixed', borderCollapse: 'collapse', textAlign: 'center', fontSize: '9.5px' }}>
+              <thead style={{ position: 'sticky', top: 0, zIndex: 10 }}>
                 <tr>
-                  <th style={{ padding: '4px', color: '#374151', fontWeight: 600, borderBottom: '1px solid #D1D5DB', borderRight: '1px solid #E5E7EB', width: '50px' }}>Date & Time</th>
-                  <th style={{ padding: '4px', color: '#374151', fontWeight: 600, borderBottom: '1px solid #D1D5DB', borderRight: '1px solid #E5E7EB' }}>Max (kmph)</th>
-                  <th style={{ padding: '4px', color: '#374151', fontWeight: 600, borderBottom: '1px solid #D1D5DB', borderRight: '1px solid #E5E7EB', width: '120px' }}>Address</th>
-                  <th style={{ padding: '4px', color: '#374151', fontWeight: 600, borderBottom: '1px solid #D1D5DB', borderRight: '1px solid #E5E7EB' }}>Direction</th>
-                  <th style={{ padding: '4px', color: '#374151', fontWeight: 600, borderBottom: '1px solid #D1D5DB', borderRight: '1px solid #E5E7EB' }}>G-Map</th>
-                  <th style={{ padding: '4px', color: '#374151', fontWeight: 600, borderBottom: '1px solid #D1D5DB', borderRight: '1px solid #E5E7EB' }}>C-Dist (KMS)</th>
-                  <th style={{ padding: '4px', color: '#374151', fontWeight: 600, borderBottom: '1px solid #D1D5DB', borderRight: '1px solid #E5E7EB' }}>Odo (KMS)</th>
-                  <th style={{ padding: '4px', color: '#374151', fontWeight: 600, borderBottom: '1px solid #D1D5DB', borderRight: '1px solid #E5E7EB' }}>Fuel (ltrs)</th>
-                  <th style={{ padding: '4px', color: '#374151', fontWeight: 600, borderBottom: '1px solid #D1D5DB' }}>Ignition Status</th>
+                  <th style={{ width: '14%' }}>Date &<br />Time</th>
+                  <th style={{ width: '8%' }}>Max<br />(Kmph)</th>
+                  <th style={{ width: '21%' }}>Address</th>
+                  <th style={{ width: '7%' }}>Dir</th>
+                  <th style={{ width: '8%' }}>G-<br />Map</th>
+                  <th style={{ width: '10%' }}>C-Dist<br />(Kms)</th>
+                  <th style={{ width: '11%' }}>Odo<br />(Kms)</th>
+                  <th style={{ width: '10%' }}>Fuel<br />(Ltrs)</th>
+                  <th style={{ width: '11%' }}>Ignition<br />Status</th>
                 </tr>
               </thead>
               <tbody>
@@ -1235,9 +1250,9 @@ const HistoryPage = ({ setAppVehicles }) => {
                           cursor: 'pointer'
                         }}
                       >
-                        <td style={{ padding: '4px', borderRight: '1px solid #E5E7EB', color: '#000000', whiteSpace: 'normal', wordWrap: 'break-word', width: '50px' }}>
-                          <div style={{ fontWeight: 600 }}>{new Date(p.device_time).toLocaleTimeString('en-GB')}</div>
-                          <div style={{ fontSize: '9px' }}>{formatLocalDate(p.device_time)}</div>
+                        <td style={{ padding: '4px 2px', borderRight: '1px solid #E5E7EB', color: '#0F172A', whiteSpace: 'normal', wordWrap: 'break-word' }}>
+                          <div style={{ fontWeight: 700, fontSize: '9.5px' }}>{new Date(p.device_time).toLocaleTimeString('en-GB')}</div>
+                          <div style={{ fontSize: '8.5px', color: '#64748B' }}>{formatLocalDate(p.device_time)}</div>
                         </td>
                         <td style={{ padding: '4px', borderRight: '1px solid #E5E7EB', color: '#000000' }}>{Math.round(p.speed || 0)}</td>
                         <AddressCell lat={p.lat} lng={p.lng} />
@@ -1265,35 +1280,35 @@ const HistoryPage = ({ setAppVehicles }) => {
 
           {/* Pagination Controls */}
           {totalPages > 1 && (
-            <div style={{ padding: '8px 16px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: 'transparent', borderTop: '1px solid rgba(209,213,219,0.5)' }}>
-              <button onClick={() => setCurrentPage(p => Math.max(1, p - 1))} disabled={currentPage === 1} style={{ padding: '4px 12px', fontSize: '11px', border: '1px solid #D1D5DB', background: '#fff', cursor: 'pointer', borderRadius: '4px', color: '#000000' }}>Prev</button>
-              <span style={{ fontSize: '11px', color: '#000000', fontWeight: 600 }}>Page {currentPage} of {totalPages}</span>
-              <button onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))} disabled={currentPage === totalPages} style={{ padding: '4px 12px', fontSize: '11px', border: '1px solid #D1D5DB', background: '#fff', cursor: 'pointer', borderRadius: '4px', color: '#000000' }}>Next</button>
+            <div style={{ padding: '5px 12px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: '#F8FAFC', borderTop: '1px solid #E2E8F0' }}>
+              <button onClick={() => setCurrentPage(p => Math.max(1, p - 1))} disabled={currentPage === 1} style={{ padding: '3px 10px', fontSize: '10.5px', fontWeight: 600, border: '1px solid #CBD5E1', background: '#fff', cursor: 'pointer', borderRadius: '5px', color: '#0F172A' }}>Prev</button>
+              <span style={{ fontSize: '10.5px', color: '#334155', fontWeight: 700 }}>Page {currentPage} of {totalPages}</span>
+              <button onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))} disabled={currentPage === totalPages} style={{ padding: '3px 10px', fontSize: '10.5px', fontWeight: 600, border: '1px solid #CBD5E1', background: '#fff', cursor: 'pointer', borderRadius: '5px', color: '#0F172A' }}>Next</button>
             </div>
           )}
 
           {/* Footer actions (Playback & Routes) */}
-          <div style={{ padding: '12px 16px', borderTop: '1px solid rgba(209,213,219,0.5)', background: 'transparent', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
-              <div style={{ display: 'flex', gap: '8px' }}>
-                <button onClick={() => setIsPlaying(!isPlaying)} style={{ background: '#F3F4F6', border: '1px solid #D1D5DB', padding: '6px 12px', borderRadius: '4px', cursor: 'pointer', color: '#000000' }}>
-                  {isPlaying ? <Pause size={16} /> : <Play size={16} />}
+          <div style={{ padding: '7px 12px', borderTop: '1px solid #CBD5E1', background: '#F8FAFC', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+              <div style={{ display: 'flex', gap: '6px' }}>
+                <button onClick={() => setIsPlaying(!isPlaying)} style={{ background: '#0F172A', border: '1px solid #0F172A', padding: '5px 11px', borderRadius: '6px', cursor: 'pointer', color: '#FFFFFF', display: 'flex', alignItems: 'center' }}>
+                  {isPlaying ? <Pause size={14} /> : <Play size={14} />}
                 </button>
-                <button onClick={handleStop} style={{ background: '#F3F4F6', border: '1px solid #D1D5DB', padding: '6px 12px', borderRadius: '4px', cursor: 'pointer', color: '#000000' }}>
-                  <Square size={16} />
+                <button onClick={handleStop} style={{ background: '#FFFFFF', border: '1px solid #CBD5E1', padding: '5px 10px', borderRadius: '6px', cursor: 'pointer', color: '#0F172A', display: 'flex', alignItems: 'center' }}>
+                  <Square size={14} />
                 </button>
               </div>
-              <div style={{ display: 'flex', gap: '12px', alignItems: 'center' }}>
+              <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
                 {['Slow', 'Normal', 'Fast'].map(spd => (
-                  <label key={spd} style={{ fontSize: '12px', display: 'flex', alignItems: 'center', gap: '4px', cursor: 'pointer', color: '#000000', fontWeight: 600 }}>
-                    <input type="radio" checked={playbackSpeed === spd} onChange={() => setPlaybackSpeed(spd)} style={{ margin: 0 }} />
+                  <label key={spd} style={{ fontSize: '11px', display: 'flex', alignItems: 'center', gap: '4px', cursor: 'pointer', color: '#0F172A', fontWeight: 700 }}>
+                    <input type="radio" checked={playbackSpeed === spd} onChange={() => setPlaybackSpeed(spd)} style={{ margin: 0, accentColor: '#2563EB' }} />
                     {spd}
                   </label>
                 ))}
               </div>
             </div>
-            <button onClick={handleExportCSV} style={{ padding: '8px 24px', background: '#FFFFFF', border: '1px solid #D1D5DB', borderRadius: '4px', fontSize: '13px', fontWeight: 700, color: '#000000', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px' }}>
-              Routes <Download size={14} />
+            <button onClick={handleExportCSV} style={{ padding: '6px 14px', background: '#FFFFFF', border: '1px solid #CBD5E1', borderRadius: '6px', fontSize: '11.5px', fontWeight: 700, color: '#0F172A', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '5px', boxShadow: '0 1px 2px rgba(0,0,0,0.04)' }}>
+              Routes <Download size={13} />
             </button>
           </div>
 

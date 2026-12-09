@@ -1513,3 +1513,20 @@ select option:focus {
     font-size: 10px;
   }
 }
+
+/* History Tracking compact 2-row table headers & zero horizontal clipping */
+.history-data-table thead th {
+  white-space: normal !important;
+  line-height: 1.15 !important;
+  font-size: 9px !important;
+  font-weight: 800 !important;
+  padding: 5px 3px !important;
+  letter-spacing: 0.01em !important;
+  vertical-align: middle !important;
+}
+
+.history-data-table tbody td {
+  padding: 4px 3px !important;
+  font-size: 9.5px !important;
+  vertical-align: middle !important;
+}

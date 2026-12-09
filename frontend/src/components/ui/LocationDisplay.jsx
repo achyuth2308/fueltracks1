@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { MapPin } from 'lucide-react';
 import { getAddressFromCoordinates } from '../../utils/geocodeUtils';
 
-const LocationDisplay = ({ lat, lng }) => {
+const LocationDisplay = ({ lat, lng, compact = false }) => {
   // Start with a generic non-intrusive loading indicator, not 'Fetching...'
   const [address, setAddress] = useState('...');
   
@@ -26,6 +26,40 @@ const LocationDisplay = ({ lat, lng }) => {
     }
     return () => { mounted = false; };
   }, [lat, lng]);
+
+  if (compact) {
+    return (
+      <div
+        title={address}
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          gap: '5px',
+          marginTop: '5px',
+          paddingTop: '5px',
+          borderTop: '1px solid #E2E8F0',
+          minWidth: 0
+        }}
+      >
+        <MapPin size={12} color="#64748B" style={{ flexShrink: 0 }} />
+        <span
+          style={{
+            fontWeight: 600,
+            color: '#475569',
+            fontSize: '10px',
+            lineHeight: '1.25',
+            whiteSpace: 'nowrap',
+            overflow: 'hidden',
+            textOverflow: 'ellipsis',
+            flex: 1,
+            textAlign: 'left'
+          }}
+        >
+          {address}
+        </span>
+      </div>
+    );
+  }
 
   return (
     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginTop: '6px', paddingTop: '6px', borderTop: '1px solid #F1F5F9' }}>

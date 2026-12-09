@@ -122,7 +122,8 @@ const VehicleRouteAndFit = ({ selectedVehicle, selectedVehicles = [], vehicles =
           const validPoints = res.data.filter(p => {
             const la = parseFloat(p.lat);
             const lo = parseFloat(p.lng);
-            return !isNaN(la) && !isNaN(lo) && la > 6.5 && la < 37.5 && lo > 68.0 && lo < 98.0;
+            const spd = parseFloat(p.speed) || 0;
+            return !isNaN(la) && !isNaN(lo) && la > 6.5 && la < 37.5 && lo > 68.0 && lo < 98.0 && spd >= 7;
           });
           setRoutePoints(validPoints);
           if (onRouteFetched) onRouteFetched(validPoints);
@@ -234,6 +235,12 @@ const VehicleRouteAndFit = ({ selectedVehicle, selectedVehicles = [], vehicles =
       const isNewVehicle = prevVehicleIdRef.current !== targetId;
       prevVehicleIdRef.current = targetId;
 
+      const liveStatus = getVehicleStatus(latestTarget);
+      const liveSpeed = (liveStatus === 'offline' || liveStatus === 'unreachable' || !latestTarget.is_online)
+        ? 0
+        : (parseFloat(latestTarget.current_speed ?? latestTarget.speed ?? 0) || 0);
+      const isMovingTrailSpeed = liveSpeed >= 7;
+
       // Only pan if it's an update to the SAME vehicle and the user hasn't manually moved the map
       if (!isNewVehicle && !userDraggedMapRef.current) {
         map.panTo([lat, lng], { animate: true, duration: 0.8 });
@@ -244,7 +251,14 @@ const VehicleRouteAndFit = ({ selectedVehicle, selectedVehicles = [], vehicles =
       const delay = isNewVehicle ? 0 : 800;
 
       timeoutId = setTimeout(() => {
-        // Append the live point to the route trail
+        if (!isMovingTrailSpeed) {
+          if (isNewVehicle) {
+            setLiveTrail([]);
+          }
+          return;
+        }
+
+        // Append the live point to the route trail only when vehicle speed >= 7 km/h
         setRoutePoints(prev => {
           const base = isNewVehicle ? [] : prev;
           const last = base[base.length - 1];
@@ -422,8 +436,8 @@ const VehicleMarker = ({ vehicle, isSelected, onMarkerClick, zIndexOffset = 0, l
         marker.setLatLng([lat, lng]);
       }
 
-      // Draw the "pouring" trail behind the vehicle while it animates
-      if (map && !isMultiMode) {
+      // Draw the "pouring" trail behind the vehicle while it animates (only when speed >= 7 km/h)
+      if (map && !isMultiMode && speed >= 7) {
         if (!pouringLine) {
           // Inner bright line
           pouringLine = L.polyline([[fromLat, fromLng], [lat, lng]], { color: "#38BDF8", weight: 3, opacity: 1 }).addTo(map);
@@ -744,7 +758,6 @@ const VehicleMarkersLayer = ({ vehicles, allSelected, onMarkerClick, liveRouteMe
             vehicle={safeVehicle}
             isSelected={isSelected}
             onMarkerClick={onMarkerClick}
-          suppressPopup={suppressPopup}
             suppressPopup={suppressPopup}
             zIndexOffset={zOffset}
             liveRouteMetrics={liveRouteMetrics}
@@ -912,7 +925,23 @@ const FleetMap = ({
   const { profile } = useProfile();
   const apiKey = profile?.api_key || '';
 
-  const [mapType, setMapType] = useState('google'); // 'google' or 'satellite'
+  const [mapType, setMapType] = useState(() => {
+    try {
+      return localStorage.getItem('ft_selected_map_type') || 'google';
+    } catch {
+      return 'google';
+    }
+  }); // 'google' or 'satellite'
+
+  const handleMapTypeChange = (nextType) => {
+    setMapType(nextType);
+    try {
+      localStorage.setItem('ft_selected_map_type', nextType);
+      window.dispatchEvent(new CustomEvent('ft-maptype-changed', { detail: nextType }));
+    } catch {
+      // Ignore storage failures in restricted contexts
+    }
+  };
 
 
 
@@ -944,7 +973,7 @@ const FleetMap = ({
         <span style={{ fontSize: '11px', fontWeight: 700, color: '#4d6076' }}>Map:</span>
         <select
           value={mapType}
-          onChange={(e) => setMapType(e.target.value)}
+          onChange={(e) => handleMapTypeChange(e.target.value)}
           style={{
             fontSize: '11px',
             fontWeight: 700,

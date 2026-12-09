@@ -2,8 +2,8 @@ import React, { useState, useMemo, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Truck, Activity, MapPin, Navigation, RefreshCw, AlertCircle, ChevronRight,
-  ChevronDown, ChevronLeft, Users2, X, AlertTriangle, User, Compass, Shield,
-  Cpu, Search, Maximize2, Minimize2, Fuel, Key, Battery, History, Info
+  ChevronDown, ChevronLeft, Users2, X, AlertTriangle, User, Shield,
+  Cpu, Search, Fuel, Key, Battery, History, Info
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useVehicles } from '../../hooks/useVehicles';
@@ -13,7 +13,6 @@ import DummyRazorpayModal from '../../components/modals/DummyRazorpayModal';
 import { formatSpeed, formatVoltage, formatDirection, formatFuel } from '../../utils/formatUtils';
 import { getRelativeTime, getVehicleExpiryStatus, formatLocalDate, formatVehicleExpiryAlertMessage } from '../../utils/dateUtils';
 import { getAddressFromCoordinates } from '../../utils/geocodeUtils';
-import { getDistance } from '../../utils/mapUtils';
 import { getVehicleStatus, getVehicleType, getNoDataThresholdHours, setNoDataThresholdHours, NO_DATA_OPTIONS } from '../../utils/markerUtils';
 import { hasVehicleFuelCapability } from '../../utils/licenseUtils';
 import { getVehicleTanksInfo } from '../../utils/tankUtils';
@@ -113,8 +112,6 @@ const CustomerDashboard = ({ setAppVehicles }) => {
     });
   }, [vehicles]);
 
-  const [isNearbyActive, setIsNearbyActive] = useState(false);
-  const [nearbyRadius, setNearbyRadius] = useState(5);
   const [liveRouteMetrics, setLiveRouteMetrics] = useState({});
 
   const fetchTodayMetrics = async () => {
@@ -268,26 +265,6 @@ const CustomerDashboard = ({ setAppVehicles }) => {
     if (!selectedVehicle) return null;
     return vehicles.find(v => v.id === selectedVehicle.id) || selectedVehicle;
   }, [vehicles, selectedVehicle]);
-
-  const nearbyVehicles = useMemo(() => {
-    if (!isNearbyActive || !currentSelected) return [];
-
-    return vehicles.filter(v => {
-      if (v.id === currentSelected.id) return false;
-      if (!v.lat || !v.lng || !currentSelected.lat || !currentSelected.lng) return false;
-
-      const dist = getDistance(
-        parseFloat(currentSelected.lat), parseFloat(currentSelected.lng),
-        parseFloat(v.lat), parseFloat(v.lng)
-      );
-
-      if (dist <= nearbyRadius) {
-        v._distance = dist;
-        return true;
-      }
-      return false;
-    }).sort((a, b) => (a._distance || 0) - (b._distance || 0));
-  }, [isNearbyActive, currentSelected, vehicles, nearbyRadius]);
 
   const warning = currentSelected && dismissedToastId !== currentSelected.id ? getExpiryWarning(currentSelected) : null;
 
@@ -880,66 +857,6 @@ const CustomerDashboard = ({ setAppVehicles }) => {
 
             </div>
           ))}
-
-          <button
-            onClick={() => setStatusFilter(null)}
-            style={{
-              padding: '6px 12px',
-              borderRadius: '20px',
-              border: statusFilter === null ? '2px solid #ea580c' : '1px solid #fed7aa',
-              background: statusFilter === null ? '#ea580c' : '#fff7ed',
-              color: statusFilter === null ? '#ffffff' : '#c2410c',
-              fontSize: '12px',
-              fontWeight: 700,
-              marginLeft: '4px',
-              flexShrink: 0,
-              cursor: 'pointer',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '6px',
-              transition: 'all 0.2s',
-              boxShadow: statusFilter === null ? '0 2px 8px rgba(234,88,12,0.3)' : 'none'
-            }}
-            title={statusFilter ? "Clear filter & Show all" : "Showing all vehicles"}
-          >
-            <span>Total</span>
-            <span style={{ fontFamily: 'monospace', fontWeight: 800 }}>{vehicles.length}</span>
-          </button>
-
-          <button
-            onClick={() => refetch()}
-            style={{
-              background: '#f9fafb', border: '1px solid #e5e7eb', color: '#6b7280',
-              cursor: 'pointer', display: 'flex', alignItems: 'center', padding: '7px',
-              borderRadius: '8px', marginLeft: '4px', flexShrink: 0
-            }}
-            title="Refresh"
-          >
-            <RefreshCw size={14} />
-          </button>
-
-          {/* Manual Fuel Entry Button */}
-          <button
-            onClick={() => {
-              setSelectedFuelVehicle(selectedVehicle || null);
-              setIsFuelEntryOpen(true);
-            }}
-            className="flex items-center gap-1.5 px-2.5 py-1.5 text-[11.5px] font-bold rounded-lg border border-orange-200 bg-orange-50 hover:bg-orange-100 text-orange-700 shadow-2xs transition-colors shrink-0 ml-1 cursor-pointer"
-            title="Log Fuel Entry for Vehicle"
-          >
-            <Fuel size={13} className="text-orange-600" />
-            <span>Log Fuel</span>
-          </button>
-
-          {/* Desktop Full Map / Show Fleet List Toggle */}
-          <button
-            onClick={() => setIsSidebarCollapsed(prev => !prev)}
-            className="hidden md:flex items-center gap-1.5 px-2.5 py-1.5 text-[11.5px] font-semibold rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 shadow-2xs transition-colors shrink-0 ml-1 cursor-pointer"
-            title={isSidebarCollapsed ? (vehicles.length === 1 ? "Show Vehicle" : "Show Fleet List") : "Collapse Fleet List (Full Map)"}
-          >
-            {isSidebarCollapsed ? <Minimize2 size={13} className="text-emerald-600" /> : <Maximize2 size={13} />}
-            <span>{isSidebarCollapsed ? (vehicles.length === 1 ? "Show Vehicle" : "Show Fleet") : "Full Map"}</span>
-          </button>
         </div>
       </div>
 
@@ -1409,12 +1326,10 @@ const CustomerDashboard = ({ setAppVehicles }) => {
           )}
 
           <FleetMap
-            vehicles={currentSelected ? (isNearbyActive ? [currentSelected, ...nearbyVehicles] : [currentSelected]) : mapVehicles}
+            vehicles={currentSelected ? [currentSelected] : mapVehicles}
             selectedVehicles={currentSelected ? [currentSelected] : []}
             onMarkerClick={(v) => setSelectedVehicle(v)}
             onMultiTrackClick={(v) => navigate(`/tracking?multitrack=${v.id}`)}
-            isNearbyActive={isNearbyActive}
-            nearbyRadius={nearbyRadius}
             followSelected={true}
             showRoute={!!currentSelected}
             liveRouteMetrics={liveRouteMetrics}
@@ -1474,106 +1389,6 @@ const CustomerDashboard = ({ setAppVehicles }) => {
               <span>Vehicles ({filtered.length})</span>
             </button>
           </div>
-
-          {/* ── Nearby Mode Controls ── */}
-          {vehicles.length > 1 && currentSelected && (
-            <div style={{
-              position: 'absolute',
-              bottom: window.innerWidth > 1250 ? '20px' : (window.innerWidth > 768 ? 'auto' : '65px'),
-              top: window.innerWidth > 1250 ? 'auto' : (window.innerWidth > 768 ? '105px' : 'auto'),
-              right: window.innerWidth > 768 ? '16px' : '12px',
-              left: window.innerWidth > 768 ? 'auto' : '12px',
-              zIndex: 1000,
-              background: 'rgba(255, 255, 255, 0.85)',
-              backdropFilter: 'blur(16px)',
-              WebkitBackdropFilter: 'blur(16px)',
-              border: '1px solid rgba(255, 255, 255, 0.7)',
-              borderRadius: '12px',
-              padding: '9px 12px',
-              boxShadow: '0 8px 24px rgba(0, 0, 0, 0.12)',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: '6px',
-              width: window.innerWidth > 768 ? '210px' : 'calc(100% - 24px)',
-              maxWidth: '220px'
-            }}>
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '16px' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  <Compass size={16} color="#3b82f6" />
-                  <span style={{ fontSize: '13px', fontWeight: 700, color: '#1f2937' }}>Nearby Vehicles</span>
-                </div>
-                <label style={{ display: 'flex', alignItems: 'center', cursor: 'pointer' }}>
-                  <input
-                    type="checkbox"
-                    checked={isNearbyActive}
-                    onChange={(e) => setIsNearbyActive(e.target.checked)}
-                    style={{ width: '16px', height: '16px', cursor: 'pointer', accentColor: '#3b82f6' }}
-                  />
-                </label>
-              </div>
-
-              {isNearbyActive && (
-                <>
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', borderTop: '1px solid rgba(0,0,0,0.1)', paddingTop: '8px', marginTop: '4px' }}>
-                    <span style={{ fontSize: '11px', color: '#6b7280', fontWeight: 600 }}>Radius:</span>
-                    <select
-                      value={nearbyRadius}
-                      onChange={(e) => setNearbyRadius(Number(e.target.value))}
-                      style={{ fontSize: '12px', padding: '4px 8px', borderRadius: '6px', border: '1px solid #d1d5db', outline: 'none', background: '#fff' }}
-                    >
-                      <option value={2}>2 km</option>
-                      <option value={5}>5 km</option>
-                      <option value={10}>10 km</option>
-                      <option value={20}>20 km</option>
-                      <option value={50}>50 km</option>
-                    </select>
-                  </div>
-
-                  <div className="tracking-scroll" style={{ maxHeight: '200px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '6px', marginTop: '8px', paddingRight: '4px' }}>
-                    {nearbyVehicles.length === 0 ? (
-                      <div style={{ fontSize: '11px', color: '#6b7280', textAlign: 'center', padding: '12px 0' }}>
-                        No vehicles found within {nearbyRadius}km
-                      </div>
-                    ) : (
-                      nearbyVehicles.map(v => (
-                        <div
-                          key={v.id}
-                          onClick={() => setSelectedVehicle(v)}
-                          style={{
-                            padding: '8px',
-                            background: '#f9fafb',
-                            borderRadius: '8px',
-                            border: '1px solid #e5e7eb',
-                            cursor: 'pointer',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'space-between'
-                          }}
-                        >
-                          <div style={{ minWidth: 0, flex: 1 }}>
-                            <div style={{ fontSize: '12px', fontWeight: 700, color: '#1f2937', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                              {v.name}
-                            </div>
-                            <div style={{ fontSize: '10px', color: '#6b7280', marginTop: '2px' }}>
-                              {v.plate || v.name}
-                            </div>
-                          </div>
-                          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', marginLeft: '8px' }}>
-                            <span style={{ fontSize: '12px', fontWeight: 800, color: '#3b82f6' }}>
-                              {v._distance.toFixed(1)} km
-                            </span>
-                            <span style={{ fontSize: '9px', fontWeight: 700, color: statusColors[getStatus(v)], marginTop: '2px', background: `${statusColors[getStatus(v)]}15`, padding: '2px 6px', borderRadius: '4px' }}>
-                              {statusLabels[getStatus(v)]}
-                            </span>
-                          </div>
-                        </div>
-                      ))
-                    )}
-                  </div>
-                </>
-              )}
-            </div>
-          )}
 
         </div>
       </div>
