@@ -361,6 +361,8 @@ const VehicleMarker = ({ vehicle, isSelected, onMarkerClick, zIndexOffset = 0, l
   const animFrameRef = useRef(null);
   const prevLatLngRef = useRef(null);
   const isMountedRef = useRef(false);
+  const lastPacketAtRef = useRef(0);
+  const packetGapRef = useRef(0);
 
   const status = getVehicleStatus(vehicle);
   const cfg = STATUS_CONFIG[status];
@@ -417,8 +419,18 @@ const VehicleMarker = ({ vehicle, isSelected, onMarkerClick, zIndexOffset = 0, l
     const fromLat = currentLatLng ? currentLatLng.lat : prev.lat;
     const fromLng = currentLatLng ? currentLatLng.lng : prev.lng;
 
-    // Use a brisk 800ms duration so the marker swiftly keeps up with the trail
-    const DURATION = 800;
+    // Glide to the new packet over (about) the time the packets are actually arriving, so the
+    // marker keeps moving at the vehicle's real pace and reaches the packet just as the next one
+    // is due. It never runs ahead of the last known position, so it cannot snap back.
+    const nowMs = performance.now();
+    if (lastPacketAtRef.current) {
+      const gap = nowMs - lastPacketAtRef.current;
+      if (gap > 300 && gap < 60000) {
+        packetGapRef.current = packetGapRef.current ? packetGapRef.current * 0.6 + gap * 0.4 : gap;
+      }
+    }
+    lastPacketAtRef.current = nowMs;
+    const DURATION = Math.min(12000, Math.max(1200, packetGapRef.current || 3000));
     const startTime = performance.now();
 
     let pouringLine = null;
@@ -447,20 +459,6 @@ const VehicleMarker = ({ vehicle, isSelected, onMarkerClick, zIndexOffset = 0, l
       }
 
       if (t < 1) {
-        animFrameRef.current = requestAnimationFrame(animate);
-      } else if (status === 'running' && speed > 0 && elapsed - DURATION < 5000) {
-        // Continue smooth dead-reckoning along course/speed for up to 5s between packets
-        const extraSec = (elapsed - DURATION) / 1000;
-        const distMeters = (speed / 3.6) * extraSec;
-        const rad = ((Number(course) || 0) * Math.PI) / 180;
-        const dLat = (distMeters * Math.cos(rad)) / 111320;
-        const dLng = (distMeters * Math.sin(rad)) / (111320 * Math.cos((targetLat * Math.PI) / 180));
-        const drLat = targetLat + dLat;
-        const drLng = targetLng + dLng;
-        if (marker && marker.setLatLng) {
-          marker.setLatLng([drLat, drLng]);
-        }
-        prevLatLngRef.current = { lat: drLat, lng: drLng };
         animFrameRef.current = requestAnimationFrame(animate);
       } else {
         animFrameRef.current = null;
