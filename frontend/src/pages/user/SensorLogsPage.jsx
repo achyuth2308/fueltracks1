@@ -129,7 +129,7 @@ const SensorLogsPage = () => {
 
       const params = {
         page,
-        limit: 5000,
+        limit: customParams?.limit ?? (activePreset === '2days' ? 20000 : 5000),
         startDate: sDate,
         endDate: eDate,
         startTime: sTime,
@@ -147,7 +147,7 @@ const SensorLogsPage = () => {
     } finally {
       setLoading(false);
     }
-  }, [id, startDate, endDate, startTime, endTime]);
+  }, [id, startDate, endDate, startTime, endTime, activePreset]);
 
   const applyPreset = (preset) => {
     setActivePreset(preset);
@@ -170,6 +170,15 @@ const SensorLogsPage = () => {
       setEndDate(yestStr);
       setEndTime('23:59');
       fetchMessages(1, { startDate: yestStr, endDate: yestStr, startTime: '00:00', endTime: '23:59' });
+    } else if (preset === '2days') {
+      // Yesterday 00:00 -> today 23:59; higher limit so two busy days aren't truncated at 5000 rows
+      const yestStr = toIso(new Date(now.getTime() - 86400000));
+      const today = toIso(now);
+      setStartDate(yestStr);
+      setStartTime('00:00');
+      setEndDate(today);
+      setEndTime('23:59');
+      fetchMessages(1, { startDate: yestStr, endDate: today, startTime: '00:00', endTime: '23:59', limit: 20000 });
     } else if (preset === 'last24h') {
       const yest = new Date(now.getTime() - 86400000);
       const sDate = toIso(yest);
@@ -228,79 +237,75 @@ const SensorLogsPage = () => {
     setTimeout(() => setCopiedHex(false), 2000);
   };
 
-  // Export to Excel / CSV
-  const handleExportExcel = () => {
-    if (messages.length === 0) return;
-    const exportData = messages.map((m, idx) => ({
-      No: idx + 1,
-      'Device IMEI': m.imei || vehicle?.imei || '—',
-      'Server Time': formatLocalTime(m.received_at),
-      'GPS Time': m.device_time ? formatLocalTime(m.device_time) : '—',
-      'GPS Fix': m.gpsValid === 'A' || m.parsed ? 'Valid' : 'No Fix',
-      'Latitude': m.lat != null ? m.lat : '—',
-      'Longitude': m.lng != null ? m.lng : '—',
-      'Speed (km/h)': m.speed != null ? m.speed : 0,
-      'Heading (deg)': m.direction != null ? `${m.direction}°` : '—',
-      'Ignition': m.ignition ? 'ON' : 'OFF',
-      'Fuel (L)': m.fuel != null ? `${m.fuel} L` : '—',
-      'Serial Port Data': m.serial || '—',
-      'Main Voltage (V)': m.voltage != null ? `${m.voltage} V` : '—',
-      'Backup Batt (%)': m.battery != null ? `${m.battery}%` : '—',
-      'Odometer (km)': m.odometer != null ? m.odometer : '—',
-      'Satellites': m.satellites != null ? m.satellites : '—',
-      'GSM CSQ': m.gsmSignal != null ? m.gsmSignal : '—',
-      'Cell ID': m.cellId || '—',
-      'LAC': m.lac || '—',
-      'Relay Output': m.output1 ? 'ACTIVE' : 'OFF',
-      'Alert': m.alertText || 'Normal',
-      'Packet Type': m.packet_type || 'UNKNOWN',
-      'Raw Packet Hex': m.raw_hex || m.raw || '—'
-    }));
-
-    const ws = XLSX.utils.json_to_sheet(exportData);
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, 'Device_Packets');
-    const safeName = (vehicle?.plate || vehicle?.name || id).replace(/[^a-zA-Z0-9_-]/g, '_');
-    XLSX.writeFile(wb, `device_logs_${safeName}_p${pagination.page}.xlsx`);
+  // Plain-text value of a column, mirroring renderCell so downloads match the on-screen table
+  const cellText = (key, m) => {
+    switch (key) {
+      case 'imei': return m.imei || vehicle?.imei || '—';
+      case 'received_at': return formatLocalTime(m.received_at);
+      case 'device_time': return m.device_time ? formatLocalTime(m.device_time) : '—';
+      case 'coords': return m.lat != null && m.lng != null ? `${m.lat}, ${m.lng}` : '—';
+      case 'speed': return m.speed != null ? `${m.speed} km/h` : '—';
+      case 'heading': return m.direction != null ? `${m.direction}°` : '—';
+      case 'ignition': return m.ignition ? 'ON' : 'OFF';
+      case 'fuel': return m.fuel != null ? `${m.fuel} L` : '—';
+      case 'voltage': return m.voltage != null ? `${m.voltage} V` : '—';
+      case 'battery': return m.battery != null ? `${m.battery}%` : '—';
+      case 'serial': return m.serial || '—';
+      case 'gps_fix': return m.gpsValid === 'A' || m.parsed ? 'Valid' : 'No Fix';
+      case 'odometer': return m.odometer != null ? `${Number(m.odometer).toLocaleString()} km` : '—';
+      case 'satellites': return m.satellites != null ? m.satellites : '—';
+      case 'gsm': return m.gsmSignal != null ? `${m.gsmSignal}/31` : '—';
+      case 'cell_lac': return m.cellId || m.lac ? `CID:${m.cellId || '—'} LAC:${m.lac || '—'}` : '—';
+      case 'relay': return m.output1 == null ? '—' : (m.output1 ? 'ACTIVE' : 'OFF');
+      case 'alert': return m.alertText || 'Normal';
+      case 'packet_type': return m.packet_type || 'DATA';
+      case 'raw_hex': return m.raw_hex || m.raw || '—';
+      default: return '';
+    }
   };
 
-  // Export to PDF
+  const exportFileBase = () => {
+    const safeName = (vehicle?.plate || vehicle?.name || id).replace(/[^a-zA-Z0-9_-]/g, '_');
+    return `device_logs_${safeName}_${startDate}_to_${endDate}`;
+  };
+
+  // Export to Excel — same columns, labels and order as the table (honours the Columns picker)
+  const handleExportExcel = () => {
+    if (messages.length === 0) return;
+    const exportData = messages.map((m, idx) => {
+      const row = { '#': idx + 1 };
+      activeCols.forEach((c) => { row[c.label] = cellText(c.key, m); });
+      return row;
+    });
+
+    const ws = XLSX.utils.json_to_sheet(exportData);
+    ws['!cols'] = [{ wch: 6 }, ...activeCols.map((c) => ({ wch: c.key === 'raw_hex' ? 90 : Math.max(14, c.label.length + 2) }))];
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Device_Logs');
+    XLSX.writeFile(wb, `${exportFileBase()}.xlsx`);
+  };
+
+  // Export to PDF — same columns, labels and order as the table
   const handleDownloadPDF = () => {
     if (messages.length === 0) return;
     const doc = new jsPDF('landscape');
     const vehicleLabel = vehicle?.plate || vehicle?.name || 'Vehicle';
+    doc.setFontSize(12);
     doc.text(`Device Logs — Telemetry Packets (${vehicleLabel})`, 14, 12);
     doc.setFontSize(9);
-    doc.text(`Vehicle: ${vehicleLabel} | IMEI: ${vehicle?.imei || messages[0]?.imei || '—'} | Protocol: ${vehicle?.device_version || vehicle?.device_model || '—'} | Generated: ${formatLocalTime(new Date().toISOString())}`, 14, 18);
+    doc.text(`Vehicle: ${vehicleLabel} | IMEI: ${vehicle?.imei || messages[0]?.imei || '—'} | Protocol: ${vehicle?.device_version || vehicle?.device_model || '—'} | Range: ${startDate} ${startTime} to ${endDate} ${endTime} | Generated: ${formatLocalTime(new Date().toISOString())}`, 14, 18);
 
-    const tableColumn = [
-      'IMEI', 'Server Time', 'GPS Time', 'Fix', 'Speed', 'Ignition',
-      'Fuel', 'Voltage', 'Batt', 'Sat', 'Packet Type'
-    ];
-    const tableRows = messages.map((m) => [
-      m.imei || vehicle?.imei || '—',
-      formatLocalTime(m.received_at),
-      m.device_time ? formatLocalTime(m.device_time) : '—',
-      m.gpsValid === 'A' || m.parsed ? 'Valid' : 'No Fix',
-      `${m.speed || 0} km/h`,
-      m.ignition ? 'ON' : 'OFF',
-      m.fuel != null ? `${m.fuel} L` : '—',
-      m.voltage != null ? `${m.voltage}V` : '—',
-      m.battery != null ? `${m.battery}%` : '—',
-      m.satellites || '—',
-      m.packet_type || '—'
-    ]);
-
+    const rawIdx = activeCols.findIndex((c) => c.key === 'raw_hex') + 1; // +1 for the leading '#'
     autoTable(doc, {
-      head: [tableColumn],
-      body: tableRows,
+      head: [['#', ...activeCols.map((c) => c.label)]],
+      body: messages.map((m, idx) => [idx + 1, ...activeCols.map((c) => cellText(c.key, m))]),
       startY: 22,
-      styles: { fontSize: 8 },
-      headStyles: { fillColor: [249, 115, 22] }
+      styles: { fontSize: 7, cellPadding: 1.5, overflow: 'linebreak' },
+      headStyles: { fillColor: [249, 115, 22] },
+      columnStyles: rawIdx > 0 ? { [rawIdx]: { cellWidth: 95, font: 'courier', fontSize: 6, textColor: [234, 88, 12] } } : {}
     });
 
-    const safeName = (vehicle?.plate || vehicle?.name || id).replace(/[^a-zA-Z0-9_-]/g, '_');
-    doc.save(`device_logs_${safeName}_page${pagination.page}.pdf`);
+    doc.save(`${exportFileBase()}.pdf`);
   };
 
   const activeCols = useMemo(() => columns.filter((c) => c.visible), [columns]);
@@ -615,6 +620,7 @@ const SensorLogsPage = () => {
             {[
               { id: 'today', label: 'Today' },
               { id: 'yesterday', label: 'Yesterday' },
+              { id: '2days', label: 'Today + Yesterday' },
               { id: 'last24h', label: 'Last 24h' }
             ].map(p => (
               <button
