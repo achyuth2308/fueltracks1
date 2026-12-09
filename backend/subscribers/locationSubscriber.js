@@ -8,6 +8,7 @@
 const { redis, createSubscriber } = require('../config/redis');
 const VehicleModel = require('../models/vehicleModel');
 const GpsModel = require('../models/gpsModel');
+const liveFuelGuard = require('../utils/liveFuelGuard');
 const GeofenceModel = require('../models/geofenceModel');
 const RouteModel = require('../models/routeModel');
 const db = require('../config/db');
@@ -970,7 +971,10 @@ async function start(io) {
            : (prevState && prevState.fuel != null && !isNaN(prevState.fuel) ? parseFloat(prevState.fuel) : finalFuelLiters);
 
          const currentSpeed = speed != null ? parseFloat(speed) : 0;
-         if (currentSpeed > 6.0) {
+         // Sensor dropout guard: a lone 0 L / wild reading must not drag the displayed fuel down and back up
+         if (liveFuelGuard.shouldHold(vehicleId, finalFuelLiters, prevFilt, currentSpeed, vehicleTankCapacity)) {
+           liveFilteredFuel = prevFilt;
+         } else if (currentSpeed > 6.0) {
            // Vehicle driving on highway: anti-slosh exponential smoothing to reject liquid wave ripples
            liveFilteredFuel = Math.round(((0.25 * finalFuelLiters) + (0.75 * prevFilt)) * 100) / 100;
          } else if (finalIgnition === false) {
