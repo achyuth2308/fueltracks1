@@ -248,13 +248,29 @@ const VehicleRouteAndFit = ({ selectedVehicle, selectedVehicles = [], vehicles =
 
       // Delay drawing the permanent trail by the exact duration of the marker animation (800ms).
       // While it's delayed, the VehicleMarker draws a temporary animated "pouring" line.
-      const delay = isNewVehicle ? 0 : 800;
+      // Trail points are now committed only when the marker has actually REACHED them (like the
+      // mobile app's confirmed trail): VehicleMarker calls map._ftReached(id, lat, lng) when its glide
+      // arrives (or is cut short by the next packet), so the trail can never run ahead of the marker.
+      map._ftReached = (id, rLat, rLng) => {
+        if (id !== targetId || !(liveSpeed >= 7)) return;
+        setRoutePoints(prev => {
+          const last = prev[prev.length - 1];
+          if (!last || last.lat !== rLat || last.lng !== rLng) return [...prev, { lat: rLat, lng: rLng }];
+          return prev;
+        });
+        setLiveTrail(prev => {
+          const nextList = [...prev, [rLat, rLng]];
+          if (nextList.length > 10) nextList.shift();
+          return nextList;
+        });
+      };
+
+      const delay = 0;
 
       timeoutId = setTimeout(() => {
+        if (!isNewVehicle) return; // existing vehicle: marker glide commits the trail
         if (!isMovingTrailSpeed) {
-          if (isNewVehicle) {
-            setLiveTrail([]);
-          }
+          setLiveTrail([]);
           return;
         }
 
@@ -430,8 +446,19 @@ const VehicleMarker = ({ vehicle, isSelected, onMarkerClick, zIndexOffset = 0, l
       }
     }
     lastPacketAtRef.current = nowMs;
-    // Slightly longer than the gap so the next packet restarts the glide before it stops (continuous motion)
-    const DURATION = Math.min(12000, Math.max(1200, (packetGapRef.current || 3000) * 1.15));
+    // Mobile-app parity: glide time = distance / speed (kinematic), clamped 2-10 s, but never longer
+    // than ~1.3x the real packet gap so the marker cannot fall further and further behind.
+    const dLatM = (targetLat - fromLat) * 111320;
+    const dLngM = (targetLng - fromLng) * 111320 * Math.cos((targetLat * Math.PI) / 180);
+    const strideMeters = Math.sqrt(dLatM * dLatM + dLngM * dLngM);
+    let DURATION;
+    if (speed >= 1.5) {
+      const kinematicMs = (strideMeters / (Math.max(1.5, speed / 3.6))) * 1000;
+      const gapCap = packetGapRef.current ? packetGapRef.current * 1.3 : 10000;
+      DURATION = Math.min(10000, Math.max(2000, Math.min(kinematicMs, Math.max(2000, gapCap))));
+    } else {
+      DURATION = 600;
+    }
     const startTime = performance.now();
 
     let pouringLine = null;
@@ -475,6 +502,7 @@ const VehicleMarker = ({ vehicle, isSelected, onMarkerClick, zIndexOffset = 0, l
       } else {
         animFrameRef.current = null;
         prevLatLngRef.current = { lat: targetLat, lng: targetLng };
+        if (map && map._ftReached) map._ftReached(vehicle.id, targetLat, targetLng);
         // Clean up the temporary pouring line (the permanent route line takes over now)
         if (pouringLine) {
           pouringLine.remove();
@@ -490,6 +518,9 @@ const VehicleMarker = ({ vehicle, isSelected, onMarkerClick, zIndexOffset = 0, l
       if (animFrameRef.current) {
         cancelAnimationFrame(animFrameRef.current);
         animFrameRef.current = null;
+        // Glide was cut short by the next packet: commit the point the marker actually reached
+        const cur = marker && marker.getLatLng && marker.getLatLng();
+        if (cur && map && map._ftReached) map._ftReached(vehicle.id, cur.lat, cur.lng);
       }
       if (pouringLine) {
         pouringLine.remove();
