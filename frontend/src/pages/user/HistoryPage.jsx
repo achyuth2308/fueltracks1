@@ -3,7 +3,7 @@ import CustomDatePicker from '../../components/ui/CustomDatePicker';
 import SearchableSelect from '../../components/ui/SearchableSelect';
 import { formatLocalDate, formatLocalTime } from '../../utils/dateUtils';
 import { useParams, useNavigate } from 'react-router-dom';
-import { Loader2, Play, Pause, Square, ChevronRight, ChevronLeft, Info, Link as LinkIcon, Download, ArrowLeft, Shield, Check, Search, Truck } from 'lucide-react';
+import { Loader2, Play, Pause, Square, ChevronRight, ChevronLeft, Info, Link as LinkIcon, Download, ArrowLeft, Shield, Check } from 'lucide-react';
 import * as vehicleApi from '../../api/vehicleApi';
 import { useVehicles } from '../../hooks/useVehicles';
 import axiosInstance, { adminApi } from '../../api/axios';
@@ -107,9 +107,8 @@ const HistoryPage = ({ setAppVehicles }) => {
   const [vehicle, setVehicle] = useState(null);
   const [allGroups, setAllGroups] = useState([]);
   const [allVehicles, setAllVehicles] = useState([]);
-  const { vehicles: hookVehicles } = useVehicles();
+  const { vehicles: hookVehicles, groups: hookGroups } = useVehicles();
   const [selectedGroupId, setSelectedGroupId] = useState('');
-  const [leftSearch, setLeftSearch] = useState('');
 
   const [points, setPoints] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -398,16 +397,28 @@ const HistoryPage = ({ setAppVehicles }) => {
     fetchInitialData();
   }, [id]);
 
-  // Filter vehicles by selected group (All Groups = '' shows all vehicles)
+  // Show ONLY groups associated with the logged-in user (never unassigned vehicle groups from other users)
   const baseVehicles = allVehicles.length > 0 ? allVehicles : hookVehicles;
-  const displayedVehicles = selectedGroupId
-    ? baseVehicles.filter(v => {
-        const targetGroupName = allGroups.find(g => String(g.id) === String(selectedGroupId))?.name;
-        const matchGroupArr = Array.isArray(v.groups) && v.groups.some(g => String(g.id) === String(selectedGroupId));
-        const matchGroupName = targetGroupName && v.group_name && v.group_name.includes(targetGroupName);
-        return matchGroupArr || matchGroupName;
-      })
-    : baseVehicles;
+  const effectiveGroups = useMemo(() => {
+    const source = allGroups.length > 0 ? allGroups : hookGroups;
+    return [...source].sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
+  }, [allGroups, hookGroups]);
+
+  // Filter vehicles by selected group (All Groups = '' shows all vehicles)
+  const displayedVehicles = useMemo(() => {
+    if (!selectedGroupId) return baseVehicles;
+    const selectedGroup = effectiveGroups.find(g => String(g.id) === String(selectedGroupId));
+    const targetGroupName = selectedGroup?.name ? selectedGroup.name.trim().toLowerCase() : null;
+    return baseVehicles.filter(v => {
+      const matchGroupArr = Array.isArray(v.groups) && v.groups.some(g => String(g.id) === String(selectedGroupId));
+      const matchGroupId = v.group_id != null && String(v.group_id) === String(selectedGroupId);
+      const matchGroupName = targetGroupName && typeof v.group_name === 'string' && v.group_name
+        .split(',')
+        .map(s => s.trim().toLowerCase())
+        .includes(targetGroupName);
+      return matchGroupArr || matchGroupId || matchGroupName;
+    });
+  }, [baseVehicles, selectedGroupId, effectiveGroups]);
 
   const fetchRouteHistory = async (overrideStart, overrideEnd) => {
     const isExpired = vehicle?.licence_expire_date && new Date(vehicle.licence_expire_date) < new Date();
@@ -780,157 +791,6 @@ const HistoryPage = ({ setAppVehicles }) => {
           Back
         </button>
 
-        {/* Floating Left Fleet Vehicles Selector */}
-        {(displayedVehicles.length > 0 || hookVehicles.length > 0) && (
-        <div
-          className="hidden md:flex flex-col"
-          style={{
-            position: 'absolute',
-            top: '62px',
-            left: '16px',
-            width: '280px',
-            maxHeight: 'calc(100% - 82px)',
-            background: 'rgba(255, 255, 255, 0.95)',
-            backdropFilter: 'blur(12px)',
-            WebkitBackdropFilter: 'blur(12px)',
-            borderRadius: '16px',
-            border: '1px solid rgba(226, 232, 240, 0.9)',
-            boxShadow: '0 12px 32px rgba(15, 23, 42, 0.14)',
-            zIndex: 1000,
-            overflow: 'hidden',
-            fontFamily: "'Inter', system-ui, sans-serif"
-          }}
-        >
-          <div style={{ padding: '10px 12px 8px', borderBottom: '1px solid #F1F5F9' }}>
-            <div style={{ fontSize: '11.5px', fontWeight: 800, color: '#0F172A', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-              Fleet Vehicles
-            </div>
-            <div style={{ fontSize: '10.5px', color: '#64748B', fontWeight: 600, marginTop: '1px', marginBottom: '8px' }}>
-              {(displayedVehicles.length > 0 ? displayedVehicles : hookVehicles).length} {(displayedVehicles.length > 0 ? displayedVehicles : hookVehicles).length === 1 ? 'vehicle' : 'vehicles'}{allGroups.length > 0 ? ` • ${allGroups.length} ${allGroups.length === 1 ? 'group' : 'groups'}` : ''}
-            </div>
-            <div style={{ position: 'relative' }}>
-              <Search size={12} color="#94A3B8" style={{ position: 'absolute', left: '9px', top: '50%', transform: 'translateY(-50%)' }} />
-              <input
-                type="text"
-                placeholder="Search vehicle..."
-                value={leftSearch}
-                onChange={(e) => setLeftSearch(e.target.value)}
-                style={{
-                  width: '100%',
-                  padding: '5px 8px 5px 28px',
-                  borderRadius: '8px',
-                  border: '1px solid #E2E8F0',
-                  background: '#F8FAFC',
-                  fontSize: '11.5px',
-                  outline: 'none',
-                  color: '#0F172A',
-                  boxSizing: 'border-box'
-                }}
-              />
-            </div>
-          </div>
-          {allGroups.length > 0 && (
-            <div style={{
-              display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-              padding: '7px 12px', background: '#F8FAFC', borderBottom: '1px solid #E2E8F0'
-            }}>
-              {allGroups.length > 1 ? (
-                <select
-                  value={selectedGroupId}
-                  onChange={(e) => setSelectedGroupId(e.target.value)}
-                  style={{
-                    fontSize: '11.5px', fontWeight: 800, color: '#0F172A',
-                    background: '#FFFFFF', border: '1px solid #CBD5E1', borderRadius: '6px',
-                    padding: '2px 6px', outline: 'none', maxWidth: '150px', cursor: 'pointer'
-                  }}
-                >
-                  <option value="">All Groups</option>
-                  {allGroups.map(g => (
-                    <option key={g.id} value={g.id}>{g.name}</option>
-                  ))}
-                </select>
-              ) : (
-                <span style={{ fontSize: '11.5px', fontWeight: 800, color: '#0F172A', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                  {allGroups[0].name}
-                </span>
-              )}
-              <div style={{ display: 'flex', alignItems: 'center', gap: '5px', flexShrink: 0 }}>
-                <span style={{ fontSize: '10px', fontWeight: 700, color: '#475569', background: '#FFFFFF', border: '1px solid #E2E8F0', padding: '1px 7px', borderRadius: '999px' }}>
-                  {(displayedVehicles.length > 0 ? displayedVehicles : hookVehicles).length} vehs
-                </span>
-                <span style={{ fontSize: '10px', fontWeight: 700, color: '#16A34A', background: '#F0FDF4', border: '1px solid #BBF7D0', padding: '1px 7px', borderRadius: '999px' }}>
-                  • {(displayedVehicles.length > 0 ? displayedVehicles : hookVehicles).length}
-                </span>
-              </div>
-            </div>
-          )}
-          <div style={{ overflowY: 'auto', padding: '6px' }}>
-            {(displayedVehicles.length > 0 ? displayedVehicles : hookVehicles)
-              .filter(v => !leftSearch.trim() || (v.name || '').toLowerCase().includes(leftSearch.toLowerCase()))
-              .map(v => {
-                const isSel = v.id === id;
-                const spd = Number(v.current_speed || 0);
-                const isRunning = v.current_ignition && spd > 0;
-                const isIdle = v.current_ignition && spd === 0;
-                const statusLabel = isRunning ? 'Running' : (isIdle ? 'Idle' : 'Parked');
-                const statusColor = isRunning ? '#10B981' : (isIdle ? '#F59E0B' : '#64748B');
-                const statusBg = isRunning ? '#ECFDF5' : (isIdle ? '#FFFBEB' : '#F1F5F9');
-                return (
-                  <div
-                    key={v.id}
-                    onClick={() => navigate(`/vehicles/${v.id}/history`)}
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      gap: '8px',
-                      padding: '8px 10px',
-                      borderBottom: '1px solid #F1F5F9',
-                      cursor: 'pointer',
-                      background: isSel ? '#ECFDF5' : '#FFFFFF',
-                      borderLeft: isSel ? '3px solid #059669' : '3px solid transparent',
-                      transition: 'all 0.15s ease'
-                    }}
-                  >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
-                      <div style={{
-                        width: '30px', height: '30px', borderRadius: '8px',
-                        background: isSel ? '#D1FAE5' : '#F1F5F9',
-                        display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0
-                      }}>
-                        <Truck size={14} color={isSel ? '#059669' : '#10B981'} />
-                      </div>
-                      <div style={{ minWidth: 0 }}>
-                        <div style={{
-                          fontSize: '12px', fontWeight: 800,
-                          color: isSel ? '#065F46' : '#0F172A',
-                          whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis'
-                        }}>
-                          {v.name}
-                        </div>
-                        <div style={{ fontSize: '10.5px', color: '#64748B', fontWeight: 500 }}>
-                          {Math.round(spd)} km/h • {v.last_seen ? 'Live' : 'Offline'}
-                        </div>
-                      </div>
-                    </div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexShrink: 0 }}>
-                      <span style={{
-                        display: 'inline-flex', alignItems: 'center', gap: '4px',
-                        padding: '2px 7px', borderRadius: '999px',
-                        background: statusBg, color: statusColor,
-                        fontSize: '10px', fontWeight: 700, border: `1px solid ${statusColor}30`
-                      }}>
-                        <span style={{ width: '5px', height: '5px', borderRadius: '50%', background: statusColor }} />
-                        {statusLabel}
-                      </span>
-                      <ChevronRight size={12} color="#94A3B8" />
-                    </div>
-                  </div>
-                );
-              })}
-          </div>
-        </div>
-        )}
         {loading && (
           <div style={{ position: 'absolute', inset: 0, background: 'rgba(255,255,255,0.7)', backdropFilter: 'blur(4px)', zIndex: 10, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center' }}>
             <Loader2 size={32} color="#0EA5E9" className="animate-spin" style={{ marginBottom: '16px' }} />
@@ -948,7 +808,7 @@ const HistoryPage = ({ setAppVehicles }) => {
             isPlaying={isPlaying}
             onSetGeofence={handleOpenGeofenceModal}
             selectedStoppage={selectedStoppage}
-            rightPanelWidth={isRightPanelOpen ? 570 : 0}
+            rightPanelWidth={isRightPanelOpen ? 620 : 0}
             vehicleLastKnownPosition={
               vehicle && vehicle.lat != null && vehicle.lng != null
                 ? { lat: vehicle.lat, lng: vehicle.lng }
@@ -979,7 +839,7 @@ const HistoryPage = ({ setAppVehicles }) => {
           const fuelMeters = showFuelGauge ? getRoutePointFuelMeters(vehicle, activePoint, points) : [];
 
           return (
-            <div style={{ position: 'absolute', bottom: '16px', left: '16px', zIndex: 999, background: 'rgba(255, 255, 255, 0.9)', borderRadius: '10px', padding: '10px 14px', boxShadow: '0 4px 14px rgba(0,0,0,0.15)', display: 'flex', gap: '16px', border: '1px solid #D1D5DB', maxWidth: 'calc(100% - 32px)', overflowX: 'auto' }}>
+            <div id="history-gauges-box" style={{ position: 'absolute', bottom: '16px', left: '16px', zIndex: 999, background: 'rgba(255, 255, 255, 0.9)', borderRadius: '10px', padding: '10px 14px', boxShadow: '0 4px 14px rgba(0,0,0,0.15)', display: 'flex', gap: '16px', border: '1px solid #D1D5DB', maxWidth: 'calc(100% - 32px)', overflowX: 'auto' }}>
               {/* Speed Gauge: 0-200 km/h, Green (0-60), Yellow (60-80), Red (80+) */}
               {renderSemiCircle(activePoint.speed || 0, 200, 'Speed', 'Km/h', [
                 { max: 30, color: '#22c55e' },
@@ -1026,7 +886,7 @@ const HistoryPage = ({ setAppVehicles }) => {
                 <SearchableSelect
                   value={selectedGroupId}
                   onChange={(val) => setSelectedGroupId(val)}
-                  options={[{ value: '', label: 'All Groups' }, ...allGroups.map(g => ({ value: g.id, label: g.name }))]}
+                  options={effectiveGroups.map(g => ({ value: g.id, label: g.name }))}
                   placeholder="All Groups"
                   searchPlaceholder="Search group..."
                   usePortal={true}
@@ -1040,12 +900,13 @@ const HistoryPage = ({ setAppVehicles }) => {
                   value={id || ''}
                   onChange={(val) => { if (val) navigate(`/vehicles/${val}/history`); }}
                   options={
-                    displayedVehicles.length === 0
-                      ? [{ value: id || '', label: vehicle?.name || 'Select Vehicle' }]
-                      : displayedVehicles.map(v => ({ value: v.id, label: v.name }))
+                    displayedVehicles.length > 0
+                      ? displayedVehicles.map(v => ({ value: v.id, label: v.name }))
+                      : (!selectedGroupId && vehicle ? [{ value: id || '', label: vehicle.name || 'Select Vehicle' }] : [])
                   }
                   placeholder="Select Vehicle"
                   searchPlaceholder="Search vehicle..."
+                  emptyMessage="No vehicles in this group"
                   usePortal={true}
                   style={{ width: '190px' }}
                   triggerStyle={{ padding: '7px 12px', fontSize: '12.5px', borderRadius: '8px', minHeight: '36px' }}

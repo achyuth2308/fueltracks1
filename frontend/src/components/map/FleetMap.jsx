@@ -519,9 +519,11 @@ const VehicleMarker = ({ vehicle, isSelected, onMarkerClick, zIndexOffset = 0, l
         className="legacy-style-popup"
         closeButton={true}
         offset={[0, -5]}
-        autoPan={false}
+        autoPan={true}
+        autoPanPaddingTopLeft={[20, 20]}
+        autoPanPaddingBottomRight={[20, 130]}
       >
-        <div style={{ minWidth: '250px', fontFamily: "'Inter', system-ui, -apple-system, sans-serif", fontSize: '11px', padding: '2px 0' }}>
+        <div style={{ minWidth: '340px', fontFamily: "'Inter', system-ui, -apple-system, sans-serif", fontSize: '10px', padding: '2px 0' }}>
           {/* Modern Header */}
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', paddingBottom: '6px', marginBottom: '6px', borderBottom: '1px solid #E2E8F0' }}>
             <span style={{ fontSize: '13px', fontWeight: 800, color: '#0F172A', letterSpacing: '0.01em' }}>{vehicle.name}</span>
@@ -541,7 +543,7 @@ const VehicleMarker = ({ vehicle, isSelected, onMarkerClick, zIndexOffset = 0, l
           )}
 
           {/* Table Grid matching Screenshot */}
-          <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', lineHeight: '1.6' }}>
+          <table className="vd-two" style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', lineHeight: '1.5' }}>
             <tbody>
               <tr>
                 <td style={{ color: '#64748b', fontWeight: 600, padding: '2.5px 0', width: '105px' }}>Today Distance</td>
@@ -1071,6 +1073,11 @@ const FleetMap = ({
 
       <style dangerouslySetInnerHTML={{
         __html: `
+          .vd-two tbody { display: grid !important; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 14px; align-items: start; }
+          .vd-two tbody > tr { display: flex !important; align-items: baseline; gap: 6px; min-width: 0; border-bottom: 1px dashed #E2E8F0; }
+          .vd-two td { width: auto !important; padding: 2px 0 !important; white-space: normal; line-height: 1.35; }
+          .vd-two td:first-child { flex: 0 0 auto; }
+          .vd-two td:last-child { flex: 1 1 auto; min-width: 0; text-align: right; word-break: break-word; }
           .legacy-style-popup .leaflet-popup-content-wrapper {
             background: #ffffff !important;
             border: 1px solid #e2e8f0 !important;

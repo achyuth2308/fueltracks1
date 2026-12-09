@@ -33,7 +33,7 @@ const LocationDisplay = ({ lat, lng, compact = false }) => {
         title={address}
         style={{
           display: 'flex',
-          alignItems: 'center',
+          alignItems: 'flex-start',
           gap: '5px',
           marginTop: '5px',
           paddingTop: '5px',
@@ -41,16 +41,15 @@ const LocationDisplay = ({ lat, lng, compact = false }) => {
           minWidth: 0
         }}
       >
-        <MapPin size={12} color="#64748B" style={{ flexShrink: 0 }} />
+        <MapPin size={12} color="#64748B" style={{ flexShrink: 0, marginTop: '1px' }} />
         <span
           style={{
             fontWeight: 600,
             color: '#475569',
             fontSize: '10px',
-            lineHeight: '1.25',
-            whiteSpace: 'nowrap',
-            overflow: 'hidden',
-            textOverflow: 'ellipsis',
+            lineHeight: '1.3',
+            whiteSpace: 'normal',
+            wordBreak: 'break-word',
             flex: 1,
             textAlign: 'left'
           }}

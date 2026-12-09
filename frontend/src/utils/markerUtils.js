@@ -340,10 +340,14 @@ export const createTopDownVehicleIcon = (vehicle = {}, overrideOptions = {}) => 
   const type = overrideOptions.type || getVehicleType(vehicle);
   const heading = Number.isFinite(Number(overrideOptions.heading)) ? Number(overrideOptions.heading) : 0;
 
+  // 3D look: ground shadow under the vehicle + the SVG tilted in perspective (heading still rotates on top)
   const html =
-    '<div style="width:44px;height:44px;display:flex;align-items:center;justify-content:center;pointer-events:auto;">' +
+    '<div style="width:44px;height:44px;position:relative;display:flex;align-items:center;justify-content:center;pointer-events:auto;">' +
+    '<div style="position:absolute;left:10px;top:31px;width:24px;height:7px;border-radius:50%;background:radial-gradient(rgba(15,23,42,0.5),rgba(15,23,42,0));filter:blur(1px);"></div>' +
     '<div class="topdown-vehicle-rotator" style="width:44px;height:44px;display:flex;align-items:center;justify-content:center;transform:rotate(' + heading + 'deg);transform-origin:center center;will-change:transform;">' +
+    '<div style="transform:perspective(120px) rotateX(22deg);transform-origin:center 70%;">' +
     getTopDownVehicleSvg(type, color) +
+    '</div>' +
     '</div>' +
     '</div>';
 

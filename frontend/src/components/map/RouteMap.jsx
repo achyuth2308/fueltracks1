@@ -19,19 +19,25 @@ const isValidCoord = (lat, lng) => {
     lo > 68.0 && lo < 98.0;
 };
 
-const getShiftedMapCenter = (map, lat, lng, zoomLevel, rightPanelWidth = 0, isStoppageOpen = false) => {
+const getShiftedMapCenter = (map, lat, lng, zoomLevel, rightPanelWidth = 0, isStoppageOpen = false, leftPanelWidth = 0) => {
   const mapSize = map.getSize();
-  const effectiveRight = Math.min(rightPanelWidth, Math.max(0, mapSize.x - 240));
-  const leftStopOffset = isStoppageOpen ? Math.min(195, Math.max(0, mapSize.x - effectiveRight - 180)) : 0;
-  const shiftX = (effectiveRight - leftStopOffset) / 2;
+  const isDesktop = typeof window === 'undefined' || window.innerWidth >= 768;
+  const activeLeft = isDesktop ? leftPanelWidth : 0;
+  const effectiveRight = Math.min(rightPanelWidth, Math.max(0, mapSize.x - 260));
+  const leftClear = activeLeft > 0
+    ? Math.min(activeLeft, Math.max(0, mapSize.x - effectiveRight - 220))
+    : (isStoppageOpen ? Math.min(215, Math.max(0, mapSize.x - effectiveRight - 220)) : 0);
+  const shiftX = (effectiveRight - leftClear) / 2;
+  const shiftY = isStoppageOpen && activeLeft > 0 ? -85 : -30;
   const projected = map.project([lat, lng], zoomLevel);
-  return map.unproject(L.point(projected.x + shiftX, projected.y - 35), zoomLevel);
+  return map.unproject(L.point(projected.x + shiftX, projected.y + shiftY), zoomLevel);
 };
 
 // Recenter Map initially or when paused / row-clicked (keeps map steady during playback so the vehicle moves)
-const RecenterMap = ({ activePoint, points, isPlaying, rightPanelWidth = 0, isStoppageOpen = false }) => {
+const RecenterMap = ({ activePoint, points, isPlaying, rightPanelWidth = 0, leftPanelWidth = 0, isStoppageOpen = false }) => {
   const map = useMap();
   const prevRightRef = useRef(rightPanelWidth);
+  const prevLeftRef = useRef(leftPanelWidth);
   const prevStopRef = useRef(isStoppageOpen);
   const hasCenteredInitialRef = useRef(false);
 
@@ -42,6 +48,7 @@ const RecenterMap = ({ activePoint, points, isPlaying, rightPanelWidth = 0, isSt
 
     if (!targetPoint) {
       prevRightRef.current = rightPanelWidth;
+      prevLeftRef.current = leftPanelWidth;
       prevStopRef.current = isStoppageOpen;
       return;
     }
@@ -50,8 +57,9 @@ const RecenterMap = ({ activePoint, points, isPlaying, rightPanelWidth = 0, isSt
     const lng = parseFloat(targetPoint.lng);
     const currentZoom = map.getZoom();
     const targetZoom = 16;
-    const panelToggled = rightPanelWidth !== prevRightRef.current || isStoppageOpen !== prevStopRef.current;
+    const panelToggled = rightPanelWidth !== prevRightRef.current || leftPanelWidth !== prevLeftRef.current || isStoppageOpen !== prevStopRef.current;
     prevRightRef.current = rightPanelWidth;
+    prevLeftRef.current = leftPanelWidth;
     prevStopRef.current = isStoppageOpen;
 
     // Once centered, keep the map completely steady while playing so the vehicle visibly drives across the map
@@ -63,7 +71,9 @@ const RecenterMap = ({ activePoint, points, isPlaying, rightPanelWidth = 0, isSt
     if (hasCenteredInitialRef.current && !panelToggled) {
       const pt = map.latLngToContainerPoint([lat, lng]);
       const sz = map.getSize();
-      const leftPad = (isStoppageOpen ? 195 : 10) + 30;
+      const isDesktop = typeof window === 'undefined' || window.innerWidth >= 768;
+      const activeLeft = isDesktop ? leftPanelWidth : 0;
+      const leftPad = (activeLeft > 0 ? activeLeft : (isStoppageOpen ? 215 : 10)) + 30;
       const rightPad = sz.x - Math.min(rightPanelWidth, Math.max(0, sz.x - 240)) - 30;
       if (pt.x >= leftPad && pt.x <= rightPad && pt.y >= 30 && pt.y <= sz.y - 110) {
         return;
@@ -73,11 +83,11 @@ const RecenterMap = ({ activePoint, points, isPlaying, rightPanelWidth = 0, isSt
     const nextZoom = hasCenteredInitialRef.current ? currentZoom : Math.min(Math.max(currentZoom, targetZoom), 17);
     hasCenteredInitialRef.current = true;
     map.setView(
-      getShiftedMapCenter(map, lat, lng, nextZoom, rightPanelWidth, isStoppageOpen),
+      getShiftedMapCenter(map, lat, lng, nextZoom, rightPanelWidth, isStoppageOpen, leftPanelWidth),
       nextZoom,
       { animate: true, duration: 0.4 }
     );
-  }, [activePoint, points, isPlaying, map, rightPanelWidth, isStoppageOpen]);
+  }, [activePoint, points, isPlaying, map, rightPanelWidth, leftPanelWidth, isStoppageOpen]);
 
   return null;
 };
@@ -185,6 +195,7 @@ const PlaybackVehicleMarker = ({
   playbackSpeed,
   activeMarkerRef,
   rightPanelWidth = 0,
+  leftPanelWidth = 0,
   isStoppageOpen = false,
 }) => {
   const map = useMap();
@@ -200,52 +211,119 @@ const PlaybackVehicleMarker = ({
   const activeBaseLineRef = useRef(null);
   const renderedIdxRef = useRef(-1);
   const lastValidPointsRef = useRef(null);
-  const layoutRef = useRef({ rightPanelWidth, isStoppageOpen });
+  const layoutRef = useRef({ rightPanelWidth, leftPanelWidth, isStoppageOpen });
 
-  // Position the telemetry card directly with the vehicle, clamped strictly inside the visible open map area
+  // Position the telemetry card beside the vehicle while avoiding drawers, stoppage card, gauges, and right panel
   const syncVehicleCardPosition = useCallback((lat, lng) => {
     const cardEl = document.getElementById('history-vehicle-card');
     if (!map || !cardEl || isNaN(lat) || isNaN(lng)) return;
     const pt = map.latLngToContainerPoint([lat, lng]);
     const mapSize = map.getSize();
+    const mapContainer = map.getContainer();
+    const mapRect = mapContainer ? mapContainer.getBoundingClientRect() : null;
     const cardW = cardEl.offsetWidth || 265;
     const cardH = cardEl.offsetHeight || 115;
 
-    const minX = layoutRef.current.isStoppageOpen ? 235 : 10;
-    const maxX = Math.max(minX, mapSize.x - layoutRef.current.rightPanelWidth - cardW - 10);
-    const minY = 10;
+    const obstacles = [];
+    const addElementObstacle = (elId, pad = 8) => {
+      const el = document.getElementById(elId);
+      if (!el || !mapRect) return;
+      const r = el.getBoundingClientRect();
+      if (r.width <= 0 || r.height <= 0) return;
+      obstacles.push({
+        left: r.left - mapRect.left - pad,
+        top: r.top - mapRect.top - pad,
+        right: r.right - mapRect.left + pad,
+        bottom: r.bottom - mapRect.top + pad,
+      });
+    };
 
-    let x = pt.x - cardW / 2;
-    x = Math.min(Math.max(x, minX), maxX);
+    addElementObstacle('history-fleet-drawer', 10);
+    addElementObstacle('history-stoppage-card', 10);
+    addElementObstacle('history-gauges-box', 10);
 
-    // Reserve bottom-left area above Speed/Fuel gauges so card never overlaps gauges
-    const maxY = x < 430
-      ? Math.max(minY, mapSize.y - cardH - 122)
-      : Math.max(minY, mapSize.y - cardH - 10);
+    // Top-left Back / Fleet toggle pill
+    obstacles.push({ left: 0, top: 0, right: 200, bottom: 54 });
 
-    // Prefer directly above vehicle; if near top edge, place beside vehicle cleanly before falling back below
-    let y = pt.y - cardH - 22;
-    if (y < minY) {
-      if (pt.x + 26 + cardW <= maxX) {
-        x = pt.x + 26;
-        y = Math.min(Math.max(pt.y - cardH / 2, minY), maxY);
-      } else if (pt.x - 26 - cardW >= minX) {
-        x = pt.x - 26 - cardW;
-        y = Math.min(Math.max(pt.y - cardH / 2, minY), maxY);
-      } else {
-        y = pt.y + 24;
+    // Right panel occupies top 80% on right side
+    const rpW = layoutRef.current.rightPanelWidth || 0;
+    if (rpW > 0) {
+      obstacles.push({
+        left: Math.max(0, mapSize.x - rpW - 10),
+        top: 0,
+        right: mapSize.x,
+        bottom: Math.round(mapSize.y * 0.8) + 8,
+      });
+    }
+
+    const maxX = Math.max(8, mapSize.x - cardW - 8);
+    const maxY = Math.max(8, mapSize.y - cardH - 8);
+    const clampX = (val) => Math.min(Math.max(val, 8), maxX);
+    const clampY = (val) => Math.min(Math.max(val, 8), maxY);
+
+    const idealX = clampX(pt.x - cardW / 2);
+    const idealY = clampY(pt.y - cardH - 22);
+
+    const candidates = [
+      { x: idealX, y: idealY },
+      { x: clampX(pt.x - cardW / 2), y: clampY(pt.y + 24) },
+      { x: clampX(pt.x + 26), y: clampY(pt.y - cardH / 2) },
+      { x: clampX(pt.x - cardW - 26), y: clampY(pt.y - cardH / 2) },
+    ];
+
+    obstacles.forEach((ob) => {
+      if (ob.right + 2 < maxX) {
+        candidates.push({ x: clampX(ob.right + 2), y: clampY(pt.y - cardH / 2) });
+        candidates.push({ x: clampX(ob.right + 2), y: idealY });
+        candidates.push({ x: clampX(ob.right + 2), y: clampY(pt.y + 24) });
+      }
+      if (ob.bottom + 2 < maxY) {
+        candidates.push({ x: idealX, y: clampY(ob.bottom + 2) });
+        candidates.push({ x: clampX(pt.x + 26), y: clampY(ob.bottom + 2) });
+      }
+      if (ob.left - cardW - 2 > 8) {
+        candidates.push({ x: clampX(ob.left - cardW - 2), y: clampY(pt.y - cardH / 2) });
+      }
+      if (ob.top - cardH - 2 > 8) {
+        candidates.push({ x: idealX, y: clampY(ob.top - cardH - 2) });
+      }
+    });
+
+    const getOverlapArea = (x, y) => {
+      let area = 0;
+      const r1 = { left: x, top: y, right: x + cardW, bottom: y + cardH };
+      for (let i = 0; i < obstacles.length; i++) {
+        const o = obstacles[i];
+        const ox = Math.max(0, Math.min(r1.right, o.right) - Math.max(r1.left, o.left));
+        const oy = Math.max(0, Math.min(r1.bottom, o.bottom) - Math.max(r1.top, o.top));
+        area += ox * oy;
+      }
+      return area;
+    };
+
+    let best = candidates[0];
+    let bestOverlap = Infinity;
+    let bestDist = Infinity;
+
+    for (let i = 0; i < candidates.length; i++) {
+      const c = candidates[i];
+      const ov = getOverlapArea(c.x, c.y);
+      const dist = Math.hypot(c.x - idealX, c.y - idealY);
+      if (ov < bestOverlap - 1 || (Math.abs(ov - bestOverlap) <= 1 && dist < bestDist)) {
+        best = c;
+        bestOverlap = ov;
+        bestDist = dist;
       }
     }
-    y = Math.min(Math.max(y, minY), maxY);
 
-    cardEl.style.transform = `translate3d(${Math.round(x)}px, ${Math.round(y)}px, 0)`;
+    cardEl.style.transform = `translate3d(${Math.round(best.x)}px, ${Math.round(best.y)}px, 0)`;
     cardEl.style.opacity = '1';
   }, [map]);
 
   useEffect(() => {
-    layoutRef.current = { rightPanelWidth, isStoppageOpen };
+    layoutRef.current = { rightPanelWidth, leftPanelWidth, isStoppageOpen };
     syncVehicleCardPosition(currentPosRef.current.lat, currentPosRef.current.lng);
-  }, [rightPanelWidth, isStoppageOpen, syncVehicleCardPosition]);
+  }, [rightPanelWidth, leftPanelWidth, isStoppageOpen, syncVehicleCardPosition]);
 
   useEffect(() => {
     if (!map) return;
@@ -473,7 +551,8 @@ const PlaybackVehicleMarker = ({
         toLng,
         map.getZoom(),
         layoutRef.current.rightPanelWidth,
-        layoutRef.current.isStoppageOpen
+        layoutRef.current.isStoppageOpen,
+        layoutRef.current.leftPanelWidth
       );
       map.panTo(targetCenter, { animate: true, duration: stepMs / 1000, easeLinearity: 1.0 });
     }
@@ -543,7 +622,7 @@ const PlaybackVehicleMarker = ({
   );
 };
 
-const RouteMap = ({ points = [], activePoint = null, vehicle = null, vehicleName = 'Vehicle', vehicleLastKnownPosition = null, playbackSpeed = 1, isPlaying = false, onSetGeofence = null, selectedStoppage = null, rightPanelWidth = 0 }) => {
+const RouteMap = ({ points = [], activePoint = null, vehicle = null, vehicleName = 'Vehicle', vehicleLastKnownPosition = null, playbackSpeed = 1, isPlaying = false, onSetGeofence = null, selectedStoppage = null, rightPanelWidth = 0, leftPanelWidth = 0 }) => {
   const location = useLocation();
 
   const [mapType, setMapType] = useState(() => {
@@ -1046,15 +1125,20 @@ const RouteMap = ({ points = [], activePoint = null, vehicle = null, vehicleName
         );
       })()}
 
-      {/* 5-Second Stoppage Floating Card (Compact top-left under layer toggle, never overlaps telemetry card or gauges) */}
-      {displayedStoppage && (
+      {/* 5-Second Stoppage Floating Card (Positioned cleanly beside Fleet drawer when open, or top-left when collapsed) */}
+      {displayedStoppage && (() => {
+        const isDesktop = typeof window !== 'undefined' && window.innerWidth >= 768;
+        const stopLeft = isDesktop && leftPanelWidth > 0 ? `${leftPanelWidth + 10}px` : '10px';
+        const stopTop = isDesktop && leftPanelWidth > 0 ? '14px' : '56px';
+        return (
         <div
+          id="history-stoppage-card"
           onMouseEnter={handleStoppageMouseEnter}
           onMouseLeave={handleStoppageMouseLeave}
           style={{
             position: 'absolute',
-            top: '56px',
-            left: '10px',
+            top: stopTop,
+            left: stopLeft,
             zIndex: 990,
             background: '#ffffff',
             borderRadius: '10px',
@@ -1148,7 +1232,8 @@ const RouteMap = ({ points = [], activePoint = null, vehicle = null, vehicleName
             </button>
           )}
         </div>
-      )}
+        );
+      })()}
 
       <style>
         {`
@@ -1195,6 +1280,7 @@ const RouteMap = ({ points = [], activePoint = null, vehicle = null, vehicleName
             points={points}
             isPlaying={isPlaying}
             rightPanelWidth={rightPanelWidth}
+            leftPanelWidth={leftPanelWidth}
             isStoppageOpen={Boolean(displayedStoppage)}
           />
         )}
@@ -1590,6 +1676,7 @@ const RouteMap = ({ points = [], activePoint = null, vehicle = null, vehicleName
             playbackSpeed={playbackSpeed}
             activeMarkerRef={activeMarkerRef}
             rightPanelWidth={rightPanelWidth}
+            leftPanelWidth={leftPanelWidth}
             isStoppageOpen={Boolean(displayedStoppage)}
           />
         )}

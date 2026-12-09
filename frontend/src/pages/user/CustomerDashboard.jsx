@@ -313,17 +313,14 @@ const CustomerDashboard = ({ setAppVehicles }) => {
         title={vWarning ? vWarning.text : undefined}
         style={{
           background: isExpired ? '#FEF2F2' : (isExpiring ? '#FFFBEB' : (isSelected ? '#ECFDF5' : '#FFFFFF')),
-          border: isExpired ? '1px solid #FECACA' : (isExpiring ? '1px solid #FDE68A' : (isSelected ? '1px solid #10B981' : '1px solid #E2E8F0')),
-          borderLeft: isExpired ? '4px solid #DC2626' : (isExpiring ? '4px solid #F59E0B' : (isSelected ? '4px solid #059669' : `4px solid ${sc}`)),
-          borderRadius: '12px',
-          margin: '6px 8px',
-          padding: '10px 12px',
-          boxShadow: isSelected ? '0 4px 12px rgba(16, 185, 129, 0.12)' : '0 1px 3px rgba(15, 23, 42, 0.05)',
+          borderBottom: isExpired ? '1px solid #FECACA' : (isExpiring ? '1px solid #FDE68A' : (isSelected ? '1px solid #A7F3D0' : '1px solid #F1F5F9')),
+          borderLeft: isExpired ? '3px solid #DC2626' : (isExpiring ? '3px solid #F59E0B' : (isSelected ? '3px solid #059669' : `3px solid ${sc}`)),
+          padding: '6px 10px',
           cursor: 'pointer',
-          transition: 'all 0.15s ease',
+          transition: 'background 0.15s ease',
           display: 'flex',
           flexDirection: 'column',
-          gap: '6px'
+          gap: '3px'
         }}
         onMouseEnter={e => {
           setHoveredVehicleId(v.id);
@@ -1043,7 +1040,7 @@ const CustomerDashboard = ({ setAppVehicles }) => {
         {/* Left Panel: Floating Modern Fleet Drawer */}
         {!isSidebarCollapsed && (
           <div
-            className={`h-full md:h-auto md:max-h-[calc(100%-24px)] md:absolute md:top-3 md:left-3 md:w-[280px] md:rounded-2xl md:shadow-2xl md:border md:border-slate-200/80 bg-white md:bg-white/95 md:backdrop-blur-md flex-col z-20 shrink-0 w-full overflow-hidden ${mobileTab === 'list' ? 'flex' : 'hidden md:flex'
+            className={`h-full md:h-auto ${currentSelected ? 'md:max-h-[calc(100%-175px)]' : 'md:max-h-[calc(100%-24px)]'} md:absolute md:top-3 md:left-3 md:w-[270px] md:rounded-xl md:shadow-2xl md:border md:border-slate-200/80 bg-white md:bg-white/95 md:backdrop-blur-md flex-col z-20 shrink-0 w-full overflow-hidden ${mobileTab === 'list' ? 'flex' : 'hidden md:flex'
               }`}
           >
             {/* Header Section */}
@@ -1210,20 +1207,6 @@ const CustomerDashboard = ({ setAppVehicles }) => {
                           }}>
                             {gm.group.name}
                           </span>
-                          {selectedGroupId === gm.group.id && (
-                            <span style={{
-                              fontSize: '9.5px',
-                              fontWeight: 700,
-                              background: '#0284C7',
-                              color: '#FFFFFF',
-                              padding: '1px 5px',
-                              borderRadius: '4px',
-                              letterSpacing: '0.03em',
-                              textTransform: 'uppercase'
-                            }}>
-                              On Map
-                            </span>
-                          )}
                         </div>
 
                         <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
@@ -1334,9 +1317,12 @@ const CustomerDashboard = ({ setAppVehicles }) => {
             showRoute={!!currentSelected}
             liveRouteMetrics={liveRouteMetrics}
             gaugesStyle={{
-              left: typeof window !== 'undefined' && window.innerWidth > 768 ? '16px' : '12px',
+              left: '50%',
+              right: 'auto',
               bottom: '0px',
-              borderRadius: '10px 10px 0 0',
+              transform: 'translateX(-50%)',
+              maxWidth: 'calc(100% - 24px)',
+              borderRadius: '14px 14px 0 0',
               borderBottom: 'none'
             }}
           />
