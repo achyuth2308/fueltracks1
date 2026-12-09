@@ -170,6 +170,11 @@ class ReportService {
       const baseline = parseFloat(vInfo.baseline) || 0;
       const vls = latestStateMap[vId] || {};
 
+      // Start/end location per day (summary rows carry none). Skipped for very long ranges.
+      const endpoints = (data.length > 0 && data.length <= 40)
+        ? await reportRepository.getDailyEndpoints(vId, data.map(x => x.date))
+        : {};
+
       return data.map(d => {
         const dist = Math.max(0, parseFloat(d.distance_travelled) || 0);
         let startOdo = parseFloat(d.start_odometer) || 0;
@@ -196,6 +201,7 @@ class ReportService {
 
         return {
           ...d,
+          ...(endpoints[d.date] || {}),
           start_odometer: startOdo,
           end_odometer:   endOdo,
           vehicle_id: vId,

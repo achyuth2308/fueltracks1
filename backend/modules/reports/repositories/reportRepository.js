@@ -324,6 +324,43 @@ class ReportRepository {
    * Daily Distance Report
    * Uses Haversine per-point with LAG() partitioned by IST date.
    */
+  /**
+   * First and last valid GPS point of each IST day (for Daily Distance start/end location).
+   * Two index seeks per day via LATERAL; returns { 'YYYY-MM-DD': { start_lat, start_lng, end_lat, end_lng } }.
+   */
+  async getDailyEndpoints(vehicleId, dates) {
+    const out = {};
+    if (!dates || dates.length === 0) return out;
+    try {
+      const res = await db.reportQuery(
+        `SELECT d::text AS date, f.lat AS start_lat, f.lng AS start_lng, l.lat AS end_lat, l.lng AS end_lng
+         FROM unnest($2::date[]) AS d
+         LEFT JOIN LATERAL (
+           SELECT lat, lng FROM gps_points
+           WHERE vehicle_id = $1 AND lat IS NOT NULL AND lat <> 0
+             AND device_time >= (d::text || ' 00:00:00+05:30')::timestamptz
+             AND device_time <  ((d + 1)::text || ' 00:00:00+05:30')::timestamptz
+           ORDER BY device_time ASC LIMIT 1) f ON true
+         LEFT JOIN LATERAL (
+           SELECT lat, lng FROM gps_points
+           WHERE vehicle_id = $1 AND lat IS NOT NULL AND lat <> 0
+             AND device_time >= (d::text || ' 00:00:00+05:30')::timestamptz
+             AND device_time <  ((d + 1)::text || ' 00:00:00+05:30')::timestamptz
+           ORDER BY device_time DESC LIMIT 1) l ON true`,
+        [vehicleId, dates]
+      );
+      res.rows.forEach(r => {
+        if (r.start_lat != null) out[r.date] = {
+          start_lat: parseFloat(r.start_lat), start_lng: parseFloat(r.start_lng),
+          end_lat: parseFloat(r.end_lat), end_lng: parseFloat(r.end_lng)
+        };
+      });
+    } catch (e) {
+      console.warn('[REPORT] getDailyEndpoints failed (locations omitted):', e.message);
+    }
+    return out;
+  }
+
   async getDailyDistance(vehicleId, startDate, endDate) {
     // 1. FAST PATH: Check pre-aggregated daily summaries first (sub-millisecond read)
     try {
