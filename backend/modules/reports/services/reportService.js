@@ -306,7 +306,14 @@ class ReportService {
     const vehicleDetails = await this.getVehicleDetails(vehicleIds);
 
     const allStoppages = await this._batchVehicles(vehicleIds, 6, async (vId) => {
-      const stoppages = await reportRepository.getStoppages(vId, startDate, endDate);
+      const stoppages = (await reportRepository.getStoppages(vId, startDate, endDate)).filter(ev => {
+        // Minimum durations: an Idle event must last >= 3 min and a Parked/stoppage event >= 15 min
+        // (env IDLE_REPORT_MIN_SEC / STOPPAGE_REPORT_MIN_SEC to change). Moving rows are not filtered.
+        const sec = Number(ev.duration_seconds) || 0;
+        if (ev.status === 'Idle') return sec >= (parseInt(process.env.IDLE_REPORT_MIN_SEC) || 180);
+        if (ev.status === 'Parked') return sec >= (parseInt(process.env.STOPPAGE_REPORT_MIN_SEC) || 900);
+        return true;
+      });
       const vInfo = vehicleDetails[vId] || {};
       return stoppages.map(s => ({
         ...s,
