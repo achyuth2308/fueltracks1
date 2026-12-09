@@ -441,7 +441,7 @@ const VehicleMarker = ({ vehicle, isSelected, onMarkerClick, zIndexOffset = 0, l
     const nowMs = performance.now();
     if (lastPacketAtRef.current) {
       const gap = nowMs - lastPacketAtRef.current;
-      if (gap > 300 && gap < 60000) {
+      if (gap > 300 && gap < 300000) {
         packetGapRef.current = packetGapRef.current ? packetGapRef.current * 0.6 + gap * 0.4 : gap;
       }
     }
@@ -454,8 +454,9 @@ const VehicleMarker = ({ vehicle, isSelected, onMarkerClick, zIndexOffset = 0, l
     let DURATION;
     if (speed >= 1.5) {
       const kinematicMs = (strideMeters / (Math.max(1.5, speed / 3.6))) * 1000;
-      const gapCap = packetGapRef.current ? packetGapRef.current * 1.3 : 10000;
-      DURATION = Math.min(10000, Math.max(2000, Math.min(kinematicMs, Math.max(2000, gapCap))));
+      const gapCap = packetGapRef.current ? packetGapRef.current * 1.3 : 65000;
+      // Up to 5 min so slow reporters (e.g. 1 packet/min) keep moving the whole gap, not 10 s then stop.
+      DURATION = Math.min(300000, Math.max(2000, Math.min(kinematicMs, Math.max(2000, gapCap))));
     } else {
       DURATION = 600;
     }
