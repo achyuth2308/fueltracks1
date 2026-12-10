@@ -184,8 +184,10 @@ class ReportService {
         if (hasRawOdo) {
           if (baseline > 0) {
             const snapshot = parseFloat(vInfo.snapshot) || 0;
-            startOdo = Math.round((baseline + Math.max(0, startOdo - snapshot)) * 100) / 100;
-            endOdo   = Math.round((baseline + Math.max(0, endOdo   - snapshot)) * 100) / 100;
+            // Readings before the odometer edit map below the baseline (see History): never clamp them up to it.
+            const shiftOdo = (x) => (x > 0 ? Math.max(0, baseline + (x - snapshot)) : baseline);
+            startOdo = Math.round(shiftOdo(startOdo) * 100) / 100;
+            endOdo   = Math.round(shiftOdo(endOdo) * 100) / 100;
           }
         } else {
           const vlsOdo = parseFloat(vls.odometer) || 0;
@@ -247,7 +249,7 @@ class ReportService {
     const baseline = parseFloat(vInfo.baseline) || 0;
     const snapshot = parseFloat(vInfo.snapshot) || 0;
     if (baseline > 0 && points) {
-      points.forEach(p => p.odometer = baseline + Math.max(0, (p.odometer || 0) - snapshot));
+      points.forEach(p => p.odometer = (p.odometer > 0) ? Math.max(0, baseline + (p.odometer - snapshot)) : baseline);
     }
 
     const distance = points.length > 0 ? (points[points.length - 1].odometer - points[0].odometer) : 0;

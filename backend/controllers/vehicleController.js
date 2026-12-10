@@ -1481,7 +1481,10 @@ const VehicleController = {
       const baseline = parseFloat(vehicle?.metadata?.odometerReading) || 0;
       const snapshot  = parseFloat(vehicle?.metadata?.odometerSnapshot)  || 0;
       if (baseline > 0 && result.points) {
-        result.points.forEach(p => p.odometer = baseline + Math.max(0, (p.odometer || 0) - snapshot));
+        // Edited odometer: baseline = value the customer/admin set when the GPS odometer was 'snapshot'. A reading BEFORE the edit
+      // maps to baseline - (snapshot - reading) (it was lower back then). It used to be clamped at the baseline, which made every
+      // earlier day look frozen on the same odometer.
+      result.points.forEach(p => p.odometer = (p.odometer > 0) ? Math.max(0, baseline + (p.odometer - snapshot)) : baseline);
       }
 
       res.status(200).json({
@@ -1550,7 +1553,10 @@ const VehicleController = {
       const baseline = parseFloat(vehicle?.metadata?.odometerReading) || 0;
       const snapshot  = parseFloat(vehicle?.metadata?.odometerSnapshot)  || 0;
       if (baseline > 0 && points) {
-        points.forEach(p => p.odometer = baseline + Math.max(0, (p.odometer || 0) - snapshot));
+        // Edited odometer: baseline = value the customer/admin set when the GPS odometer was 'snapshot'. A reading BEFORE the edit
+      // maps to baseline - (snapshot - reading) (it was lower back then). It used to be clamped at the baseline, which made every
+      // earlier day look frozen on the same odometer.
+      points.forEach(p => p.odometer = (p.odometer > 0) ? Math.max(0, baseline + (p.odometer - snapshot)) : baseline);
       }
 
       const MAX_ROUTE_POINTS = parseInt(process.env.MAX_ROUTE_POINTS) || 40000;
