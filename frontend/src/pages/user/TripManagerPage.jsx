@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useSearchParams, useNavigate } from 'react-router-dom';
-import { MapContainer, TileLayer, Polyline, Circle, Polygon, Marker, Tooltip, Popup, useMap } from 'react-leaflet';
+import { MapContainer, TileLayer, Polyline, Circle, Polygon, Marker, Tooltip, Popup, useMap, useMapEvents } from 'react-leaflet';
 import L from 'leaflet';
 import {
   Route as RouteIcon, MapPin, Clock, Navigation,
@@ -18,7 +18,7 @@ import {
   formatArea,
   getPolygonCentroid,
 } from '../../utils/geofenceUtils';
-import { getAddressFromCoordinates } from '../../utils/geocodeUtils';
+import { getAddressFromCoordinates, searchPlacesOrCoordinates } from '../../utils/geocodeUtils';
 import { formatLocalTime, formatLocalDate, getRelativeTime } from '../../utils/dateUtils';
 import { formatSpeed } from '../../utils/formatUtils';
 
@@ -117,6 +117,22 @@ const createTransitPinIcon = (label, color = '#10B981') => {
     iconSize: [110, 24],
     iconAnchor: [55, 12],
   });
+};
+
+// Distance in km between two coordinates (for "nearest stopped point")
+const kmBetween = (aLat, aLng, bLat, bLng) => {
+  const R = 6371, rad = Math.PI / 180;
+  const dLat = (bLat - aLat) * rad, dLng = (bLng - aLng) * rad;
+  const x = Math.sin(dLat / 2) ** 2 + Math.cos(aLat * rad) * Math.cos(bLat * rad) * Math.sin(dLng / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(x));
+};
+
+// Clicking an empty spot on the map picks that spot (to find the nearest stopped points)
+const MapPickCatcher = ({ enabled, onPick }) => {
+  useMapEvents({
+    click: (e) => { if (enabled) onPick(e.latlng.lat, e.latlng.lng, 'Selected point'); }
+  });
+  return null;
 };
 
 // ── Map Auto Fit Bounds Helper ────────────────────────────────────────────────────
@@ -221,6 +237,11 @@ export default function TripManagerPage() {
   const [addresses, setAddresses] = useState({}); // key: lat,lng -> address
   const addressesRef = useRef({});
   const [focusedCoord, setFocusedCoord] = useState(null);
+  // Search a place / click the map -> nearest stopped points
+  const [placeQuery, setPlaceQuery] = useState('');
+  const [placeResults, setPlaceResults] = useState([]);
+  const [placeSearching, setPlaceSearching] = useState(false);
+  const [pickedPlace, setPickedPlace] = useState(null); // { lat, lng, label }
 
   useEffect(() => {
     addressesRef.current = addresses;
@@ -434,6 +455,37 @@ export default function TripManagerPage() {
 
     return stopsOnly;
   }, [stoppages]);
+
+  const nearestStops = useMemo(() => {
+    if (!pickedPlace) return [];
+    return timelineEvents
+      .map(ev => ({ ev, km: kmBetween(pickedPlace.lat, pickedPlace.lng, parseFloat(ev.data.lat), parseFloat(ev.data.lng)) }))
+      .filter(x => Number.isFinite(x.km))
+      .sort((a, b) => a.km - b.km)
+      .slice(0, 3);
+  }, [pickedPlace, timelineEvents]);
+
+  const pickPlace = useCallback((lat, lng, label, fly = false) => {
+    setPickedPlace({ lat, lng, label });
+    setPlaceResults([]);
+    if (fly) setFocusedCoord({ lat, lng });
+  }, []);
+
+  const runPlaceSearch = useCallback(async () => {
+    const q = placeQuery.trim();
+    if (!q) return;
+    setPlaceSearching(true);
+    try {
+      const res = await searchPlacesOrCoordinates(q);
+      if (res.length === 1) {
+        pickPlace(parseFloat(res[0].lat), parseFloat(res[0].lon), res[0].display_name, true);
+      } else {
+        setPlaceResults(res);
+      }
+    } finally {
+      setPlaceSearching(false);
+    }
+  }, [placeQuery, pickPlace]);
 
   // Calculate Stoppages Summary for selected date range
   const tripSummary = useMemo(() => {
@@ -1057,6 +1109,60 @@ export default function TripManagerPage() {
                     </div>
                   </div>
                 </div>
+              </div>
+
+              {/* Search a place / click the map -> nearest stopped points */}
+              <div style={{ background: '#FFFFFF', border: '1px solid #E2E8F0', borderRadius: '12px', padding: '10px' }}>
+                <div style={{ display: 'flex', gap: '6px' }}>
+                  <input
+                    value={placeQuery}
+                    onChange={(e) => setPlaceQuery(e.target.value)}
+                    onKeyDown={(e) => { if (e.key === 'Enter') runPlaceSearch(); }}
+                    placeholder="Search a place or lat,lng (or click the map)"
+                    style={{ flex: 1, minWidth: 0, padding: '8px 10px', border: '1px solid #CBD5E1', borderRadius: '8px', fontSize: '12.5px', outline: 'none' }}
+                  />
+                  <button
+                    type="button"
+                    onClick={runPlaceSearch}
+                    disabled={placeSearching}
+                    style={{ background: '#2563EB', color: '#fff', border: 'none', borderRadius: '8px', padding: '0 12px', fontSize: '12px', fontWeight: 700, cursor: 'pointer' }}
+                  >
+                    {placeSearching ? '...' : 'Search'}
+                  </button>
+                </div>
+                {placeResults.length > 0 && (
+                  <div style={{ marginTop: '6px', border: '1px solid #E2E8F0', borderRadius: '8px', maxHeight: '160px', overflowY: 'auto' }}>
+                    {placeResults.map((r, i) => (
+                      <div
+                        key={i}
+                        onClick={() => pickPlace(parseFloat(r.lat), parseFloat(r.lon), r.display_name, true)}
+                        style={{ padding: '7px 10px', fontSize: '12px', cursor: 'pointer', borderBottom: i < placeResults.length - 1 ? '1px solid #F1F5F9' : 'none', color: '#1E293B' }}
+                      >
+                        {r.display_name}
+                      </div>
+                    ))}
+                  </div>
+                )}
+                {pickedPlace && (
+                  <div style={{ marginTop: '8px' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '11.5px', fontWeight: 700, color: '#0F172A' }}>
+                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>Nearest stopped points to: {pickedPlace.label}</span>
+                      <button type="button" onClick={() => { setPickedPlace(null); setPlaceQuery(''); }} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#64748B', fontSize: '15px' }}>×</button>
+                    </div>
+                    {nearestStops.length === 0 ? (
+                      <div style={{ fontSize: '12px', color: '#94A3B8', marginTop: '4px' }}>No stopped points in this date range.</div>
+                    ) : nearestStops.map(({ ev, km }) => (
+                      <div
+                        key={`near-${ev.index}`}
+                        onClick={() => setFocusedCoord({ lat: parseFloat(ev.data.lat), lng: parseFloat(ev.data.lng) })}
+                        style={{ marginTop: '6px', padding: '7px 9px', border: '1px solid #FDE68A', background: '#FFFBEB', borderRadius: '8px', cursor: 'pointer', fontSize: '12px' }}
+                      >
+                        <div style={{ fontWeight: 800, color: '#B45309' }}>Stop {ev.index} · {km < 1 ? `${Math.round(km * 1000)} m` : `${km.toFixed(2)} km`} away</div>
+                        <div style={{ color: '#475569', marginTop: '2px' }}>{formatLocalDate(ev.data.start_time)} {formatTimeAmPm(ev.data.start_time)} · {formatDurationHms(ev.data.duration_seconds)}</div>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
 
               {/* Stopped Points Section Title */}
@@ -2143,6 +2249,15 @@ export default function TripManagerPage() {
                 </div>
               </Popup>
             </Marker>
+          )}
+
+          <MapPickCatcher enabled={activeTab === 'trip' && tripType !== 'manual'} onPick={(lat, lng, label) => pickPlace(lat, lng, label, false)} />
+          {pickedPlace && (
+            <Marker
+              position={[pickedPlace.lat, pickedPlace.lng]}
+              zIndexOffset={900}
+              icon={L.divIcon({ className: '', html: '<div style="width:18px;height:18px;border-radius:50%;background:#2563EB;border:3px solid #fff;box-shadow:0 0 0 4px rgba(37,99,235,0.3),0 2px 6px rgba(0,0,0,0.4)"></div>', iconSize: [18, 18], iconAnchor: [9, 9] })}
+            />
           )}
 
           {/* Stop Pins on Map (Aligned with Timeline Stops 1..N) */}
