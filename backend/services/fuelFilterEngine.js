@@ -684,10 +684,19 @@ function processVehicleFuelHistory(points, vehicle) {
   const startF = edgeNorms.length > 0 ? edgeNorms[0] : 0;
   const endF = edgeNorms.length > 0 ? edgeNorms[edgeNorms.length - 1] : 0;
 
+  // Sensor-fault day: a large share of the day's readings are near-empty (dropout), so theft and
+  // consumption cannot be trusted. Report none rather than invent numbers.
+  const rawFuelReadings = sorted.filter(p => p.fuel != null && Number(p.fuel) > 0);
+  const nearEmptyShare = rawFuelReadings.length > 50
+    ? rawFuelReadings.filter(p => Number(p.fuel) <= dropoutLvl).length / rawFuelReadings.length
+    : 0;
+  const sensorFault = nearEmptyShare >= 0.25;
+  if (sensorFault) dropEvents.length = 0;
+
   const totalRefueled = refuelEvents.reduce((acc, r) => acc + (r.liters || 0), 0);
   const totalTheft = dropEvents.reduce((acc, d) => acc + (d.liters || 0), 0);
 
-  const grossConsumed = Math.max(0, (startF + totalRefueled) - endF - totalTheft);
+  const grossConsumed = sensorFault ? 0 : Math.max(0, (startF + totalRefueled) - endF - totalTheft);
   const netDistance = Math.round(cumulativeDist * 10) / 10;
   const mileage = (grossConsumed > 0 && netDistance > 0)
     ? Math.round((netDistance / grossConsumed) * 100) / 100
@@ -717,6 +726,7 @@ function processVehicleFuelHistory(points, vehicle) {
     engine_on_seconds: Math.round(engineOnSec),
     max_speed: Math.round(maxSpd),
     avg_speed: speedSamples > 0 ? Math.round(sumSpd / speedSamples) : 0,
+    sensor_fault: sensorFault,
     refuels: refuelEvents,
     thefts: dropEvents,
     start_lat: firstPt?.lat || null,
