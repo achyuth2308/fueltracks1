@@ -1859,10 +1859,10 @@ export default function TripManagerPage() {
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                 <div>
                   <div style={{ fontSize: '15px', fontWeight: 800, color: '#0F172A' }}>
-                    Geofence Trip Analytics
+                    Trip Reports for Your Places
                   </div>
                   <div style={{ fontSize: '12px', color: '#64748B', marginTop: '2px' }}>
-                    Automated loop, transit corridor, and turnaround reports for {selectedVehicle?.name || 'this vehicle'}
+                    Pick the report that matches how {selectedVehicle?.name || 'this vehicle'} works. Each one shows when it arrived at and left your saved places.
                   </div>
                 </div>
               </div>
@@ -1878,9 +1878,9 @@ export default function TripManagerPage() {
                   fontSize: '13px',
                 }}>
                   <Shield size={32} color="#CBD5E1" style={{ margin: '0 auto 8px' }} />
-                  <div style={{ fontWeight: 700, color: '#475569' }}>No geofences assigned to this vehicle yet</div>
+                  <div style={{ fontWeight: 700, color: '#475569' }}>No places saved for this vehicle yet</div>
                   <div style={{ fontSize: '12px', marginTop: '4px' }}>
-                    Assign or draw at least 1 geofence to run Round-Trip / Stay reports, or 2 geofences for Two-Way turnaround reports.
+                    Save at least 1 place (geofence) to use these reports, or 2 places for the A ⇄ B and A → B reports.
                   </div>
                   <button
                     onClick={() => setActiveTab('geofences')}
@@ -1896,7 +1896,7 @@ export default function TripManagerPage() {
                       cursor: 'pointer',
                     }}
                   >
-                    Go to Vehicle Geofences
+                    Add a place (Geofences tab)
                   </button>
                 </div>
               ) : (
@@ -1929,10 +1929,10 @@ export default function TripManagerPage() {
                         </div>
                         <div>
                           <div style={{ fontSize: '14px', fontWeight: 800, color: '#0F172A' }}>
-                            Two-Way Shuttle Loop Report
+                            Back-and-Forth Trips (A ⇄ B)
                           </div>
                           <div style={{ fontSize: '11px', color: '#64748B' }}>
-                            Tracks complete round-trip cycles between Origin A and Destination B (Turnaround time, Stays, Transit time)
+                            For vehicles that go from place A to place B and come back, again and again. Shows each trip, the time spent at each end and the travel time.
                           </div>
                         </div>
                       </div>
@@ -1944,7 +1944,7 @@ export default function TripManagerPage() {
                         padding: '3px 8px',
                         borderRadius: '6px',
                       }}>
-                        Requires 2 Geofences
+                        Needs 2 places
                       </span>
                     </div>
 
@@ -1953,7 +1953,7 @@ export default function TripManagerPage() {
                         {geofences.length >= 2 ? (
                           <span>Route: <strong>{geofences[0].name}</strong> ⇄ <strong>{geofences[1].name}</strong></span>
                         ) : (
-                          <span style={{ color: '#94A3B8' }}>Attach 1 more geofence to unlock two-way loop tracking</span>
+                          <span style={{ color: '#94A3B8' }}>Save 1 more place in the Geofences tab to use this report</span>
                         )}
                       </div>
                       <button
@@ -1980,7 +1980,7 @@ export default function TripManagerPage() {
                         }}
                       >
                         <Repeat size={13} />
-                        <span>View Two-Way Report</span>
+                        <span>Open Report</span>
                       </button>
                     </div>
                   </div>
@@ -2013,10 +2013,10 @@ export default function TripManagerPage() {
                         </div>
                         <div>
                           <div style={{ fontSize: '14px', fontWeight: 800, color: '#0F172A' }}>
-                            Round-Trip Base Loop Report
+                            Trips from Base and Back
                           </div>
                           <div style={{ fontSize: '11px', color: '#64748B' }}>
-                            Tracks departures from a home depot/warehouse and returns to the same base with outside distance & duration
+                            For vehicles that leave a base (depot, warehouse, yard) and later return to it. Shows when it left, how long it was away, how far it went and when it came back.
                           </div>
                         </div>
                       </div>
@@ -2028,13 +2028,13 @@ export default function TripManagerPage() {
                         padding: '3px 8px',
                         borderRadius: '6px',
                       }}>
-                        1+ Geofence
+                        Needs 1 place
                       </span>
                     </div>
 
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderTop: '1px solid #F1F5F9', paddingTop: '10px' }}>
                       <div style={{ fontSize: '12px', color: '#475569', fontWeight: 600 }}>
-                        Base: <strong>{geofences[0]?.name}</strong>
+                        Base place: <strong>{geofences[0]?.name}</strong>
                       </div>
                       <button
                         type="button"
@@ -2057,7 +2057,7 @@ export default function TripManagerPage() {
                         }}
                       >
                         <RotateCcw size={13} />
-                        <span>View Round-Trip Report</span>
+                        <span>Open Report</span>
                       </button>
                     </div>
                   </div>
@@ -2090,10 +2090,10 @@ export default function TripManagerPage() {
                         </div>
                         <div>
                           <div style={{ fontSize: '14px', fontWeight: 800, color: '#0F172A' }}>
-                            One-Way Transit Report
+                            One-Way Trips (A → B)
                           </div>
                           <div style={{ fontSize: '11px', color: '#64748B' }}>
-                            Point-to-point legs from Origin to Destination with travel duration, distance, and max speeds
+                            For vehicles that go from place A to place B. Shows departure and arrival time, travel time, distance and top speed.
                           </div>
                         </div>
                       </div>
@@ -2105,7 +2105,7 @@ export default function TripManagerPage() {
                         padding: '3px 8px',
                         borderRadius: '6px',
                       }}>
-                        Requires 2 Geofences
+                        Needs 2 places
                       </span>
                     </div>
 
@@ -2114,7 +2114,7 @@ export default function TripManagerPage() {
                         {geofences.length >= 2 ? (
                           <span>Route: <strong>{geofences[0].name}</strong> → <strong>{geofences[1].name}</strong></span>
                         ) : (
-                          <span style={{ color: '#94A3B8' }}>Attach 1 more geofence to unlock one-way transit tracking</span>
+                          <span style={{ color: '#94A3B8' }}>Save 1 more place in the Geofences tab to use this report</span>
                         )}
                       </div>
                       <button
@@ -2141,7 +2141,7 @@ export default function TripManagerPage() {
                         }}
                       >
                         <ArrowRight size={13} />
-                        <span>View One-Way Report</span>
+                        <span>Open Report</span>
                       </button>
                     </div>
                   </div>
@@ -2174,10 +2174,10 @@ export default function TripManagerPage() {
                         </div>
                         <div>
                           <div style={{ fontSize: '14px', fontWeight: 800, color: '#0F172A' }}>
-                            Single Place Stays & In/Out Report
+                            Time Spent at a Place
                           </div>
                           <div style={{ fontSize: '11px', color: '#64748B' }}>
-                            Detailed breakdown of all entries, exits, and dwell times inside specific warehouses/locations
+                            Every time the vehicle arrived at and left one place, and how long it stayed each time.
                           </div>
                         </div>
                       </div>
@@ -2189,7 +2189,7 @@ export default function TripManagerPage() {
                         padding: '3px 8px',
                         borderRadius: '6px',
                       }}>
-                        1+ Geofence
+                        Needs 1 place
                       </span>
                     </div>
 
@@ -2218,7 +2218,7 @@ export default function TripManagerPage() {
                         }}
                       >
                         <MapPin size={13} />
-                        <span>View Place Report</span>
+                        <span>Open Report</span>
                       </button>
                     </div>
                   </div>
