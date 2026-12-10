@@ -263,6 +263,7 @@ const PlaybackVehicleMarker = ({
     addElementObstacle('history-fleet-drawer', 10);
     addElementObstacle('history-stoppage-card', 10);
     addElementObstacle('history-refill-card', 10);
+    addElementObstacle('history-card-stack', 10);
     addElementObstacle('history-gauges-box', 10);
 
     // Top-left Back / Fleet toggle pill
@@ -1301,14 +1302,26 @@ const RouteMap = ({ points = [], activePoint = null, vehicle = null, vehicleName
         );
       })()}
 
-      {/* Refill floating card (same slot as the stoppage card; sits below it if both are showing) */}
+      {/* One stack for the floating history cards: they can never overlap each other (stoppage on top, refill below) */}
+      <div
+        id="history-card-stack"
+        style={{
+          position: 'absolute',
+          top: (typeof window !== 'undefined' && window.innerWidth >= 768 && leftPanelWidth > 0) ? '14px' : '56px',
+          left: (typeof window !== 'undefined' && window.innerWidth >= 768 && leftPanelWidth > 0) ? `${leftPanelWidth + 10}px` : '10px',
+          zIndex: 990,
+          display: 'flex',
+          flexDirection: 'column-reverse',
+          justifyContent: 'flex-end',
+          gap: '8px',
+          maxHeight: 'calc(100% - 210px)',
+          overflowY: 'auto',
+          pointerEvents: 'none'
+        }}
+      >
+      {/* Refill floating card */}
       {displayedRefill && (() => {
         const isDesktop = typeof window !== 'undefined' && window.innerWidth >= 768;
-        const baseLeft = isDesktop && leftPanelWidth > 0 ? leftPanelWidth + 10 : 10;
-        const baseTop = isDesktop && leftPanelWidth > 0 ? 14 : 56;
-        // beside the stoppage card (never on top of it) when both are showing
-        const left = `${baseLeft + (displayedStoppage ? 225 : 0)}px`;
-        const top = baseTop;
         const ev = displayedRefill;
         const row = { paddingBottom: '4px', fontWeight: 600 };
         const val = { paddingBottom: '4px', textAlign: 'right', fontWeight: 700 };
@@ -1317,7 +1330,7 @@ const RouteMap = ({ points = [], activePoint = null, vehicle = null, vehicleName
             id="history-refill-card"
             onMouseEnter={() => { if (refillTimerRef.current) { clearTimeout(refillTimerRef.current); refillTimerRef.current = null; } }}
             onMouseLeave={() => { if (refillTimerRef.current) clearTimeout(refillTimerRef.current); refillTimerRef.current = setTimeout(() => setDisplayedRefill(null), 4000); }}
-            style={{ position: 'absolute', top: `${top}px`, left, zIndex: 990, background: '#ffffff', borderRadius: '10px', padding: '10px 12px', boxShadow: '0 8px 22px rgba(15,23,42,0.2)', border: '1px solid #bbf7d0', width: '215px', maxWidth: 'calc(100% - 20px)', fontFamily: 'system-ui, -apple-system, sans-serif', fontSize: '11.5px' }}
+            style={{ position: 'relative', pointerEvents: 'auto', flex: '0 0 auto', background: '#ffffff', borderRadius: '10px', padding: '10px 12px', boxShadow: '0 8px 22px rgba(15,23,42,0.2)', border: '1px solid #bbf7d0', width: '215px', maxWidth: 'calc(100% - 20px)', fontFamily: 'system-ui, -apple-system, sans-serif', fontSize: '11.5px' }}
           >
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontWeight: 800, color: '#16a34a', borderBottom: '1px solid #e2e8f0', paddingBottom: '6px', marginBottom: '8px', fontSize: '12.5px' }}>
               <span>Fuel Refill +{Number(ev.liters).toFixed(1)} L</span>
@@ -1348,10 +1361,9 @@ const RouteMap = ({ points = [], activePoint = null, vehicle = null, vehicleName
           onMouseEnter={handleStoppageMouseEnter}
           onMouseLeave={handleStoppageMouseLeave}
           style={{
-            position: 'absolute',
-            top: stopTop,
-            left: stopLeft,
-            zIndex: 990,
+            position: 'relative',
+            pointerEvents: 'auto',
+            flex: '0 0 auto',
             background: '#ffffff',
             borderRadius: '10px',
             padding: '10px 12px',
@@ -1359,8 +1371,6 @@ const RouteMap = ({ points = [], activePoint = null, vehicle = null, vehicleName
             border: '1px solid #cbd5e1',
             width: '215px',
             maxWidth: 'calc(100% - 20px)',
-            maxHeight: 'calc(100% - 210px)',
-            overflowY: 'auto',
             fontFamily: 'system-ui, -apple-system, sans-serif',
             animation: 'fadeIn 0.2s ease-out'
           }}
@@ -1446,6 +1456,7 @@ const RouteMap = ({ points = [], activePoint = null, vehicle = null, vehicleName
         </div>
         );
       })()}
+      </div>
 
       <style>
         {`
