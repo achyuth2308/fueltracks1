@@ -189,6 +189,15 @@ const splitTrailSegments = (pts) => {
 // Playback marker anchored directly on the trail with smooth 60fps rAF interpolation along trail vertices
 // key for a gap between two real points (same format the snapping effect uses)
 const snapKeyOf = (a, b) => `${a[0].toFixed(5)},${a[1].toFixed(5)}|${b[0].toFixed(5)},${b[1].toFixed(5)}`;
+// Vehicles that report sparsely (e.g. one packet per minute) used to cover a whole minute of road in one fixed
+// step, which looked very fast. Packets <= 15 s apart keep the original pace; longer gaps get proportionally
+// longer steps (capped at 5x) so the vehicle moves at a more natural speed.
+const sparseFactor = (tFrom, tTo) => {
+  const gapSec = (new Date(tTo).getTime() - new Date(tFrom).getTime()) / 1000;
+  if (!Number.isFinite(gapSec) || gapSec <= 15) return 1;
+  return Math.min(5, gapSec / 15);
+};
+
 const speedMultiplier = (ps) => (ps === '4x' || ps === 'Fast') ? 4 : (ps === '2x') ? 2 : 1;
 // Real-time pacing: time between two packets divided by the speed multiplier, clamped. HistoryPage uses the same rule.
 const playbackStepMs = (tFrom, tTo, ps) => {
@@ -595,7 +604,8 @@ const PlaybackVehicleMarker = ({
 
     // Slightly overlap HistoryPage's 800/350/70ms tick interval so car never pauses between segments
     // Slightly overlap HistoryPage's 800/350/70ms tick interval so car never pauses between segments
-    const stepMs = (playbackSpeed === '1x' || playbackSpeed === 'Slow') ? 810 : (playbackSpeed === '4x' || playbackSpeed === 'Fast') ? 75 : 360;
+    const baseStepMs = (playbackSpeed === '1x' || playbackSpeed === 'Slow') ? 810 : (playbackSpeed === '4x' || playbackSpeed === 'Fast') ? 75 : 360;
+    const stepMs = Math.round(baseStepMs * sparseFactor(validPoints[prevIdx]?.device_time, validPoints[validCurrentIndex]?.device_time));
 
 
     const startTime = performance.now();

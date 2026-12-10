@@ -12,6 +12,15 @@ import { hasPhysicalFuelSensor } from '../../utils/licenseUtils';
 import { getRoutePointFuelMeters } from '../../utils/tankUtils';
 import { holdFuelDropouts } from '../../utils/fuelDropout';
 
+// Vehicles that report sparsely (e.g. one packet per minute) used to cover a whole minute of road in one fixed
+// step, which looked very fast. Packets <= 15 s apart keep the original pace; longer gaps get proportionally
+// longer steps (capped at 5x) so the vehicle moves at a more natural speed.
+const sparseFactor = (tFrom, tTo) => {
+  const gapSec = (new Date(tTo).getTime() - new Date(tFrom).getTime()) / 1000;
+  if (!Number.isFinite(gapSec) || gapSec <= 15) return 1;
+  return Math.min(5, gapSec / 15);
+};
+
 const formatDurationText = (ms) => {
   if (!ms || ms < 0) return '0s';
   const totalSec = Math.floor(ms / 1000);
@@ -599,7 +608,10 @@ const HistoryPage = ({ setAppVehicles }) => {
     let cancelled = false;
     let timer = null;
     const isZeroSpeed = (pt) => pt && Math.round(pt.speed || 0) === 0;
-    const delayFor = () => speedMs;
+    const delayFor = (i) => {
+      const a = filteredPoints[i], b = filteredPoints[i + 1];
+      return (a && b) ? Math.round(speedMs * sparseFactor(a.device_time, b.device_time)) : speedMs;
+    };
     const tick = () => {
       if (cancelled) return;
       const prev = playIdxRef.current;
