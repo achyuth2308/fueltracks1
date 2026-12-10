@@ -136,12 +136,23 @@ const MapPickCatcher = ({ enabled, onPick }) => {
 };
 
 // ── Map Auto Fit Bounds Helper ────────────────────────────────────────────────────
-const MapBoundsController = ({ routePoints, stops, geofences, focusedCoord }) => {
+const MapBoundsController = ({ routePoints, stops, geofences, focusedCoord, focusBounds }) => {
   const map = useMap();
+  const handledBoundsRef = useRef(null);
 
   useEffect(() => {
     if (focusedCoord && focusedCoord.lat && focusedCoord.lng) {
       map.flyTo([focusedCoord.lat, focusedCoord.lng], 16, { duration: 1.2 });
+      return;
+    }
+
+    // Searched place / picked spot + its nearest stopped point: show both at once (once per pick)
+    if (focusBounds && focusBounds.length > 0) {
+      if (handledBoundsRef.current !== focusBounds) {
+        handledBoundsRef.current = focusBounds;
+        if (focusBounds.length === 1) map.flyTo(focusBounds[0], 15, { duration: 1.2 });
+        else map.flyToBounds(L.latLngBounds(focusBounds), { padding: [70, 70], maxZoom: 16, duration: 1.2 });
+      }
       return;
     }
 
@@ -170,7 +181,7 @@ const MapBoundsController = ({ routePoints, stops, geofences, focusedCoord }) =>
       const bounds = L.latLngBounds(allCoords);
       map.fitBounds(bounds, { padding: [50, 50], maxZoom: 16 });
     }
-  }, [routePoints, stops, geofences, focusedCoord, map]);
+  }, [routePoints, stops, geofences, focusedCoord, focusBounds, map]);
 
   return null;
 };
@@ -242,6 +253,7 @@ export default function TripManagerPage() {
   const [placeResults, setPlaceResults] = useState([]);
   const [placeSearching, setPlaceSearching] = useState(false);
   const [pickedPlace, setPickedPlace] = useState(null); // { lat, lng, label }
+  const [focusBounds, setFocusBounds] = useState(null);
 
   useEffect(() => {
     addressesRef.current = addresses;
@@ -481,8 +493,15 @@ export default function TripManagerPage() {
   const pickPlace = useCallback((lat, lng, label, fly = false) => {
     setPickedPlace({ lat, lng, label });
     setPlaceResults([]);
-    if (fly) setFocusedCoord({ lat, lng });
-  }, []);
+    // Bring the nearest stopped point into view together with the searched place
+    let best = null;
+    for (const ev of timelineEvents) {
+      const km = kmBetween(lat, lng, parseFloat(ev.data.lat), parseFloat(ev.data.lng));
+      if (Number.isFinite(km) && (!best || km < best.km)) best = { km, lat: parseFloat(ev.data.lat), lng: parseFloat(ev.data.lng) };
+    }
+    setFocusedCoord(null);
+    setFocusBounds(best ? [[lat, lng], [best.lat, best.lng]] : (fly ? [[lat, lng]] : null));
+  }, [timelineEvents]);
 
   const runPlaceSearch = useCallback(async () => {
     const q = placeQuery.trim();
@@ -1186,7 +1205,7 @@ export default function TripManagerPage() {
                   <div style={{ marginTop: '8px' }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '11.5px', fontWeight: 700, color: '#0F172A' }}>
                       <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>Nearest stopped points to: {pickedPlace.label}</span>
-                      <button type="button" onClick={() => { setPickedPlace(null); setPlaceQuery(''); }} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#64748B', fontSize: '15px' }}>×</button>
+                      <button type="button" onClick={() => { setPickedPlace(null); setPlaceQuery(''); setFocusBounds(null); }} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#64748B', fontSize: '15px' }}>×</button>
                     </div>
                     {nearestStops.length === 0 ? (
                       <div style={{ fontSize: '12px', color: '#94A3B8', marginTop: '4px' }}>No stopped points in this date range.</div>
@@ -2243,6 +2262,7 @@ export default function TripManagerPage() {
             stops={timelineEvents.map(ev => ev.data)}
             geofences={geofences}
             focusedCoord={focusedCoord}
+            focusBounds={focusBounds}
           />
 
           {/* Manual Trip Route */}
@@ -2321,6 +2341,16 @@ export default function TripManagerPage() {
             </Marker>
           )}
 
+          {pickedPlace && nearestStops.length > 0 && (() => {
+            const n = nearestStops[0].ev.data;
+            const nLat = parseFloat(n.lat), nLng = parseFloat(n.lng);
+            return (
+              <>
+                <Polyline positions={[[pickedPlace.lat, pickedPlace.lng], [nLat, nLng]]} pathOptions={{ color: '#DC2626', weight: 3, dashArray: '4, 8' }} />
+                <Circle center={[nLat, nLng]} radius={120} pathOptions={{ color: '#DC2626', weight: 3, fillColor: '#DC2626', fillOpacity: 0.12 }} />
+              </>
+            );
+          })()}
           <MapPickCatcher enabled={activeTab === 'trip' && tripType !== 'manual'} onPick={(lat, lng, label) => pickPlace(lat, lng, label, false)} />
           {pickedPlace && (
             <Marker
