@@ -578,23 +578,16 @@ const HistoryPage = ({ setAppVehicles }) => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id, vehicle]);
 
-  // Playback Timer logic - REAL-TIME pacing: the delay to the next point is the real time between the two packets
-  // (divided by 1x / 2x / 4x), so the vehicle moves at the speed it really drove (not a fixed time per packet).
+  // Playback Timer logic - fixed time per packet (1x 800 ms, 2x 350 ms, 4x 70 ms), as it always was.
   const playIdxRef = useRef(0);
   playIdxRef.current = currentPointIndex;
   useEffect(() => {
     if (!isPlaying || filteredPoints.length === 0) return undefined;
-    const mult = { '1x': 1, '2x': 2, '4x': 4 }[playbackSpeed] || 1;
+    const speedMs = { '1x': 800, '2x': 350, '4x': 70 }[playbackSpeed] || 800;
     let cancelled = false;
     let timer = null;
     const isZeroSpeed = (pt) => pt && Math.round(pt.speed || 0) === 0;
-    const delayFor = (i) => {
-      const a = filteredPoints[i]; const b = filteredPoints[i + 1];
-      if (!a || !b) return 800 / mult;
-      const dt = new Date(b.device_time).getTime() - new Date(a.device_time).getTime();
-      if (!(dt > 0)) return 60;
-      return Math.min(3000, Math.max(40, dt / mult));   // same clamp as RouteMap's playbackStepMs
-    };
+    const delayFor = () => speedMs;
     const tick = () => {
       if (cancelled) return;
       const prev = playIdxRef.current;

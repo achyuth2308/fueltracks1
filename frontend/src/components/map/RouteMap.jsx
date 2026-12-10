@@ -587,11 +587,8 @@ const PlaybackVehicleMarker = ({
     }
 
     // Slightly overlap HistoryPage's 800/350/70ms tick interval so car never pauses between segments
-    // Same real-time pacing as the HistoryPage tick: the vehicle takes as long to cover a stretch as the device
-    // really took (divided by 2x / 4x), instead of a fixed time per packet.
-    const stepMs = (validPoints[prevIdx] && activePoint.device_time)
-      ? playbackStepMs(validPoints[prevIdx].device_time, activePoint.device_time, playbackSpeed)
-      : (playbackSpeed === '1x' || playbackSpeed === 'Slow') ? 810 : (playbackSpeed === '4x' || playbackSpeed === 'Fast') ? 75 : 360;
+    // Slightly overlap HistoryPage's 800/350/70ms tick interval so car never pauses between segments
+    const stepMs = (playbackSpeed === '1x' || playbackSpeed === 'Slow') ? 810 : (playbackSpeed === '4x' || playbackSpeed === 'Fast') ? 75 : 360;
 
 
     const startTime = performance.now();
