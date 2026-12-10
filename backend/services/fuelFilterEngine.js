@@ -389,6 +389,9 @@ function processVehicleFuelHistory(points, vehicle) {
           // TIME-BASED SUSTAIN (2026-12-10): the 4-5 packet check above only spans ~20 s. Fuel sensors on engine start /
           // pull-away jump +10..17 L for a few seconds and fall back within minutes, which was reported as a refill every
           // time the engine started. A real refill stays: the typical level 2-8 minutes after the ramp must still be well above the start.
+          // Sensor dropout recovery guard (parity with the live alert): a "refill" that starts from ~empty is the sensor
+          // coming back after reading ~0, not fuel going in.
+          if (currentNormalized <= Math.max(3, tankCapacity * 0.02)) isStable = false;
           if (isStable) {
             const med = (arr) => { arr.sort((x, y) => x - y); return arr[Math.floor(arr.length / 2)]; };
             // typical level BEFORE the rise (up to 6 min before) and AFTER it (2-8 min after the ramp), on raw readings
