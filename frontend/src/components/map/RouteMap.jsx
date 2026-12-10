@@ -253,6 +253,7 @@ const PlaybackVehicleMarker = ({
 
     addElementObstacle('history-fleet-drawer', 10);
     addElementObstacle('history-stoppage-card', 10);
+    addElementObstacle('history-refill-card', 10);
     addElementObstacle('history-gauges-box', 10);
 
     // Top-left Back / Fleet toggle pill
@@ -740,6 +741,39 @@ const RouteMap = ({ points = [], activePoint = null, vehicle = null, vehicleName
       if (stoppageTimerRef.current) clearTimeout(stoppageTimerRef.current);
     };
   }, []);
+
+  // Refill card: shown for ~7 s when playback reaches a confirmed refill (like the stoppage card), or when its marker is clicked
+  const [displayedRefill, setDisplayedRefill] = useState(null);
+  const refillTimerRef = useRef(null);
+  const triggerRefillCard = useCallback((ev) => {
+    if (!ev) return;
+    setDisplayedRefill(ev);
+    if (refillTimerRef.current) clearTimeout(refillTimerRef.current);
+    refillTimerRef.current = setTimeout(() => setDisplayedRefill(null), 7000);
+  }, []);
+  useEffect(() => () => { if (refillTimerRef.current) clearTimeout(refillTimerRef.current); }, []);
+
+  const activeRefill = React.useMemo(() => {
+    if (!activePoint || !Array.isArray(refillEvents) || refillEvents.length === 0) return null;
+    const t = new Date(activePoint.device_time).getTime();
+    return refillEvents.find(ev => {
+      const a = new Date(ev.startTime).getTime();
+      const b = new Date(ev.endTime || ev.startTime).getTime();
+      return t >= a && t <= b + 2 * 60 * 1000;
+    }) || null;
+  }, [activePoint, refillEvents]);
+  const prevActiveRefillKeyRef = useRef(null);
+  useEffect(() => {
+    if (activeRefill) {
+      const key = `${activeRefill.id}_${activeRefill.startTime}`;
+      if (prevActiveRefillKeyRef.current !== key) {
+        prevActiveRefillKeyRef.current = key;
+        triggerRefillCard(activeRefill);
+      }
+    } else {
+      prevActiveRefillKeyRef.current = null;
+    }
+  }, [activeRefill, triggerRefillCard]);
 
   const { profile } = useProfile();
   const safeRightPadding = typeof window !== 'undefined' && window.innerWidth <= 960
@@ -1238,6 +1272,40 @@ const RouteMap = ({ points = [], activePoint = null, vehicle = null, vehicleName
         );
       })()}
 
+      {/* Refill floating card (same slot as the stoppage card; sits below it if both are showing) */}
+      {displayedRefill && (() => {
+        const isDesktop = typeof window !== 'undefined' && window.innerWidth >= 768;
+        const left = isDesktop && leftPanelWidth > 0 ? `${leftPanelWidth + 10}px` : '10px';
+        const baseTop = isDesktop && leftPanelWidth > 0 ? 14 : 56;
+        const top = baseTop + (displayedStoppage ? 230 : 0);
+        const ev = displayedRefill;
+        const row = { paddingBottom: '4px', fontWeight: 600 };
+        const val = { paddingBottom: '4px', textAlign: 'right', fontWeight: 700 };
+        return (
+          <div
+            id="history-refill-card"
+            onMouseEnter={() => { if (refillTimerRef.current) { clearTimeout(refillTimerRef.current); refillTimerRef.current = null; } }}
+            onMouseLeave={() => { if (refillTimerRef.current) clearTimeout(refillTimerRef.current); refillTimerRef.current = setTimeout(() => setDisplayedRefill(null), 4000); }}
+            style={{ position: 'absolute', top: `${top}px`, left, zIndex: 990, background: '#ffffff', borderRadius: '10px', padding: '10px 12px', boxShadow: '0 8px 22px rgba(15,23,42,0.2)', border: '1px solid #bbf7d0', width: '215px', maxWidth: 'calc(100% - 20px)', fontFamily: 'system-ui, -apple-system, sans-serif', fontSize: '11.5px' }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontWeight: 800, color: '#16a34a', borderBottom: '1px solid #e2e8f0', paddingBottom: '6px', marginBottom: '8px', fontSize: '12.5px' }}>
+              <span>Fuel Refill +{Number(ev.liters).toFixed(1)} L</span>
+              <button type="button" onClick={() => setDisplayedRefill(null)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#64748b', fontSize: '14px', lineHeight: 1 }}>×</button>
+            </div>
+            <table style={{ width: '100%', borderCollapse: 'collapse', color: '#334155', marginBottom: '8px' }}>
+              <tbody>
+                <tr><td style={row}>Date &amp; Time</td><td style={val}>{formatLocalTime(ev.startTime)}</td></tr>
+                <tr><td style={row}>Fuel Before</td><td style={val}>{Number(ev.startFuel).toFixed(1)} L</td></tr>
+                <tr><td style={row}>Fuel After</td><td style={val}>{Number(ev.endFuel).toFixed(1)} L</td></tr>
+              </tbody>
+            </table>
+            <div style={{ textAlign: 'center', color: '#64748B', fontSize: '10.5px', background: '#f8fafc', padding: '6px', borderRadius: '4px' }}>
+              <LocationDisplay lat={Number(ev.lat)} lng={Number(ev.lng)} />
+            </div>
+          </div>
+        );
+      })()}
+
       {/* 5-Second Stoppage Floating Card (Positioned cleanly beside Fleet drawer when open, or top-left when collapsed) */}
       {displayedStoppage && (() => {
         const isDesktop = typeof window !== 'undefined' && window.innerWidth >= 768;
@@ -1699,6 +1767,7 @@ const RouteMap = ({ points = [], activePoint = null, vehicle = null, vehicleName
             key={`refill-${ev.id || idx}`}
             position={[Number(ev.lat), Number(ev.lng)]}
             zIndexOffset={800}
+            eventHandlers={{ click: () => triggerRefillCard(ev) }}
             icon={L.divIcon({
               html: `<div style="background:#16a34a;border:2px solid #FFFFFF;border-radius:50%;width:26px;height:26px;display:flex;align-items:center;justify-content:center;box-shadow:0 2px 6px rgba(0,0,0,0.35);">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 22V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v17"/><path d="M15 10h2a2 2 0 0 1 2 2v4a1.5 1.5 0 0 0 3 0V9l-3-3"/><path d="M3 22h12"/><path d="M6 9h6"/></svg>
