@@ -248,7 +248,8 @@ const StoppageReportPage = () => {
         'End Time': formatLocalTime(row.end_time),
         'Duration': formatDuration(row.duration_seconds || 0),
         'Est. Fuel Wasted': fuelWasted,
-        'Address': row.address || '-'
+        'Address': row.address || '-',
+        'G-Map': (row.lat && row.lng) ? `https://www.google.com/maps?q=${row.lat},${row.lng}` : '-'
       };
     });
   };

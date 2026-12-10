@@ -268,7 +268,7 @@ const TripReportPage = () => {
     }
   };
 
-  const columns = ['Vehicle Name', 'Start Time', 'Start Address', 'End Time', 'End Address', 'Duration (hh:mm:ss)', 'Distance (km)', 'Max Speed', 'Avg Speed'];
+  const columns = ['Vehicle Name', 'Start Time', 'Start Address', 'End Time', 'End Address', 'Start Map', 'End Map', 'Duration (hh:mm:ss)', 'Distance (km)', 'Max Speed', 'Avg Speed'];
 
   const getExportData = () => {
     return data.map(row => ({
@@ -277,6 +277,8 @@ const TripReportPage = () => {
       'Start Address': (row.start_lat && row.start_lng) ? `${row.start_lat}, ${row.start_lng}` : 'N/A',
       'End Time': formatLocalTime(row.end_time),
       'End Address': (row.end_lat && row.end_lng) ? `${row.end_lat}, ${row.end_lng}` : 'N/A',
+      'Start Map': (row.start_lat && row.start_lng) ? `https://www.google.com/maps?q=${row.start_lat},${row.start_lng}` : '-',
+      'End Map': (row.end_lat && row.end_lng) ? `https://www.google.com/maps?q=${row.end_lat},${row.end_lng}` : '-',
       'Duration (hh:mm:ss)': formatDuration(row.duration_seconds),
       'Distance (km)': row.distance || 0,
       'Max Speed': row.max_speed || 0,

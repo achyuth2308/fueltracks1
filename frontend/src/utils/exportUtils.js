@@ -75,7 +75,26 @@ export const exportToPDF = (columns, data, title, fileName) => {
     styles: { fontSize: 8, cellPadding: 3, textColor: [30, 41, 59] },
     headStyles: { fillColor: [15, 23, 42], textColor: [255, 255, 255], fontStyle: 'bold' },
     alternateRowStyles: { fillColor: [248, 250, 252] },
-    margin: { left: 14, right: 14 }
+    margin: { left: 14, right: 14 },
+    // Map columns: show a short blue "Open Map" label that is a real clickable link in the PDF
+    didParseCell: (hook) => {
+      if (hook.section !== 'body') return;
+      const colName = String(columns[hook.column.index] || '');
+      const raw = String(hook.cell.raw || '');
+      if (/map/i.test(colName) && /^https?:\/\//i.test(raw)) {
+        hook.cell.text = ['Open Map'];
+        hook.cell.styles.textColor = [37, 99, 235];
+        hook.cell.styles.fontStyle = 'bold';
+      }
+    },
+    didDrawCell: (hook) => {
+      if (hook.section !== 'body') return;
+      const colName = String(columns[hook.column.index] || '');
+      const raw = String(hook.cell.raw || '');
+      if (/map/i.test(colName) && /^https?:\/\//i.test(raw)) {
+        doc.link(hook.cell.x, hook.cell.y, hook.cell.width, hook.cell.height, { url: raw });
+      }
+    }
   });
 
   doc.save(`${(fileName || title).replace(/\s+/g, '_')}_${new Date().toISOString().split('T')[0]}.pdf`);

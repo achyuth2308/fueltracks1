@@ -210,7 +210,7 @@ const OverspeedingReportPage = () => {
     vehicles
   }), [selectedVehicleId, selectedGroup, selectedGroupObj, selectedVehicle, vehicles]);
 
-  const columns = ['#', 'Vehicle Name', 'Date & Time', 'Speed (km/h)', 'Speed Limit (km/h)', 'OverSpeed Duration', 'Location', 'Distance Covered (km)', 'Driver Name', 'Driver Phone'];
+  const columns = ['#', 'Vehicle Name', 'Date & Time', 'Speed (km/h)', 'Speed Limit (km/h)', 'OverSpeed Duration', 'Location', 'G-Map', 'Distance Covered (km)', 'Driver Name', 'Driver Phone'];
 
   const getExportData = () => {
     return data.map((row, idx) => ({
@@ -221,6 +221,7 @@ const OverspeedingReportPage = () => {
       'Speed Limit (km/h)': speedLimit,
       'OverSpeed Duration': formatDuration(row.duration_seconds || 0),
       'Location': row.address || '-',
+      'G-Map': (row.lat && row.lng) ? `https://www.google.com/maps?q=${row.lat},${row.lng}` : '-',
       'Distance Covered (km)': (row.distance || 0).toFixed(2),
       'Driver Name': row.driver_name || '-',
       'Driver Phone': row.driver_phone || '-'

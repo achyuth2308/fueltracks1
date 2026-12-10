@@ -218,7 +218,8 @@ const IdleReportPage = () => {
       'Vehicle Name': row.vehicle_name || selectedVehicle?.name || '-',
       'Date & Time': formatLocalTime(row.start_time),
       'Idle': formatDuration(row.duration_seconds || 0),
-      'Address': row.address || '-'
+      'Address': row.address || '-',
+      'G-Map': (row.lat && row.lng) ? `https://www.google.com/maps?q=${row.lat},${row.lng}` : '-'
     }));
   };
 

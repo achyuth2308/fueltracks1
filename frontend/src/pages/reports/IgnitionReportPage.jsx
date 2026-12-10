@@ -271,6 +271,7 @@ const IgnitionReportPage = () => {
         'Engine Status': spec.isOngoing ? 'ON (Still Running)' : ev.status,
         'Duration': durValue,
         'Address': addr,
+        'G-Map': (ev.lat && ev.lng) ? `https://www.google.com/maps?q=${ev.lat},${ev.lng}` : '-',
         'Latitude': ev.lat || '',
         'Longitude': ev.lng || ''
       };
@@ -373,7 +374,7 @@ const IgnitionReportPage = () => {
             <button title="Export to CSV" onClick={() => exportToCSV(getExportData(), 'Engine_ON_Report')} disabled={!reportData.events?.length} style={{ padding: '5px 12px', borderRadius: '4px', background: '#10B981', color: '#FFF', border: 'none', cursor: reportData.events?.length ? 'pointer' : 'not-allowed', display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', fontWeight: 700, opacity: reportData.events?.length ? 1 : 0.5 }}>
               <FileText size={15} /> CSV
             </button>
-            <button title="Export to PDF" onClick={() => exportToPDF(scopeSummary.isMulti ? ['Vehicle Name', 'Date & Time', 'Engine Status', 'Duration', 'Address'] : ['Date & Time', 'Engine Status', 'Duration', 'Address'], getExportData(), 'Engine ON Report', 'Engine_ON_Report')} disabled={!reportData.events?.length} style={{ padding: '5px 12px', borderRadius: '4px', background: '#EF4444', color: '#FFF', border: 'none', cursor: reportData.events?.length ? 'pointer' : 'not-allowed', display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', fontWeight: 700, opacity: reportData.events?.length ? 1 : 0.5 }}>
+            <button title="Export to PDF" onClick={() => exportToPDF(scopeSummary.isMulti ? ['Vehicle Name', 'Date & Time', 'Engine Status', 'Duration', 'Address', 'G-Map'] : ['Date & Time', 'Engine Status', 'Duration', 'Address', 'G-Map'], getExportData(), 'Engine ON Report', 'Engine_ON_Report')} disabled={!reportData.events?.length} style={{ padding: '5px 12px', borderRadius: '4px', background: '#EF4444', color: '#FFF', border: 'none', cursor: reportData.events?.length ? 'pointer' : 'not-allowed', display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', fontWeight: 700, opacity: reportData.events?.length ? 1 : 0.5 }}>
               <Download size={15} /> PDF
             </button>
           </div>
