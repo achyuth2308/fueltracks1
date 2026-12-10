@@ -467,6 +467,17 @@ const VehicleMarker = ({ vehicle, isSelected, onMarkerClick, zIndexOffset = 0, l
       animFrameRef.current = null;
     }
 
+    // Browser tab in the background: requestAnimationFrame is paused, so a glide would never run and the
+    // trail would miss every packet that arrived meanwhile (then fast-forward + straight lines on return).
+    // Place the marker straight on the new packet and commit it to the trail right away instead.
+    if (typeof document !== 'undefined' && document.hidden) {
+      marker.setLatLng([targetLat, targetLng]);
+      prevLatLngRef.current = { lat: targetLat, lng: targetLng };
+      lastPacketAtRef.current = performance.now();
+      if (map && map._ftReached) map._ftReached(vehicle.id, targetLat, targetLng);
+      return;
+    }
+
     const currentLatLng = marker.getLatLng();
     const fromLat = currentLatLng ? currentLatLng.lat : prev.lat;
     const fromLng = currentLatLng ? currentLatLng.lng : prev.lng;
@@ -775,35 +786,35 @@ const VehicleMarker = ({ vehicle, isSelected, onMarkerClick, zIndexOffset = 0, l
             <a
               href={`/tracking?vehicle=${vehicle.id}`}
               onClick={(e) => { e.preventDefault(); navigate(`/tracking?vehicle=${vehicle.id}`); }}
-              style={{ color: '#0284c7', background: '#F0F9FF', padding: '3px 8px', borderRadius: '6px', textDecoration: 'none', cursor: 'pointer' }}
+              style={{ color: '#0284c7', background: '#F0F9FF', padding: '4px 8px', borderRadius: '6px', textDecoration: 'none', cursor: 'pointer', flex: '1 1 0', minWidth: '52px', textAlign: 'center' }}
             >
               Track
             </a>
             <a
               href={`/vehicles/${vehicle.id}/history`}
               onClick={(e) => { e.preventDefault(); navigate(`/vehicles/${vehicle.id}/history`); }}
-              style={{ color: '#0284c7', background: '#F0F9FF', padding: '3px 8px', borderRadius: '6px', textDecoration: 'none', cursor: 'pointer' }}
+              style={{ color: '#0284c7', background: '#F0F9FF', padding: '4px 8px', borderRadius: '6px', textDecoration: 'none', cursor: 'pointer', flex: '1 1 0', minWidth: '52px', textAlign: 'center' }}
             >
               History
             </a>
             <a
               href="/reports"
               onClick={(e) => { e.preventDefault(); navigate('/reports'); }}
-              style={{ color: '#0284c7', background: '#F0F9FF', padding: '3px 8px', borderRadius: '6px', textDecoration: 'none', cursor: 'pointer' }}
+              style={{ color: '#0284c7', background: '#F0F9FF', padding: '4px 8px', borderRadius: '6px', textDecoration: 'none', cursor: 'pointer', flex: '1 1 0', minWidth: '52px', textAlign: 'center' }}
             >
               Reports
             </a>
             <a
               href="/fuel-entry"
               onClick={(e) => { e.preventDefault(); navigate('/fuel-entry'); }}
-              style={{ color: '#ea580c', background: '#FFF7ED', padding: '3px 8px', borderRadius: '6px', textDecoration: 'none', cursor: 'pointer' }}
+              style={{ color: '#ea580c', background: '#FFF7ED', padding: '4px 8px', borderRadius: '6px', textDecoration: 'none', cursor: 'pointer', flex: '1 1 0', minWidth: '52px', textAlign: 'center' }}
             >
               Fuel
             </a>
             <a
               href={`/vehicles/${vehicle.id}`}
               onClick={(e) => { e.preventDefault(); navigate(`/vehicles/${vehicle.id}`); }}
-              style={{ color: '#0284c7', background: '#F0F9FF', padding: '3px 8px', borderRadius: '6px', textDecoration: 'none', cursor: 'pointer' }}
+              style={{ color: '#0284c7', background: '#F0F9FF', padding: '4px 8px', borderRadius: '6px', textDecoration: 'none', cursor: 'pointer', flex: '1 1 0', minWidth: '52px', textAlign: 'center' }}
             >
               Details
             </a>
