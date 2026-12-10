@@ -205,7 +205,75 @@ const DailyDistanceReportPage = () => {
 
   const columns = ['#', 'Vehicle Name', 'Org', 'Date', 'Start Odometer', 'End Odometer', 'Distance (km)', 'Points Logged'];
 
+  // ── Single day: one row per vehicle. Date range: ONE combined row per vehicle (expandable to its days). ──
+  const isRange = !!startDate && !!endDate && startDate !== endDate;
+  const [expandedKeys, setExpandedKeys] = useState(() => new Set());
+  const toggleExpanded = (key) => setExpandedKeys(prev => {
+    const next = new Set(prev);
+    if (next.has(key)) next.delete(key); else next.add(key);
+    return next;
+  });
+
+  // Distance of one day row: GPS distance (same number as History / mobile app), else odometer difference
+  const rowDistance = (row) => {
+    const sOdo = Number(row.start_odometer || 0);
+    const eOdo = Number(row.end_odometer || 0);
+    const d = Number(row.distance_travelled || 0);
+    const odoDiff = (eOdo >= sOdo && (sOdo > 0 || eOdo > 0)) ? Math.round((eOdo - sOdo) * 100) / 100 : null;
+    const odoAgrees = odoDiff !== null && (d <= 0 || Math.abs(odoDiff - d) <= Math.max(5, d * 0.1));
+    return d > 0 ? Math.round(d * 100) / 100 : (odoAgrees ? odoDiff : d);
+  };
+
+  const groupedRows = useMemo(() => {
+    if (!isRange) return [];
+    const map = new Map();
+    data.forEach((row) => {
+      const key = String(row.vehicle_id || row.vehicle_name || 'unknown');
+      if (!map.has(key)) map.set(key, []);
+      map.get(key).push(row);
+    });
+    const out = [];
+    map.forEach((rows, key) => {
+      const asc = [...rows].sort((a, b) => new Date(a.date) - new Date(b.date));
+      const first = asc[0];
+      const last = asc[asc.length - 1];
+      // first day that actually has a start / last day that has an end (days without data have none)
+      const firstWithStart = asc.find(r => Number(r.start_odometer || 0) > 0) || first;
+      const lastWithEnd = [...asc].reverse().find(r => Number(r.end_odometer || 0) > 0) || last;
+      const firstLoc = asc.find(r => r.start_lat != null && r.start_lng != null) || first;
+      const lastLoc = [...asc].reverse().find(r => r.end_lat != null && r.end_lng != null) || last;
+      out.push({
+        key,
+        vehicle_name: first.vehicle_name,
+        org_name: first.org_name,
+        fromDate: first.date,
+        toDate: last.date,
+        days: asc.length,
+        start_odometer: firstWithStart.start_odometer,
+        end_odometer: lastWithEnd.end_odometer,
+        distance: Math.round(asc.reduce((acc, r) => acc + (rowDistance(r) || 0), 0) * 100) / 100,
+        point_count: asc.reduce((acc, r) => acc + (Number(r.point_count) || 0), 0),
+        start_lat: firstLoc.start_lat, start_lng: firstLoc.start_lng,
+        end_lat: lastLoc.end_lat, end_lng: lastLoc.end_lng,
+        rows: [...asc].reverse(), // newest day first, like the single-day view
+      });
+    });
+    return out.sort((a, b) => String(a.vehicle_name || '').localeCompare(String(b.vehicle_name || '')));
+  }, [data, isRange]);
+
   const getExportData = () => {
+    if (isRange) {
+      return groupedRows.map((g, idx) => ({
+        '#': idx + 1,
+        'Vehicle Name': g.vehicle_name || selectedVehicle?.name || '-',
+        'Org': g.org_name || selectedVehicle?.group_name || '-',
+        'Date': `${formatLocalDate(g.fromDate)} to ${formatLocalDate(g.toDate)} (${g.days} day${g.days === 1 ? '' : 's'})`,
+        'Start Odometer': g.start_odometer || 0,
+        'End Odometer': g.end_odometer || 0,
+        'Distance (km)': g.distance || 0,
+        'Points Logged': g.point_count || 0
+      }));
+    }
     return data.map((row, idx) => ({
       '#': idx + 1,
       'Vehicle Name': row.vehicle_name || selectedVehicle?.name || '-',
@@ -216,6 +284,67 @@ const DailyDistanceReportPage = () => {
       'Distance (km)': row.distance_travelled || 0,
       'Points Logged': row.point_count || 0
     }));
+  };
+
+  const renderDataRow = (row, rowKey, idx, numLabel, indented) => {
+    const bg = indented ? '#F1F5F9' : (idx % 2 === 0 ? '#FFFFFF' : '#F8FAFC');
+    return (
+                    <tr
+                      key={rowKey}
+                      style={{ background: bg, transition: 'background 0.15s ease' }}
+                      onMouseEnter={e => e.currentTarget.style.background = '#ECFDF5'}
+                      onMouseLeave={e => e.currentTarget.style.background = bg}
+                    >
+                      <td style={{ padding: '4px 8px', border: '1px solid #CBD5E1', textAlign: 'center', fontWeight: 600, color: '#475569' }}>
+                        {numLabel}
+                      </td>
+                      <td style={{ padding: '4px 8px', border: '1px solid #CBD5E1', textAlign: 'center', fontWeight: 600, color: '#0F172A', whiteSpace: 'nowrap' }}>
+                        {formatLocalDate(row.date)}
+                      </td>
+                      <td style={{ padding: '4px 8px', border: '1px solid #CBD5E1', textAlign: 'center', fontWeight: 600, color: '#1E293B', whiteSpace: 'normal', wordBreak: 'break-word', lineHeight: '1.25' }}>
+                        {row.vehicle_name || selectedVehicle?.name || '-'}
+                      </td>
+                      <td style={{ padding: '4px 8px', border: '1px solid #CBD5E1', textAlign: 'center', fontFamily: 'monospace', color: '#334155' }}>
+                        {row.start_odometer || 0}
+                      </td>
+                      <td style={{ padding: '4px 8px', border: '1px solid #CBD5E1', textAlign: 'center', fontFamily: 'monospace', color: '#334155' }}>
+                        {row.end_odometer || 0}
+                      </td>
+                      <td style={{ padding: '4px 8px', border: '1px solid #CBD5E1', textAlign: 'center', fontWeight: 700, color: '#059669' }}>
+                        {(() => {
+                          const s = Number(row.start_odometer || 0);
+                          const e = Number(row.end_odometer || 0);
+                          const d = Number(row.distance_travelled || 0);
+                          const odoDiff = (e >= s && (s > 0 || e > 0)) ? Math.round((e - s) * 100) / 100 : null;
+                          // If the device odometer is stuck/frozen (start == end) but the GPS distance is
+                          // clearly larger, trust the GPS distance (same value as History / mobile app).
+                          const odoAgrees = odoDiff !== null && (d <= 0 || Math.abs(odoDiff - d) <= Math.max(5, d * 0.1));
+                          // Always prefer the GPS distance (same number as History, header total and exports);
+                          // device odometers are whole-km so their difference can be off by a few km.
+                          const calc = d > 0 ? Math.round(d * 100) / 100 : (odoAgrees ? odoDiff : d);
+                          return `${calc} km`;
+                        })()}
+                      </td>
+                      <td style={{ padding: '4px 8px', border: '1px solid #CBD5E1', textAlign: 'left', color: '#475569', fontSize: '11px', maxWidth: '180px' }}>
+                        <AddressCell lat={row.start_lat} lng={row.start_lng} />
+                      </td>
+                      <td style={{ padding: '4px 8px', border: '1px solid #CBD5E1', textAlign: 'left', color: '#475569', fontSize: '11px', maxWidth: '180px' }}>
+                        <AddressCell lat={row.end_lat} lng={row.end_lng} />
+                      </td>
+                      <td style={{ padding: '4px 8px', border: '1px solid #CBD5E1', textAlign: 'center' }}>
+                        {(row.end_lat != null && row.end_lng != null) || (row.start_lat != null && row.start_lng != null) ? (
+                          <a
+                            href={`https://www.google.com/maps?q=${row.end_lat ?? row.start_lat},${row.end_lng ?? row.start_lng}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            style={{ color: '#2563EB', fontWeight: 700, fontSize: '11px', textDecoration: 'none' }}
+                          >
+                            Link
+                          </a>
+                        ) : '-'}
+                      </td>
+                    </tr>
+    );
   };
 
   return (
@@ -546,66 +675,44 @@ const DailyDistanceReportPage = () => {
                   </td>
                 </tr>
               ) : (
-                data.map((row, idx) => {
-                  const bg = idx % 2 === 0 ? '#FFFFFF' : '#F8FAFC';
+                isRange ? groupedRows.map((g, gi) => {
+                  const open = expandedKeys.has(g.key);
+                  const gbg = '#ECFDF5';
+                  const cell = { padding: '5px 8px', border: '1px solid #CBD5E1', textAlign: 'center' };
                   return (
-                    <tr
-                      key={idx}
-                      style={{ background: bg, transition: 'background 0.15s ease' }}
-                      onMouseEnter={e => e.currentTarget.style.background = '#ECFDF5'}
-                      onMouseLeave={e => e.currentTarget.style.background = bg}
-                    >
-                      <td style={{ padding: '4px 8px', border: '1px solid #CBD5E1', textAlign: 'center', fontWeight: 600, color: '#475569' }}>
-                        {idx + 1}
-                      </td>
-                      <td style={{ padding: '4px 8px', border: '1px solid #CBD5E1', textAlign: 'center', fontWeight: 600, color: '#0F172A', whiteSpace: 'nowrap' }}>
-                        {formatLocalDate(row.date)}
-                      </td>
-                      <td style={{ padding: '4px 8px', border: '1px solid #CBD5E1', textAlign: 'center', fontWeight: 600, color: '#1E293B', whiteSpace: 'normal', wordBreak: 'break-word', lineHeight: '1.25' }}>
-                        {row.vehicle_name || selectedVehicle?.name || '-'}
-                      </td>
-                      <td style={{ padding: '4px 8px', border: '1px solid #CBD5E1', textAlign: 'center', fontFamily: 'monospace', color: '#334155' }}>
-                        {row.start_odometer || 0}
-                      </td>
-                      <td style={{ padding: '4px 8px', border: '1px solid #CBD5E1', textAlign: 'center', fontFamily: 'monospace', color: '#334155' }}>
-                        {row.end_odometer || 0}
-                      </td>
-                      <td style={{ padding: '4px 8px', border: '1px solid #CBD5E1', textAlign: 'center', fontWeight: 700, color: '#059669' }}>
-                        {(() => {
-                          const s = Number(row.start_odometer || 0);
-                          const e = Number(row.end_odometer || 0);
-                          const d = Number(row.distance_travelled || 0);
-                          const odoDiff = (e >= s && (s > 0 || e > 0)) ? Math.round((e - s) * 100) / 100 : null;
-                          // If the device odometer is stuck/frozen (start == end) but the GPS distance is
-                          // clearly larger, trust the GPS distance (same value as History / mobile app).
-                          const odoAgrees = odoDiff !== null && (d <= 0 || Math.abs(odoDiff - d) <= Math.max(5, d * 0.1));
-                          // Always prefer the GPS distance (same number as History, header total and exports);
-                          // device odometers are whole-km so their difference can be off by a few km.
-                          const calc = d > 0 ? Math.round(d * 100) / 100 : (odoAgrees ? odoDiff : d);
-                          return `${calc} km`;
-                        })()}
-                      </td>
-                      <td style={{ padding: '4px 8px', border: '1px solid #CBD5E1', textAlign: 'left', color: '#475569', fontSize: '11px', maxWidth: '180px' }}>
-                        <AddressCell lat={row.start_lat} lng={row.start_lng} />
-                      </td>
-                      <td style={{ padding: '4px 8px', border: '1px solid #CBD5E1', textAlign: 'left', color: '#475569', fontSize: '11px', maxWidth: '180px' }}>
-                        <AddressCell lat={row.end_lat} lng={row.end_lng} />
-                      </td>
-                      <td style={{ padding: '4px 8px', border: '1px solid #CBD5E1', textAlign: 'center' }}>
-                        {(row.end_lat != null && row.end_lng != null) || (row.start_lat != null && row.start_lng != null) ? (
-                          <a
-                            href={`https://www.google.com/maps?q=${row.end_lat ?? row.start_lat},${row.end_lng ?? row.start_lng}`}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            style={{ color: '#2563EB', fontWeight: 700, fontSize: '11px', textDecoration: 'none' }}
+                    <React.Fragment key={g.key}>
+                      <tr style={{ background: gbg, fontWeight: 700 }}>
+                        <td style={{ ...cell, fontWeight: 600, color: '#475569' }}>
+                          <button
+                            type="button"
+                            onClick={() => toggleExpanded(g.key)}
+                            title={open ? 'Hide days' : 'Show each day'}
+                            style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: '12px', color: '#064E3B', padding: '0 4px', fontWeight: 800 }}
                           >
-                            Link
-                          </a>
-                        ) : '-'}
-                      </td>
-                    </tr>
+                            {open ? '▼' : '▶'}
+                          </button>
+                          {gi + 1}
+                        </td>
+                        <td style={{ ...cell, color: '#0F172A', whiteSpace: 'nowrap' }}>
+                          {formatLocalDate(g.fromDate)} → {formatLocalDate(g.toDate)}
+                          <div style={{ fontSize: '10px', fontWeight: 600, color: '#64748B' }}>{g.days} day{g.days === 1 ? '' : 's'}</div>
+                        </td>
+                        <td style={{ ...cell, color: '#1E293B', whiteSpace: 'normal', wordBreak: 'break-word', lineHeight: '1.25' }}>{g.vehicle_name || selectedVehicle?.name || '-'}</td>
+                        <td style={{ ...cell, fontFamily: 'monospace', color: '#334155' }}>{g.start_odometer || 0}</td>
+                        <td style={{ ...cell, fontFamily: 'monospace', color: '#334155' }}>{g.end_odometer || 0}</td>
+                        <td style={{ ...cell, fontWeight: 800, color: '#059669' }}>{g.distance} km</td>
+                        <td style={{ ...cell, textAlign: 'left', color: '#475569', fontSize: '11px', maxWidth: '180px' }}><AddressCell lat={g.start_lat} lng={g.start_lng} /></td>
+                        <td style={{ ...cell, textAlign: 'left', color: '#475569', fontSize: '11px', maxWidth: '180px' }}><AddressCell lat={g.end_lat} lng={g.end_lng} /></td>
+                        <td style={cell}>
+                          {(g.end_lat != null && g.end_lng != null) ? (
+                            <a href={`https://www.google.com/maps?q=${g.end_lat},${g.end_lng}`} target="_blank" rel="noopener noreferrer" style={{ color: '#2563EB', fontWeight: 700, fontSize: '11px', textDecoration: 'none' }}>Link</a>
+                          ) : '-'}
+                        </td>
+                      </tr>
+                      {open && g.rows.map((row, ri) => renderDataRow(row, `${g.key}-${ri}`, ri, `${gi + 1}.${ri + 1}`, true))}
+                    </React.Fragment>
                   );
-                })
+                }) : data.map((row, idx) => renderDataRow(row, idx, idx, idx + 1, false))
               )}
             </tbody>
           </table>
