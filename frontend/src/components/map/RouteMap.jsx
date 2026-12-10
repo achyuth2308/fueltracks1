@@ -5,6 +5,7 @@ import L from 'leaflet';
 import { createTopDownVehicleIcon } from '../../utils/markerUtils';
 import { getRoutePointFuelMeters } from '../../utils/tankUtils';
 import { formatSpeed } from '../../utils/formatUtils';
+import { snapRouteGaps } from '../../api/vehicleApi';
 import { formatLocalTime } from '../../utils/dateUtils';
 import LocationDisplay from '../ui/LocationDisplay';
 import { useProfile } from '../../modules/profile/hooks/useProfile';
@@ -914,6 +915,69 @@ const RouteMap = ({ points = [], activePoint = null, vehicle = null, vehicleName
 
   const { routeSegments, gapSegments } = React.useMemo(() => splitIntoSegmentsAndGaps(validPoints), [validPoints]);
 
+  // ── Road snapping for short GPS gaps inside a trip ───────────────────────────────────────────
+  // Between two consecutive packets that are 150 m - 8 km apart (but < 5 min, i.e. not a "No Data" gap) the line
+  // is a straight chord. Ask the server for the road path (cached) and draw it dashed. No path -> keep the chord.
+  const [snappedGaps, setSnappedGaps] = useState({});
+  const snapTriedRef = useRef(new Set());
+  const snapKey = (a, b) => `${a[0].toFixed(5)},${a[1].toFixed(5)}|${b[0].toFixed(5)},${b[1].toFixed(5)}`;
+  useEffect(() => {
+    let cancelled = false;
+    const todo = [];
+    for (const seg of routeSegments) {
+      for (let i = 1; i < seg.length; i++) {
+        const a = seg[i - 1]; const b = seg[i];
+        if (!a || !b || isNaN(a[0]) || isNaN(b[0])) continue;
+        const km = getDistance(a[0], a[1], b[0], b[1]);
+        if (km < 0.15 || km > 8) continue;
+        const k = snapKey(a, b);
+        if (snapTriedRef.current.has(k)) continue;
+        todo.push({ k, a, b, km });
+      }
+    }
+    if (!todo.length) return;
+    todo.sort((x, y) => y.km - x.km);             // biggest (most visible) chords first
+    const work = todo.slice(0, 120);
+    const timer = setTimeout(async () => {
+      for (let i = 0; i < work.length && !cancelled; i += 30) {
+        const batch = work.slice(i, i + 30);
+        batch.forEach(g => snapTriedRef.current.add(g.k));
+        try {
+          const res = await snapRouteGaps(batch.map(g => ({ a: g.a, b: g.b })));
+          if (cancelled) return;
+          const add = {};
+          batch.forEach((g, j) => { add[g.k] = (res[j] && res[j].path) || null; });
+          setSnappedGaps(prev => ({ ...prev, ...add }));
+        } catch (_) { /* keep straight lines */ }
+      }
+    }, 800);
+    return () => { cancelled = true; clearTimeout(timer); };
+  }, [routeSegments]);
+
+  // Drawable pieces: solid runs of real points + dashed road paths for snapped gaps
+  const drawSegments = React.useMemo(() => {
+    const out = [];
+    for (const seg of routeSegments) {
+      let solid = [];
+      for (let i = 0; i < seg.length; i++) {
+        const p = seg[i];
+        if (i > 0) {
+          const a = seg[i - 1];
+          const path = snappedGaps[snapKey(a, p)];
+          if (path && path.length > 1) {
+            if (solid.length) out.push({ pts: solid, dashed: false });
+            out.push({ pts: [a, ...path, p], dashed: true });
+            solid = [p];
+            continue;
+          }
+        }
+        solid.push(p);
+      }
+      if (solid.length) out.push({ pts: solid, dashed: false });
+    }
+    return out;
+  }, [routeSegments, snappedGaps]);
+
   const stoppages = React.useMemo(() => {
     if (!points || points.length === 0) return [];
     const stops = [];
@@ -1288,25 +1352,27 @@ const RouteMap = ({ points = [], activePoint = null, vehicle = null, vehicleName
 
 
         {/* Premium Modern Route Path (Base Line) */}
-        {routeSegments.map((seg, idx) => seg.length > 1 && (
+        {drawSegments.map((seg, idx) => seg.pts.length > 1 && (
           <React.Fragment key={`route-group-${idx}`}>
             {/* Soft shadow effect underneath the line */}
             <Polyline
-              positions={seg}
+              positions={seg.pts}
               color="#0f172a"
               weight={6}
               opacity={0.15}
               lineCap="round"
               lineJoin="round"
+              dashArray={seg.dashed ? '8, 8' : undefined}
             />
-            {/* Crisp modern primary line */}
+            {/* Crisp modern primary line (dashed = estimated road path across a gap in data) */}
             <Polyline
-              positions={seg}
+              positions={seg.pts}
               color="#3B82F6"
               weight={4}
               opacity={0.8}
               lineCap="round"
               lineJoin="round"
+              dashArray={seg.dashed ? '8, 8' : undefined}
             />
           </React.Fragment>
         ))}
