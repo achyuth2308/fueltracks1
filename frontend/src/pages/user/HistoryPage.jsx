@@ -25,8 +25,11 @@ const formatDurationText = (ms) => {
 import RouteMap from '../../components/map/RouteMap';
 import { getAddressFromCoordinates } from '../../utils/geocodeUtils';
 
+// Last address that resolved successfully: shown when a row's own address can't be fetched (so the column
+// never goes blank / "Location unavailable" - it keeps the previous one).
+let lastGoodAddress = null;
 const AddressCell = ({ lat, lng }) => {
-  const [address, setAddress] = useState('...');
+  const [address, setAddress] = useState(lastGoodAddress || '...');
 
   useEffect(() => {
     let active = true;
@@ -37,12 +40,13 @@ const AddressCell = ({ lat, lng }) => {
 
     getAddressFromCoordinates(lat, lng, false, () => !active)
       .then((addr) => {
+        if (addr && addr !== 'Location unavailable') lastGoodAddress = addr;
         if (active) {
-          setAddress(addr || 'Location unavailable');
+          setAddress(addr && addr !== 'Location unavailable' ? addr : (lastGoodAddress || 'Location unavailable'));
         }
       })
       .catch(() => {
-        if (active) setAddress('Location unavailable');
+        if (active) setAddress(lastGoodAddress || 'Location unavailable');
       });
 
     return () => { active = false; };
@@ -574,58 +578,57 @@ const HistoryPage = ({ setAppVehicles }) => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id, vehicle]);
 
-  // Playback Timer logic
+  // Playback Timer logic - REAL-TIME pacing: the delay to the next point is the real time between the two packets
+  // (divided by 1x / 2x / 4x), so the vehicle moves at the speed it really drove (not a fixed time per packet).
+  const playIdxRef = useRef(0);
+  playIdxRef.current = currentPointIndex;
   useEffect(() => {
+    if (!isPlaying || filteredPoints.length === 0) return undefined;
+    const mult = { '1x': 1, '2x': 2, '4x': 4 }[playbackSpeed] || 1;
+    let cancelled = false;
     let timer = null;
-    if (isPlaying && filteredPoints.length > 0) {
-      const speedMs = {
-        '1x': 800,
-        '2x': 350,
-        '4x': 70
-      }[playbackSpeed] || 800;
-
-      const isZeroSpeed = (pt) => pt && Math.round(pt.speed || 0) === 0;
-
-      timer = setInterval(() => {
-        setCurrentPointIndex((prev) => {
-          if (prev >= filteredPoints.length - 1) {
-            stopWatchTimeRef.current = 0;
-            setIsPlaying(false);
-            clearInterval(timer);
-            return prev;
-          }
-
-          let nextIndex = prev + 1;
-          const nextPoint = filteredPoints[nextIndex];
-
-          // When speed == 0, stay in the stationary block for only 5 seconds (5000ms), then skip to moving
-          if (isZeroSpeed(nextPoint)) {
-            stopWatchTimeRef.current += speedMs;
-
-            if (stopWatchTimeRef.current >= 5000) {
-              let skipIndex = nextIndex;
-              while (skipIndex < filteredPoints.length && isZeroSpeed(filteredPoints[skipIndex])) {
-                skipIndex++;
-              }
-              stopWatchTimeRef.current = 0;
-              if (skipIndex < filteredPoints.length) {
-                return skipIndex;
-              }
-              setIsPlaying(false);
-              clearInterval(timer);
-              return filteredPoints.length - 1;
-            }
-          } else {
-            stopWatchTimeRef.current = 0;
-          }
-
-          return nextIndex;
-        });
-      }, speedMs);
-    }
-    return () => {
-      if (timer) clearInterval(timer);
+    const isZeroSpeed = (pt) => pt && Math.round(pt.speed || 0) === 0;
+    const delayFor = (i) => {
+      const a = filteredPoints[i]; const b = filteredPoints[i + 1];
+      if (!a || !b) return 800 / mult;
+      const dt = new Date(b.device_time).getTime() - new Date(a.device_time).getTime();
+      if (!(dt > 0)) return 60;
+      return Math.min(3000, Math.max(40, dt / mult));   // same clamp as RouteMap's playbackStepMs
     };
+    const tick = () => {
+      if (cancelled) return;
+      const prev = playIdxRef.current;
+      if (prev >= filteredPoints.length - 1) {
+        stopWatchTimeRef.current = 0;
+        setIsPlaying(false);
+        return;
+      }
+      let nextIndex = prev + 1;
+      const nextPoint = filteredPoints[nextIndex];
+      const stepDelay = delayFor(prev);
+      // When speed == 0, stay in the stationary block for only 5 seconds, then skip to moving
+      if (isZeroSpeed(nextPoint)) {
+        stopWatchTimeRef.current += stepDelay;
+        if (stopWatchTimeRef.current >= 5000) {
+          let skipIndex = nextIndex;
+          while (skipIndex < filteredPoints.length && isZeroSpeed(filteredPoints[skipIndex])) skipIndex++;
+          stopWatchTimeRef.current = 0;
+          if (skipIndex >= filteredPoints.length) {
+            setCurrentPointIndex(filteredPoints.length - 1);
+            setIsPlaying(false);
+            return;
+          }
+          nextIndex = skipIndex;
+        }
+      } else {
+        stopWatchTimeRef.current = 0;
+      }
+      playIdxRef.current = nextIndex;
+      setCurrentPointIndex(nextIndex);
+      timer = setTimeout(tick, delayFor(nextIndex));
+    };
+    timer = setTimeout(tick, delayFor(playIdxRef.current));
+    return () => { cancelled = true; if (timer) clearTimeout(timer); };
   }, [isPlaying, filteredPoints, playbackSpeed]);
 
   const setQuickRange = (rangeType) => {

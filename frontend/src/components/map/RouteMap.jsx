@@ -187,6 +187,16 @@ const splitTrailSegments = (pts) => {
 };
 
 // Playback marker anchored directly on the trail with smooth 60fps rAF interpolation along trail vertices
+// key for a gap between two real points (same format the snapping effect uses)
+const snapKeyOf = (a, b) => `${a[0].toFixed(5)},${a[1].toFixed(5)}|${b[0].toFixed(5)},${b[1].toFixed(5)}`;
+const speedMultiplier = (ps) => (ps === '4x' || ps === 'Fast') ? 4 : (ps === '2x') ? 2 : 1;
+// Real-time pacing: time between two packets divided by the speed multiplier, clamped. HistoryPage uses the same rule.
+const playbackStepMs = (tFrom, tTo, ps) => {
+  const dt = new Date(tTo).getTime() - new Date(tFrom).getTime();
+  if (!(dt > 0)) return 60;
+  return Math.min(3000, Math.max(40, dt / speedMultiplier(ps)));
+};
+
 const PlaybackVehicleMarker = ({
   activePoint,
   validPoints,
@@ -194,6 +204,7 @@ const PlaybackVehicleMarker = ({
   icon,
   isPlaying,
   playbackSpeed,
+  snappedGaps = {},
   activeMarkerRef,
   rightPanelWidth = 0,
   leftPanelWidth = 0,
@@ -215,6 +226,7 @@ const PlaybackVehicleMarker = ({
   const layoutRef = useRef({ rightPanelWidth, leftPanelWidth, isStoppageOpen });
 
   // Position the telemetry card beside the vehicle while avoiding drawers, stoppage card, gauges, and right panel
+  const cardSlotRef = useRef(-1); // last chosen card slot (0 above,1 below,2 right,3 left) - stops the card flipping/shaking
   const syncVehicleCardPosition = useCallback((lat, lng) => {
     const cardEl = document.getElementById('history-vehicle-card');
     if (!map || !cardEl || isNaN(lat) || isNaN(lng)) return;
@@ -302,18 +314,29 @@ const PlaybackVehicleMarker = ({
       return area;
     };
 
-    let best = candidates[0];
-    let bestOverlap = Infinity;
-    let bestDist = Infinity;
-
-    for (let i = 0; i < candidates.length; i++) {
-      const c = candidates[i];
-      const ov = getOverlapArea(c.x, c.y);
-      const dist = Math.hypot(c.x - idealX, c.y - idealY);
-      if (ov < bestOverlap - 1 || (Math.abs(ov - bestOverlap) <= 1 && dist < bestDist)) {
-        best = c;
-        bestOverlap = ov;
-        bestDist = dist;
+    // Keep the card in the same slot while it is free; only move when that slot gets blocked.
+    let best = null;
+    const slot = cardSlotRef.current;
+    if (slot >= 0 && getOverlapArea(candidates[slot].x, candidates[slot].y) <= 1) best = candidates[slot];
+    if (!best) {
+      for (let i = 0; i < 4; i++) {
+        if (getOverlapArea(candidates[i].x, candidates[i].y) <= 1) { best = candidates[i]; cardSlotRef.current = i; break; }
+      }
+    }
+    if (!best) {
+      cardSlotRef.current = -1;
+      best = candidates[0];
+      let bestOverlap = Infinity;
+      let bestDist = Infinity;
+      for (let i = 0; i < candidates.length; i++) {
+        const c = candidates[i];
+        const ov = getOverlapArea(c.x, c.y);
+        const dist = Math.hypot(c.x - idealX, c.y - idealY);
+        if (ov < bestOverlap - 1 || (Math.abs(ov - bestOverlap) <= 1 && dist < bestDist)) {
+          best = c;
+          bestOverlap = ov;
+          bestDist = dist;
+        }
       }
     }
 
@@ -409,6 +432,10 @@ const PlaybackVehicleMarker = ({
           const tDiffMin = prev
             ? (new Date(curr.device_time).getTime() - new Date(prev.device_time).getTime()) / 60000
             : 0;
+          if (prev && tDiffMin <= 5 && tDiffMin >= 0 && activeBaseLineRef.current) {
+            const sp = snappedGaps[snapKeyOf([parseFloat(prev.lat), parseFloat(prev.lng)], [cLat, cLng])];
+            if (sp && sp.length > 1) sp.forEach(q => activeBaseLineRef.current.addLatLng(q));
+          }
           if (!prev || tDiffMin > 5 || tDiffMin < 0 || !activeBaseLineRef.current) {
             activeBaseLineRef.current = L.polyline([[cLat, cLng]], {
               color: '#10B981',
@@ -431,7 +458,19 @@ const PlaybackVehicleMarker = ({
       activeBaseLineRef.current = null;
 
       if (clampedEnd >= 0 && validPoints.length > 0) {
-        const segs = splitTrailSegments(validPoints.slice(0, clampedEnd + 1));
+        const segs = splitTrailSegments(validPoints.slice(0, clampedEnd + 1)).map(seg => {
+          const out = [];
+          for (let k = 0; k < seg.length; k++) {
+            if (k > 0) {
+              const a = Array.isArray(seg[k - 1]) ? seg[k - 1] : [parseFloat(seg[k - 1].lat), parseFloat(seg[k - 1].lng)];
+              const b = Array.isArray(seg[k]) ? seg[k] : [parseFloat(seg[k].lat), parseFloat(seg[k].lng)];
+              const sp = snappedGaps[snapKeyOf(a, b)];
+              if (sp && sp.length > 1) sp.forEach(q => out.push(q));
+            }
+            out.push(seg[k]);
+          }
+          return out;
+        });
         segs.forEach(seg => {
           if (seg.length > 0) {
             activeBaseLineRef.current = L.polyline(seg, {
@@ -497,12 +536,18 @@ const PlaybackVehicleMarker = ({
     // Build exact on-trail vertex chain from current position through intermediate trail points to target
     const rawChain = [
       { lat: currentPosRef.current.lat, lng: currentPosRef.current.lng, device_time: validPoints[prevIdx]?.device_time },
-      ...validPoints.slice(prevIdx + 1, validCurrentIndex + 1).map(pt => ({
-        lat: parseFloat(pt.lat),
-        lng: parseFloat(pt.lng),
-        device_time: pt.device_time,
-      })),
     ];
+    for (let ci = prevIdx + 1; ci <= validCurrentIndex; ci++) {
+      const pPrev = validPoints[ci - 1];
+      const pt = validPoints[ci];
+      if (!pt) continue;
+      const cl = parseFloat(pt.lat); const cg = parseFloat(pt.lng);
+      if (pPrev) {
+        const sp = snappedGaps[snapKeyOf([parseFloat(pPrev.lat), parseFloat(pPrev.lng)], [cl, cg])];
+        if (sp && sp.length > 1) sp.forEach(q => rawChain.push({ lat: q[0], lng: q[1], device_time: pPrev.device_time }));
+      }
+      rawChain.push({ lat: cl, lng: cg, device_time: pt.device_time });
+    }
 
     const lastInChain = rawChain[rawChain.length - 1];
     if (!lastInChain || calcGeoDistKm(lastInChain.lat, lastInChain.lng, toLat, toLng) > 0.0005) {
@@ -542,21 +587,12 @@ const PlaybackVehicleMarker = ({
     }
 
     // Slightly overlap HistoryPage's 800/350/70ms tick interval so car never pauses between segments
-    const stepMs = (playbackSpeed === '1x' || playbackSpeed === 'Slow') ? 810 : (playbackSpeed === '4x' || playbackSpeed === 'Fast') ? 75 : 360;
+    // Same real-time pacing as the HistoryPage tick: the vehicle takes as long to cover a stretch as the device
+    // really took (divided by 2x / 4x), instead of a fixed time per packet.
+    const stepMs = (validPoints[prevIdx] && activePoint.device_time)
+      ? playbackStepMs(validPoints[prevIdx].device_time, activePoint.device_time, playbackSpeed)
+      : (playbackSpeed === '1x' || playbackSpeed === 'Slow') ? 810 : (playbackSpeed === '4x' || playbackSpeed === 'Fast') ? 75 : 360;
 
-    // Smoothly pan the map with constant linear velocity alongside the moving vehicle
-    if (map) {
-      const targetCenter = getShiftedMapCenter(
-        map,
-        toLat,
-        toLng,
-        map.getZoom(),
-        layoutRef.current.rightPanelWidth,
-        layoutRef.current.isStoppageOpen,
-        layoutRef.current.leftPanelWidth
-      );
-      map.panTo(targetCenter, { animate: true, duration: stepMs / 1000, easeLinearity: 1.0 });
-    }
 
     const startTime = performance.now();
 
@@ -570,6 +606,16 @@ const PlaybackVehicleMarker = ({
       const lng = seg.a.lng + (seg.b.lng - seg.a.lng) * localT;
       currentPosRef.current = { lat, lng };
       marker.setLatLng([lat, lng]);
+
+      // Keep the vehicle at a fixed place on screen by moving the map every frame (no animated pans that
+      // restart each packet) - this is what made the card shake.
+      if (map) {
+        const tc = getShiftedMapCenter(map, lat, lng, map.getZoom(), layoutRef.current.rightPanelWidth, layoutRef.current.isStoppageOpen, layoutRef.current.leftPanelWidth);
+        const sz = map.getSize();
+        const tp = map.latLngToContainerPoint(tc);
+        const dx = tp.x - sz.x / 2; const dy = tp.y - sz.y / 2;
+        if (Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5) map.panBy([dx, dy], { animate: false });
+      }
       syncVehicleCardPosition(lat, lng);
 
       if (tipLine) {
@@ -604,7 +650,7 @@ const PlaybackVehicleMarker = ({
         animFrameRef.current = null;
       }
     };
-  }, [activePoint, validCurrentIndex, validPoints, isPlaying, playbackSpeed, activeMarkerRef, applyHeadingToDom, map, syncVehicleCardPosition]);
+  }, [activePoint, validCurrentIndex, validPoints, isPlaying, playbackSpeed, snappedGaps, activeMarkerRef, applyHeadingToDom, map, syncVehicleCardPosition]);
 
   return (
     <Marker
@@ -1740,6 +1786,7 @@ const RouteMap = ({ points = [], activePoint = null, vehicle = null, vehicleName
             icon={activeVehicleIcon}
             isPlaying={isPlaying}
             playbackSpeed={playbackSpeed}
+            snappedGaps={snappedGaps}
             activeMarkerRef={activeMarkerRef}
             rightPanelWidth={rightPanelWidth}
             leftPanelWidth={leftPanelWidth}
