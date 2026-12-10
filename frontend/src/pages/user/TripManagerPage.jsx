@@ -332,7 +332,7 @@ export default function TripManagerPage() {
     try {
       const [stopsRes, routeRes] = await Promise.all([
         axiosInstance.get(`/api/reports/stoppages?vehicleId=${selectedVehicleId}&startDate=${start}&endDate=${end}`).catch(() => ({ data: { data: [] } })),
-        tripType === 'manual'
+        (tripType === 'manual' || (endObj - startObj) <= 86400000 * 1.01)
           ? axiosInstance.get(`/api/reports/route-history?vehicleId=${selectedVehicleId}&startDate=${start}&endDate=${end}`).catch(() => ({ data: { data: [] } }))
           : Promise.resolve({ data: { data: [] } }),
       ]);
@@ -2243,6 +2243,23 @@ export default function TripManagerPage() {
                 lineCap: 'round',
                 lineJoin: 'round',
               }}
+            />
+          )}
+
+          {/* Trail of the day (single-day range): the real path the vehicle took */}
+          {tripType !== 'manual' && routeHistory.length > 1 && (
+            <Polyline
+              positions={routeHistory
+                .map(p => [parseFloat(p.lat), parseFloat(p.lng)])
+                .filter(c => Number.isFinite(c[0]) && Number.isFinite(c[1]))}
+              pathOptions={{ color: '#2563EB', weight: 4, opacity: 0.8 }}
+            />
+          )}
+          {/* Longer ranges: no full trail (too heavy), so join the stops in time order with a dashed line */}
+          {tripType !== 'manual' && routeHistory.length <= 1 && timelineEvents.length > 1 && (
+            <Polyline
+              positions={[...timelineEvents].reverse().map(ev => [parseFloat(ev.data.lat), parseFloat(ev.data.lng)])}
+              pathOptions={{ color: '#2563EB', weight: 3, opacity: 0.6, dashArray: '8, 8' }}
             />
           )}
 
