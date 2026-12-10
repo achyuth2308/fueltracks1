@@ -684,7 +684,7 @@ const PlaybackVehicleMarker = ({
   );
 };
 
-const RouteMap = ({ points = [], activePoint = null, vehicle = null, vehicleName = 'Vehicle', vehicleLastKnownPosition = null, playbackSpeed = 1, isPlaying = false, onSetGeofence = null, selectedStoppage = null, refillEvents = [], rightPanelWidth = 0, leftPanelWidth = 0 }) => {
+const RouteMap = ({ points = [], activePoint = null, vehicle = null, vehicleName = 'Vehicle', vehicleLastKnownPosition = null, playbackSpeed = 1, isPlaying = false, onSetGeofence = null, selectedStoppage = null, refillEvents = [], theftEvents = [], rightPanelWidth = 0, leftPanelWidth = 0 }) => {
   const location = useLocation();
 
   const [mapType, setMapType] = useState(() => {
@@ -764,15 +764,22 @@ const RouteMap = ({ points = [], activePoint = null, vehicle = null, vehicleName
   }, []);
   useEffect(() => () => { if (refillTimerRef.current) clearTimeout(refillTimerRef.current); }, []);
 
+  // Refills and thefts share the same marker + card + playback trigger (kind decides colour and wording)
+  const fuelEvents = React.useMemo(() => {
+    const r = (Array.isArray(refillEvents) ? refillEvents : []).map(e => ({ ...e, _kind: 'refill' }));
+    const t = (Array.isArray(theftEvents) ? theftEvents : []).map(e => ({ ...e, _kind: 'theft' }));
+    return [...r, ...t].sort((a, b) => new Date(a.startTime) - new Date(b.startTime));
+  }, [refillEvents, theftEvents]);
+
   const activeRefill = React.useMemo(() => {
-    if (!activePoint || !Array.isArray(refillEvents) || refillEvents.length === 0) return null;
+    if (!activePoint || fuelEvents.length === 0) return null;
     const t = new Date(activePoint.device_time).getTime();
-    return refillEvents.find(ev => {
+    return fuelEvents.find(ev => {
       const a = new Date(ev.startTime).getTime();
       const b = new Date(ev.endTime || ev.startTime).getTime();
       return t >= a && t <= b + 2 * 60 * 1000;
     }) || null;
-  }, [activePoint, refillEvents]);
+  }, [activePoint, fuelEvents]);
   const prevActiveRefillKeyRef = useRef(null);
   useEffect(() => {
     if (activeRefill) {
@@ -794,8 +801,8 @@ const RouteMap = ({ points = [], activePoint = null, vehicle = null, vehicleName
     const t = new Date(activePoint.device_time).getTime();
     const last = lastRefillTRef.current;
     lastRefillTRef.current = t;
-    if (!isPlaying || last == null || !(t > last) || !Array.isArray(refillEvents) || refillEvents.length === 0) return;
-    const crossed = refillEvents.find(ev => {
+    if (!isPlaying || last == null || !(t > last) || fuelEvents.length === 0) return;
+    const crossed = fuelEvents.find(ev => {
       const a = new Date(ev.startTime).getTime();
       return last < a && t >= a;
     });
@@ -803,7 +810,7 @@ const RouteMap = ({ points = [], activePoint = null, vehicle = null, vehicleName
       prevActiveRefillKeyRef.current = `${crossed.id}_${crossed.startTime}`;
       triggerRefillCard(crossed);
     }
-  }, [activePoint, isPlaying, refillEvents, triggerRefillCard]);
+  }, [activePoint, isPlaying, fuelEvents, triggerRefillCard]);
 
   const { profile } = useProfile();
   const safeRightPadding = typeof window !== 'undefined' && window.innerWidth <= 960
@@ -1323,6 +1330,10 @@ const RouteMap = ({ points = [], activePoint = null, vehicle = null, vehicleName
       {displayedRefill && (() => {
         const isDesktop = typeof window !== 'undefined' && window.innerWidth >= 768;
         const ev = displayedRefill;
+        const isTheft = ev._kind === 'theft';
+        const accent = isTheft ? '#dc2626' : '#16a34a';
+        const tint = isTheft ? '#fef2f2' : '#f0fdf4';
+        const ring = isTheft ? 'rgba(220,38,38,0.28)' : 'rgba(22,163,74,0.28)';
         const row = { paddingBottom: '4px', fontWeight: 600 };
         const val = { paddingBottom: '4px', textAlign: 'right', fontWeight: 700 };
         return (
@@ -1330,10 +1341,10 @@ const RouteMap = ({ points = [], activePoint = null, vehicle = null, vehicleName
             id="history-refill-card"
             onMouseEnter={() => { if (refillTimerRef.current) { clearTimeout(refillTimerRef.current); refillTimerRef.current = null; } }}
             onMouseLeave={() => { if (refillTimerRef.current) clearTimeout(refillTimerRef.current); refillTimerRef.current = setTimeout(() => setDisplayedRefill(null), 4000); }}
-            style={{ position: 'relative', pointerEvents: 'auto', flex: '0 0 auto', background: '#ffffff', borderRadius: '10px', padding: '10px 12px', boxShadow: '0 8px 22px rgba(15,23,42,0.2)', border: '1px solid #bbf7d0', width: '215px', maxWidth: 'calc(100% - 20px)', fontFamily: 'system-ui, -apple-system, sans-serif', fontSize: '11.5px' }}
+            style={{ position: 'relative', pointerEvents: 'auto', flex: '0 0 auto', background: '#ffffff', borderRadius: '10px', padding: '10px 12px', boxShadow: `0 0 0 4px ${ring}, 0 8px 22px rgba(15,23,42,0.25)`, border: `2px solid ${accent}`, width: '215px', maxWidth: 'calc(100% - 20px)', fontFamily: 'system-ui, -apple-system, sans-serif', fontSize: '11.5px' }}
           >
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontWeight: 800, color: '#16a34a', borderBottom: '1px solid #e2e8f0', paddingBottom: '6px', marginBottom: '8px', fontSize: '12.5px' }}>
-              <span>Fuel Refill +{Number(ev.liters).toFixed(1)} L</span>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontWeight: 800, color: accent, background: tint, margin: '-10px -12px 8px', padding: '8px 12px', borderRadius: '8px 8px 0 0', borderBottom: `1px solid ${accent}`, fontSize: '12.5px' }}>
+              <span>{isTheft ? `Fuel Theft -${Number(ev.liters).toFixed(1)} L` : `Fuel Refill +${Number(ev.liters).toFixed(1)} L`}</span>
               <button type="button" onClick={() => setDisplayedRefill(null)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#64748b', fontSize: '14px', lineHeight: 1 }}>×</button>
             </div>
             <table style={{ width: '100%', borderCollapse: 'collapse', color: '#334155', marginBottom: '8px' }}>
@@ -1341,6 +1352,7 @@ const RouteMap = ({ points = [], activePoint = null, vehicle = null, vehicleName
                 <tr><td style={row}>Date &amp; Time</td><td style={val}>{formatLocalTime(ev.startTime)}</td></tr>
                 <tr><td style={row}>Fuel Before</td><td style={val}>{Number(ev.startFuel).toFixed(1)} L</td></tr>
                 <tr><td style={row}>Fuel After</td><td style={val}>{Number(ev.endFuel).toFixed(1)} L</td></tr>
+                <tr><td style={row}>{isTheft ? 'Fuel Stolen' : 'Fuel Added'}</td><td style={{ ...val, color: accent }}>{isTheft ? '-' : '+'}{Number(ev.liters).toFixed(1)} L</td></tr>
               </tbody>
             </table>
             <div style={{ textAlign: 'center', color: '#64748B', fontSize: '10.5px', background: '#f8fafc', padding: '6px', borderRadius: '4px' }}>
@@ -1803,15 +1815,19 @@ const RouteMap = ({ points = [], activePoint = null, vehicle = null, vehicleName
           );
         })()}
 
-        {/* Fuel refill markers: confirmed refills (date/time, fuel before -> after, location) */}
-        {(refillEvents || []).map((ev, idx) => (
+        {/* Fuel markers: confirmed refills (green) and thefts (red): date/time, fuel before -> after, location */}
+        {fuelEvents.map((ev, idx) => (
           <Marker
-            key={`refill-${ev.id || idx}`}
+            key={`fuel-${ev._kind}-${ev.id || idx}`}
             position={[Number(ev.lat), Number(ev.lng)]}
             zIndexOffset={1200}
             eventHandlers={{ click: () => triggerRefillCard(ev) }}
             icon={L.divIcon({
-              html: `<div style="background:#16a34a;border:3px solid #FFFFFF;border-radius:50%;width:40px;height:40px;display:flex;align-items:center;justify-content:center;box-shadow:0 0 0 4px rgba(22,163,74,0.30),0 3px 10px rgba(0,0,0,0.45);">
+              html: ev._kind === 'theft'
+                ? `<div style="background:#dc2626;border:3px solid #FFFFFF;border-radius:50%;width:40px;height:40px;display:flex;align-items:center;justify-content:center;box-shadow:0 0 0 4px rgba(220,38,38,0.32),0 3px 10px rgba(0,0,0,0.45);">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>
+              </div>`
+                : `<div style="background:#16a34a;border:3px solid #FFFFFF;border-radius:50%;width:40px;height:40px;display:flex;align-items:center;justify-content:center;box-shadow:0 0 0 4px rgba(22,163,74,0.30),0 3px 10px rgba(0,0,0,0.45);">
                 <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 22V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v17"/><path d="M15 10h2a2 2 0 0 1 2 2v4a1.5 1.5 0 0 0 3 0V9l-3-3"/><path d="M3 22h12"/><path d="M6 9h6"/></svg>
               </div>`,
               className: '',

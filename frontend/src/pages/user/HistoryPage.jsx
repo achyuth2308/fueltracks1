@@ -127,6 +127,7 @@ const HistoryPage = ({ setAppVehicles }) => {
   const [points, setPoints] = useState([]);
   // Confirmed fuel refills in the plotted range (same engine/report as Fuel Refill Report) - drawn on the map as refill cards
   const [refillEvents, setRefillEvents] = useState([]);
+  const [theftEvents, setTheftEvents] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
   const [isRightPanelOpen, setIsRightPanelOpen] = useState(true);
@@ -467,6 +468,15 @@ const HistoryPage = ({ setAppVehicles }) => {
     setCurrentPage(1);
     // Refill cards: best-effort and independent of the route load (never blocks or fails the page)
     setRefillEvents([]);
+    setTheftEvents([]);
+    (async () => {
+      try {
+        const q = new URLSearchParams({ startDate: startObj.toISOString(), endDate: endObj.toISOString(), vehicleId: String(id) });
+        const tr = await axiosInstance.get(`/api/reports/fuel-theft?${q.toString()}`, { timeout: 30000 });
+        const tlist = Array.isArray(tr?.data?.data) ? tr.data.data : [];
+        setTheftEvents(tlist.filter(e => e && e.lat != null && e.lng != null && Number.isFinite(Number(e.lat)) && Number.isFinite(Number(e.lng))));
+      } catch (_) { setTheftEvents([]); }
+    })();
     (async () => {
       try {
         const q = new URLSearchParams({ startDate: startObj.toISOString(), endDate: endObj.toISOString(), vehicleId: String(id) });
@@ -832,6 +842,7 @@ const HistoryPage = ({ setAppVehicles }) => {
             onSetGeofence={handleOpenGeofenceModal}
             selectedStoppage={selectedStoppage}
             refillEvents={refillEvents}
+            theftEvents={theftEvents}
             rightPanelWidth={isRightPanelOpen ? 620 : 0}
             vehicleLastKnownPosition={
               vehicle && vehicle.lat != null && vehicle.lng != null
