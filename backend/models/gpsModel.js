@@ -927,6 +927,7 @@ const GpsModel = {
         );
       } catch (fallbackErr) {
         console.error('[DB] saveRawPacket fallback error:', fallbackErr.message);
+        throw fallbackErr; // let the caller retry instead of silently losing the raw packet
       }
     }
   },

@@ -135,8 +135,56 @@ async function processDistQueue() {
 /**
  * Inserts a GPS point immediately to Postgres.
  */
+const GPS_RETRY_KEY = 'gps_points:retry';
+let gpsRetryTimer = null;
+const sleepMs = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * NEVER lose a GPS point: retry the insert a few times (DB busy / statement timeout), and if it still
+ * fails park the point in a durable Redis list that drainGpsRetry() keeps re-inserting.
+ */
 async function queueGpsPoint(point) {
+  let lastErr = null;
+  for (let attempt = 0; attempt < 4; attempt++) {
+    try {
+      await insertGpsPointRow(point);
+      return;
+    } catch (err) {
+      lastErr = err;
+      if (attempt < 3) await sleepMs(250 * Math.pow(3, attempt)); // 250ms, 750ms, 2.25s
+    }
+  }
   try {
+    await redis.lpush(GPS_RETRY_KEY, JSON.stringify(point));
+    console.error(`[GPS-INSERT] parked point for retry (vehicle ${point.vehicleId}): ${lastErr && lastErr.message}`);
+  } catch (e2) {
+    console.error(`[GPS-INSERT] LOST point vehicle ${point.vehicleId} (insert + redis spill failed): ${lastErr && lastErr.message} / ${e2.message}`);
+  }
+}
+
+let gpsRetryDraining = false;
+async function drainGpsRetry() {
+  if (gpsRetryDraining) return;
+  gpsRetryDraining = true;
+  try {
+    for (let i = 0; i < 300; i++) {
+      const raw = await redis.rpop(GPS_RETRY_KEY);
+      if (!raw) break;
+      let point;
+      try { point = JSON.parse(raw); } catch (_) { continue; }
+      try {
+        await insertGpsPointRow(point);
+      } catch (err) {
+        await redis.rpush(GPS_RETRY_KEY, raw); // put it back, try again next round
+        break;
+      }
+      await sleepMs(5);
+    }
+  } catch (_) { /* redis hiccup - next tick */ } finally { gpsRetryDraining = false; }
+}
+
+async function insertGpsPointRow(point) {
+  {
     // Fast inline bounds check to prevent numeric(6,2) overflow (max 9999.99)
     let safeFuel = null;
     if (point.fuel != null && !isNaN(point.fuel)) {
@@ -172,8 +220,6 @@ async function queueGpsPoint(point) {
       point.throttle != null ? Math.round(point.throttle) : null,
       point.obdData ? JSON.stringify(point.obdData) : null
     ]);
-  } catch (err) {
-    console.error(`[GPS-INSERT] Immediate insert error for vehicle ${point.vehicleId}:`, err.message);
   }
 }
 
@@ -250,7 +296,7 @@ async function start(io) {
         const actualRaw = data.rawHex || data.rawString || data.raw || message;
         const isParsed = data.parsed !== false;
         const errorMsg = data.error || null;
-        await GpsModel.saveRawPacketWithMetadata({
+        const rawArgs = {
           imei: data.imei,
           raw: actualRaw,
           packetType: data.packetType,
@@ -260,8 +306,12 @@ async function start(io) {
           parsedJson: data.parsedJson || data,
           parsed: isParsed,
           error: errorMsg
-        });
-        
+        };
+        for (let a = 0; a < 4; a++) {
+          try { await GpsModel.saveRawPacketWithMetadata(rawArgs); break; }
+          catch (e) { if (a === 3) throw e; await sleepMs(250 * Math.pow(3, a)); }
+        }
+
         if (io) {
           const vehicle = await VehicleModel.findByImei(data.imei);
           if (vehicle) {
@@ -1903,6 +1953,7 @@ async function start(io) {
   };
 
   stopIngest = await ingestStream.attach({ subscriber, channels: ['tracking', 'raw_logs'], handler: handleMessage, name: 'location' });
+  if (!gpsRetryTimer) { gpsRetryTimer = setInterval(drainGpsRetry, 10000); if (gpsRetryTimer.unref) gpsRetryTimer.unref(); }
 }
 
 /**
