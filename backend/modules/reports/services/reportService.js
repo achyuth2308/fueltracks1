@@ -761,11 +761,28 @@ class ReportService {
     const vId = targetVehicle.vehicle_id;
 
     // Fetch pre-computed daily summary rows in < 2ms and fuel points on reportPool
+    // Closed days use the stored daily fuel numbers (identical to the report totals);
+    // raw points are only read for days with no stored fuel row (e.g. today).
+    const fuelByDate = win.startIstStr <= win.closedEndIstStr
+      ? await reportRepository.getFuelDailyRowsForVehicle(vId, win.startIstStr, win.closedEndIstStr)
+      : {};
+    const missingFuelDays = [];
+    {
+      let m = Date.parse(`${win.effectiveEndIstStr}T00:00:00+05:30`);
+      const lo = Date.parse(`${win.startIstStr}T00:00:00+05:30`);
+      let n = 0;
+      while (m >= lo && n++ < 93) {
+        const ds = new Date(m).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+        if (!fuelByDate[ds]) missingFuelDays.push(ds);
+        m -= 86400000;
+      }
+    }
+    const ptsFrom = missingFuelDays.length ? new Date(Math.max(new Date(startDate).getTime(), Date.parse(`${missingFuelDays[missingFuelDays.length - 1]}T00:00:00+05:30`))).toISOString() : null;
     const [{ byDate: summaryByDate, rolledDates }, pointsMap] = await Promise.all([
       win.startIstStr <= win.closedEndIstStr
         ? reportRepository.getDailySummaryRowsForVehicle(vId, win.startIstStr, win.closedEndIstStr)
         : Promise.resolve({ byDate: {}, rolledDates: new Set() }),
-      reportRepository.getGpsPointsForVehicles([vId], startDate, win.effectiveEndDate)
+      ptsFrom ? reportRepository.getGpsPointsForVehicles([vId], ptsFrom, win.effectiveEndDate) : Promise.resolve({})
     ]);
 
     const rangeStartMs = new Date(startDate).getTime();
@@ -827,7 +844,8 @@ class ReportService {
         }
       }
 
-      const dayPoints = allPoints.filter(p => {
+      const dayFuel = fuelByDate[dStr] || null;
+      const dayPoints = dayFuel ? [] : allPoints.filter(p => {
         const t = new Date(p.device_time).getTime();
         return t >= dStart && t <= dEnd;
       });
@@ -838,7 +856,8 @@ class ReportService {
         dayPoints,
         new Date(dStart).toISOString(),
         new Date(dEnd).toISOString(),
-        dayPast
+        dayPast,
+        dayFuel
       );
 
       return {

@@ -1158,6 +1158,32 @@ class ReportRepository {
    * if the table does not exist yet (pre-migration) so callers fall back
    * to the legacy raw-points path.
    */
+  // Stored per-day fuel rows for ONE vehicle, keyed by IST date (same numbers the report totals use).
+  async getFuelDailyRowsForVehicle(vehicleId, startDateStr, endDateStr) {
+    try {
+      const r = await db.reportQuery(`
+        SELECT TO_CHAR(report_date, 'YYYY-MM-DD') AS d, start_fuel, end_fuel, consumption, total_refill, total_theft
+        FROM vehicle_fuel_daily
+        WHERE vehicle_id = $1::uuid AND report_date >= $2::date AND report_date <= $3::date;
+      `, [vehicleId, startDateStr, endDateStr]);
+      const out = {};
+      for (const x of r.rows) {
+        out[x.d] = {
+          start_fuel: x.start_fuel != null ? parseFloat(x.start_fuel) : null,
+          end_fuel: x.end_fuel != null ? parseFloat(x.end_fuel) : null,
+          consumption: parseFloat(x.consumption) || 0,
+          total_refill: parseFloat(x.total_refill) || 0,
+          total_theft: parseFloat(x.total_theft) || 0,
+          days_covered: 1, refuels: [], thefts: []
+        };
+      }
+      return out;
+    } catch (err) {
+      console.error('[REPORT_REPO] getFuelDailyRowsForVehicle error:', err.message);
+      return {};
+    }
+  }
+
   async getFuelDailyForVehicles(vehicleIds, startDateStr, endDateStr) {
     if (!vehicleIds || vehicleIds.length === 0) return { map: {}, rolledDates: new Set() };
     try {
