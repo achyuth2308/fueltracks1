@@ -677,8 +677,12 @@ function processVehicleFuelHistory(points, vehicle) {
 
   // Start & End Fuel from Normalized Fuel curve
   const validNorms = normalizedFuels.filter(p => p != null);
-  const startF = validNorms.length > 0 ? validNorms[0] : 0;
-  const endF = validNorms.length > 0 ? validNorms[validNorms.length - 1] : 0;
+  // Ignore sensor-dropout readings (near-empty) when picking the day's start/end fuel
+  const dropoutLvl = Math.max(3, tankCapacity * 0.02);
+  const healthyNorms = validNorms.filter(x => x > dropoutLvl);
+  const edgeNorms = healthyNorms.length > 0 ? healthyNorms : validNorms;
+  const startF = edgeNorms.length > 0 ? edgeNorms[0] : 0;
+  const endF = edgeNorms.length > 0 ? edgeNorms[edgeNorms.length - 1] : 0;
 
   const totalRefueled = refuelEvents.reduce((acc, r) => acc + (r.liters || 0), 0);
   const totalTheft = dropEvents.reduce((acc, d) => acc + (d.liters || 0), 0);
