@@ -1304,9 +1304,11 @@ const RouteMap = ({ points = [], activePoint = null, vehicle = null, vehicleName
       {/* Refill floating card (same slot as the stoppage card; sits below it if both are showing) */}
       {displayedRefill && (() => {
         const isDesktop = typeof window !== 'undefined' && window.innerWidth >= 768;
-        const left = isDesktop && leftPanelWidth > 0 ? `${leftPanelWidth + 10}px` : '10px';
+        const baseLeft = isDesktop && leftPanelWidth > 0 ? leftPanelWidth + 10 : 10;
         const baseTop = isDesktop && leftPanelWidth > 0 ? 14 : 56;
-        const top = baseTop + (displayedStoppage ? 230 : 0);
+        // beside the stoppage card (never on top of it) when both are showing
+        const left = `${baseLeft + (displayedStoppage ? 225 : 0)}px`;
+        const top = baseTop;
         const ev = displayedRefill;
         const row = { paddingBottom: '4px', fontWeight: 600 };
         const val = { paddingBottom: '4px', textAlign: 'right', fontWeight: 700 };
@@ -1806,41 +1808,6 @@ const RouteMap = ({ points = [], activePoint = null, vehicle = null, vehicleName
               iconAnchor: [20, 20]
             })}
           >
-            <Popup
-              className="premium-popup modern-hover-card"
-              autoPan={true}
-              autoPanPaddingTopLeft={[110, 75]}
-              autoPanPaddingBottomRight={[safeRightPadding, 30]}
-            >
-              <div style={{ fontFamily: 'system-ui, -apple-system, sans-serif', fontSize: '11.5px', padding: '6px', minWidth: '230px', background: '#FFFFFF' }}>
-                <div style={{ fontWeight: 700, color: '#16a34a', borderBottom: '1px solid #e2e8f0', paddingBottom: '6px', marginBottom: '8px', fontSize: '12.5px' }}>
-                  Fuel Refill: +{Number(ev.liters).toFixed(1)} L
-                </div>
-                <table style={{ width: '100%', borderCollapse: 'collapse', color: '#334155', marginBottom: '8px' }}>
-                  <tbody>
-                    <tr>
-                      <td style={{ paddingBottom: '4px', fontWeight: 600 }}>Date &amp; Time</td>
-                      <td style={{ paddingBottom: '4px', textAlign: 'right', fontWeight: 700 }}>{formatLocalTime(ev.startTime)}</td>
-                    </tr>
-                    <tr>
-                      <td style={{ paddingBottom: '4px', fontWeight: 600 }}>Fuel Before</td>
-                      <td style={{ paddingBottom: '4px', textAlign: 'right', fontWeight: 700 }}>{Number(ev.startFuel).toFixed(1)} L</td>
-                    </tr>
-                    <tr>
-                      <td style={{ paddingBottom: '4px', fontWeight: 600 }}>Fuel After</td>
-                      <td style={{ paddingBottom: '4px', textAlign: 'right', fontWeight: 700 }}>{Number(ev.endFuel).toFixed(1)} L</td>
-                    </tr>
-                    <tr>
-                      <td style={{ paddingBottom: '4px', fontWeight: 600 }}>Fuel Added</td>
-                      <td style={{ paddingBottom: '4px', textAlign: 'right', fontWeight: 700, color: '#16a34a' }}>+{Number(ev.liters).toFixed(1)} L</td>
-                    </tr>
-                  </tbody>
-                </table>
-                <div style={{ textAlign: 'center', color: '#64748B', fontSize: '10.5px', background: '#f8fafc', padding: '6px', borderRadius: '4px' }}>
-                  <LocationDisplay lat={Number(ev.lat)} lng={Number(ev.lng)} />
-                </div>
-              </div>
-            </Popup>
           </Marker>
         ))}
 
