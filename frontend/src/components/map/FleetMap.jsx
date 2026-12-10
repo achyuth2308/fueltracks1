@@ -156,7 +156,19 @@ const VehicleRouteAndFit = ({ selectedVehicle, selectedVehicles = [], vehicles =
     };
 
     fetchRoute();
-    return () => { cancelled = true; };
+    // Coming back to the tab: rebuild the trail from the database so anything drawn while the tab was
+    // in the background (straight chords, missing points) is replaced by the true route.
+    let lastVisRefetch = 0;
+    const onVisible = () => {
+      if (document.hidden) return;
+      const nowT = Date.now();
+      if (nowT - lastVisRefetch < 15000) return;
+      lastVisRefetch = nowT;
+      setLiveTrail([]);
+      fetchRoute();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => { cancelled = true; document.removeEventListener('visibilitychange', onVisible); };
   }, [selectedVehicle?.id, selectedVehicles?.[0]?.id, showRoute]);
 
   // 1. Zoom to selected vehicle instantly without dragging across the screen
