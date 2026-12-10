@@ -19,7 +19,7 @@ const SPACING_MS = parseInt(process.env.OSRM_SPACING_MS || '300', 10);
 const MAX_GAPS_PER_REQUEST = 40;
 const MAX_GAP_KM = 8;
 const MIN_GAP_KM = 0.12;
-const OK_TTL = 30 * 24 * 3600;
+const OK_TTL = 7 * 24 * 3600;   // short TTL: Redis here has no maxmemory cap, keep the cache small
 const NO_TTL = 3600;
 
 let failures = 0;
@@ -84,7 +84,16 @@ async function fetchOsrm(a, b) {
     if (!res.ok) throw new Error(`OSRM HTTP ${res.status}`);
     const json = await res.json();
     if (json.code !== 'Ok' || !json.routes || !json.routes[0]) return null;
-    return json.routes[0].geometry.coordinates.map(([lng, lat]) => [lat, lng]);
+    // round to 5 decimals (~1 m) and drop points closer than ~8 m to keep the cached value small
+    const pts = [];
+    for (const [lng, lat] of json.routes[0].geometry.coordinates) {
+      const p = [r5(lat), r5(lng)];
+      const last = pts[pts.length - 1];
+      if (!last || haversineKm(last[0], last[1], p[0], p[1]) >= 0.008) pts.push(p);
+    }
+    const end = json.routes[0].geometry.coordinates[json.routes[0].geometry.coordinates.length - 1];
+    if (pts.length) pts[pts.length - 1] = [r5(end[1]), r5(end[0])];
+    return pts;
   } finally {
     clearTimeout(timer);
   }
