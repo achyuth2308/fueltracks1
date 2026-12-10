@@ -681,11 +681,17 @@ const DailyDistanceReportPage = () => {
                   const cell = { padding: '5px 8px', border: '1px solid #CBD5E1', textAlign: 'center' };
                   return (
                     <React.Fragment key={g.key}>
-                      <tr style={{ background: gbg, fontWeight: 700 }}>
+                      <tr
+                        style={{ background: gbg, fontWeight: 700, cursor: 'pointer' }}
+                        onClick={() => toggleExpanded(g.key)}
+                        title={open ? 'Click to hide the days' : 'Click to show each day'}
+                        onMouseEnter={e => e.currentTarget.style.background = '#D1FAE5'}
+                        onMouseLeave={e => e.currentTarget.style.background = gbg}
+                      >
                         <td style={{ ...cell, fontWeight: 600, color: '#475569' }}>
                           <button
                             type="button"
-                            onClick={() => toggleExpanded(g.key)}
+                            onClick={(e) => { e.stopPropagation(); toggleExpanded(g.key); }}
                             title={open ? 'Hide days' : 'Show each day'}
                             style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: '12px', color: '#064E3B', padding: '0 4px', fontWeight: 800 }}
                           >
@@ -705,7 +711,7 @@ const DailyDistanceReportPage = () => {
                         <td style={{ ...cell, textAlign: 'left', color: '#475569', fontSize: '11px', maxWidth: '180px' }}><AddressCell lat={g.end_lat} lng={g.end_lng} /></td>
                         <td style={cell}>
                           {(g.end_lat != null && g.end_lng != null) ? (
-                            <a href={`https://www.google.com/maps?q=${g.end_lat},${g.end_lng}`} target="_blank" rel="noopener noreferrer" style={{ color: '#2563EB', fontWeight: 700, fontSize: '11px', textDecoration: 'none' }}>Link</a>
+                            <a href={`https://www.google.com/maps?q=${g.end_lat},${g.end_lng}`} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()} style={{ color: '#2563EB', fontWeight: 700, fontSize: '11px', textDecoration: 'none' }}>Link</a>
                           ) : '-'}
                         </td>
                       </tr>
