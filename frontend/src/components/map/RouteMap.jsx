@@ -672,7 +672,7 @@ const PlaybackVehicleMarker = ({
   );
 };
 
-const RouteMap = ({ points = [], activePoint = null, vehicle = null, vehicleName = 'Vehicle', vehicleLastKnownPosition = null, playbackSpeed = 1, isPlaying = false, onSetGeofence = null, selectedStoppage = null, rightPanelWidth = 0, leftPanelWidth = 0 }) => {
+const RouteMap = ({ points = [], activePoint = null, vehicle = null, vehicleName = 'Vehicle', vehicleLastKnownPosition = null, playbackSpeed = 1, isPlaying = false, onSetGeofence = null, selectedStoppage = null, refillEvents = [], rightPanelWidth = 0, leftPanelWidth = 0 }) => {
   const location = useLocation();
 
   const [mapType, setMapType] = useState(() => {
@@ -1692,6 +1692,59 @@ const RouteMap = ({ points = [], activePoint = null, vehicle = null, vehicleName
             </CircleMarker>
           );
         })()}
+
+        {/* Fuel refill markers: confirmed refills (date/time, fuel before -> after, location) */}
+        {(refillEvents || []).map((ev, idx) => (
+          <Marker
+            key={`refill-${ev.id || idx}`}
+            position={[Number(ev.lat), Number(ev.lng)]}
+            zIndexOffset={800}
+            icon={L.divIcon({
+              html: `<div style="background:#16a34a;border:2px solid #FFFFFF;border-radius:50%;width:26px;height:26px;display:flex;align-items:center;justify-content:center;box-shadow:0 2px 6px rgba(0,0,0,0.35);">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 22V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v17"/><path d="M15 10h2a2 2 0 0 1 2 2v4a1.5 1.5 0 0 0 3 0V9l-3-3"/><path d="M3 22h12"/><path d="M6 9h6"/></svg>
+              </div>`,
+              className: '',
+              iconSize: [26, 26],
+              iconAnchor: [13, 13]
+            })}
+          >
+            <Popup
+              className="premium-popup modern-hover-card"
+              autoPan={true}
+              autoPanPaddingTopLeft={[110, 75]}
+              autoPanPaddingBottomRight={[safeRightPadding, 30]}
+            >
+              <div style={{ fontFamily: 'system-ui, -apple-system, sans-serif', fontSize: '11.5px', padding: '6px', minWidth: '230px', background: '#FFFFFF' }}>
+                <div style={{ fontWeight: 700, color: '#16a34a', borderBottom: '1px solid #e2e8f0', paddingBottom: '6px', marginBottom: '8px', fontSize: '12.5px' }}>
+                  Fuel Refill: +{Number(ev.liters).toFixed(1)} L
+                </div>
+                <table style={{ width: '100%', borderCollapse: 'collapse', color: '#334155', marginBottom: '8px' }}>
+                  <tbody>
+                    <tr>
+                      <td style={{ paddingBottom: '4px', fontWeight: 600 }}>Date &amp; Time</td>
+                      <td style={{ paddingBottom: '4px', textAlign: 'right', fontWeight: 700 }}>{formatLocalTime(ev.startTime)}</td>
+                    </tr>
+                    <tr>
+                      <td style={{ paddingBottom: '4px', fontWeight: 600 }}>Fuel Before</td>
+                      <td style={{ paddingBottom: '4px', textAlign: 'right', fontWeight: 700 }}>{Number(ev.startFuel).toFixed(1)} L</td>
+                    </tr>
+                    <tr>
+                      <td style={{ paddingBottom: '4px', fontWeight: 600 }}>Fuel After</td>
+                      <td style={{ paddingBottom: '4px', textAlign: 'right', fontWeight: 700 }}>{Number(ev.endFuel).toFixed(1)} L</td>
+                    </tr>
+                    <tr>
+                      <td style={{ paddingBottom: '4px', fontWeight: 600 }}>Fuel Added</td>
+                      <td style={{ paddingBottom: '4px', textAlign: 'right', fontWeight: 700, color: '#16a34a' }}>+{Number(ev.liters).toFixed(1)} L</td>
+                    </tr>
+                  </tbody>
+                </table>
+                <div style={{ textAlign: 'center', color: '#64748B', fontSize: '10.5px', background: '#f8fafc', padding: '6px', borderRadius: '4px' }}>
+                  <LocationDisplay lat={Number(ev.lat)} lng={Number(ev.lng)} />
+                </div>
+              </div>
+            </Popup>
+          </Marker>
+        ))}
 
         {/* Stoppage Markers */}
         {stoppages.map((stop, idx) => (
