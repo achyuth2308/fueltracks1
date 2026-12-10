@@ -1031,6 +1031,12 @@ class ReportService {
     const pushEvent = (v, ev, idKey) => {
       const t = new Date(ev.startTime).getTime();
       if (!Number.isFinite(t) || t < rangeStartMs || t > rangeEndMs) return;
+      // Odometer as shown everywhere else: edited baseline + distance since the edit (readings before the edit count back from it)
+      const oMeta = this._parseMeta(v.metadata);
+      const oBase = parseFloat(oMeta.odometerReading) || 0;
+      const oSnap = parseFloat(oMeta.odometerSnapshot) || 0;
+      const rawOdo = Number(ev.odometer);
+      const shownOdo = (oBase > 0 && rawOdo > 0) ? Math.round(Math.max(0, oBase + (rawOdo - oSnap)) * 100) / 100 : ev.odometer;
       allEvents.push({
         id: isTheft ? `${v.vehicle_id}-theft-${idKey}` : `${v.vehicle_id}-${idKey}`,
         vehicle_id: v.vehicle_id,
@@ -1042,7 +1048,7 @@ class ReportService {
         endFuel: ev.endFuel,
         liters: ev.liters,
         durationMin: ev.durationMin,
-        odometer: ev.odometer,
+        odometer: shownOdo,
         lat: ev.lat,
         lng: ev.lng,
         engineOn: ev.engineOn
