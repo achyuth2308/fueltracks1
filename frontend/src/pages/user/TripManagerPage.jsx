@@ -332,13 +332,26 @@ export default function TripManagerPage() {
     try {
       const [stopsRes, routeRes] = await Promise.all([
         axiosInstance.get(`/api/reports/stoppages?vehicleId=${selectedVehicleId}&startDate=${start}&endDate=${end}`).catch(() => ({ data: { data: [] } })),
-        (tripType === 'manual' || (endObj - startObj) <= 86400000 * 1.01)
+        tripType === 'manual'
           ? axiosInstance.get(`/api/reports/route-history?vehicleId=${selectedVehicleId}&startDate=${start}&endDate=${end}`).catch(() => ({ data: { data: [] } }))
           : Promise.resolve({ data: { data: [] } }),
       ]);
 
       const stops = Array.isArray(stopsRes.data?.data) ? stopsRes.data.data : [];
-      const route = Array.isArray(routeRes.data?.data) ? routeRes.data.data : [];
+      let route = Array.isArray(routeRes.data?.data) ? routeRes.data.data : [];
+
+      // Normal mode: the same real trail the History page shows (vehicle route endpoint), for up to 7 days
+      if (tripType !== 'manual' && (endObj - startObj) <= 86400000 * 7.01) {
+        try {
+          const rr = await vehicleApi.getVehicleRoute(selectedVehicleId, { startDate: start, endDate: end });
+          const pts = (rr?.success && Array.isArray(rr.data) ? rr.data : [])
+            .map(p => ({ lat: parseFloat(p.lat), lng: parseFloat(p.lng), device_time: p.device_time }))
+            .filter(p => Number.isFinite(p.lat) && Number.isFinite(p.lng) && p.lat > 6.5 && p.lat < 37.5 && p.lng > 68 && p.lng < 98)
+            .sort((a, b) => String(a.device_time).localeCompare(String(b.device_time)));
+          const step = Math.max(1, Math.ceil(pts.length / 2500));
+          route = pts.filter((_, i) => i % step === 0 || i === pts.length - 1);
+        } catch (_) { route = []; }
+      }
 
       setStoppages(stops);
       setRouteHistory(route);
@@ -2255,14 +2268,6 @@ export default function TripManagerPage() {
               pathOptions={{ color: '#2563EB', weight: 4, opacity: 0.8 }}
             />
           )}
-          {/* Longer ranges: no full trail (too heavy), so join the stops in time order with a dashed line */}
-          {tripType !== 'manual' && routeHistory.length <= 1 && timelineEvents.length > 1 && (
-            <Polyline
-              positions={[...timelineEvents].reverse().map(ev => [parseFloat(ev.data.lat), parseFloat(ev.data.lng)])}
-              pathOptions={{ color: '#2563EB', weight: 3, opacity: 0.6, dashArray: '8, 8' }}
-            />
-          )}
-
           {/* Fallback route preview when manual trip doesn't have individual slice */}
           {tripType === 'manual' && (!selectedManualTrip || !selectedManualTrip.path_preview || selectedManualTrip.path_preview.length <= 1) && routeHistory.length > 1 && (
             <Polyline
