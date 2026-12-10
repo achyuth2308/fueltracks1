@@ -302,9 +302,9 @@ const PlaybackVehicleMarker = ({
       }
     });
 
-    const getOverlapArea = (x, y) => {
+    const getOverlapArea = (x, y, grow = 0) => {
       let area = 0;
-      const r1 = { left: x, top: y, right: x + cardW, bottom: y + cardH };
+      const r1 = { left: x - grow, top: y - grow, right: x + cardW + grow, bottom: y + cardH + grow };
       for (let i = 0; i < obstacles.length; i++) {
         const o = obstacles[i];
         const ox = Math.max(0, Math.min(r1.right, o.right) - Math.max(r1.left, o.left));
@@ -315,11 +315,17 @@ const PlaybackVehicleMarker = ({
     };
 
     // Keep the card in the same slot while it is free; only move when that slot gets blocked.
+    // The card belongs ABOVE the vehicle (slot 0). It only moves aside while above is blocked, and returns above as
+    // soon as there is clear room (14 px margin to come back, so it does not flicker at an obstacle's edge).
     let best = null;
     const slot = cardSlotRef.current;
-    if (slot >= 0 && getOverlapArea(candidates[slot].x, candidates[slot].y) <= 1) best = candidates[slot];
+    const c0 = candidates[0];
+    if (slot === 0 ? getOverlapArea(c0.x, c0.y, 0) <= 1 : getOverlapArea(c0.x, c0.y, 14) <= 1) {
+      best = c0; cardSlotRef.current = 0;
+    }
+    if (!best && slot > 0 && getOverlapArea(candidates[slot].x, candidates[slot].y) <= 1) best = candidates[slot];
     if (!best) {
-      for (let i = 0; i < 4; i++) {
+      for (let i = 1; i < 4; i++) {
         if (getOverlapArea(candidates[i].x, candidates[i].y) <= 1) { best = candidates[i]; cardSlotRef.current = i; break; }
       }
     }
