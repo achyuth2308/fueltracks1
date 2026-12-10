@@ -617,7 +617,7 @@ const GeofenceOneWayReportPage = () => {
   }, [geofences, toGeofenceId]);
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '20px', height: '100%', overflowY: 'auto', padding: '4px' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '20px', flex: 1, minHeight: 0, overflowY: 'auto', padding: '4px' }}>
       
       {/* Top Navigation Bar */}
       <div

@@ -491,7 +491,7 @@ const GeofenceRoundTripReportPage = () => {
   );
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-800 pb-16">
+    <div className="flex-1 min-h-0 overflow-y-auto bg-slate-50 text-slate-800 pb-16">
       {/* Top Header Bar */}
       <div className="bg-white border-b border-slate-200 sticky top-0 z-20 shadow-xs">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4">

@@ -391,7 +391,8 @@ const GeofenceSinglePlaceReportPage = () => {
       style={{
         padding: '24px',
         background: '#F8FAFC',
-        height: '100%',
+        flex: 1,
+        minHeight: 0,
         overflowY: 'auto',
         display: 'flex',
         flexDirection: 'column',
