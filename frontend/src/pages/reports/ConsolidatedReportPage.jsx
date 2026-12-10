@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { initialReportRange, initialPreset, useReportRangePersist } from '../../utils/reportDateRange';
 import { useLocation } from 'react-router-dom';
 import TelematicsDatePicker from '../../components/ui/TelematicsDatePicker';
 import TelematicsTimePicker, { to12Hour } from '../../components/ui/TelematicsTimePicker';
@@ -75,16 +76,17 @@ const ConsolidatedReportPage = () => {
   }, [location.pathname]);
 
   // Default to yesterday full 24h
-  const defaultYesterday = getYesterdayString();
+  const initRange = initialReportRange('yesterday');
   const [groups, setGroups] = useState([]);
   const [selectedGroup, setSelectedGroup] = useState('All');
   const [filters, setFilters] = useState(() => ({
     vehicleId: '',
-    startDate: defaultYesterday,
+    startDate: initRange.start,
     startTime: '00:00',
-    endDate: defaultYesterday,
+    endDate: initRange.end,
     endTime: '23:59'
   }));
+  useReportRangePersist(filters.startDate, filters.endDate);
 
   // Category Filter: 'ALL' | 'Parked' | 'Idle' | 'Moving'
   const [categoryFilter, setCategoryFilter] = useState('ALL');

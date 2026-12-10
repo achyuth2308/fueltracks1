@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import { initialReportRange, useReportRangePersist } from '../utils/reportDateRange';
 import axiosInstance from '../api/axios';
 import * as vehicleApi from '../api/vehicleApi';
 import { getLocalDateString } from '../utils/dateUtils';
@@ -21,8 +22,9 @@ export const formatDisplayDate = (isoDate) => {
  * for Fuel Consumption, KMPL Mileage, and LPH Burn Rate collapsible reports.
  */
 export function useFuelBreakdownReport(endpoint, reportLabel) {
-  const [startDate, setStartDate] = useState(getDefaultStartDate);
-  const [endDate, setEndDate] = useState(() => getLocalDateString(new Date()));
+  const [startDate, setStartDate] = useState(() => initialReportRange('today').start);
+  const [endDate, setEndDate] = useState(() => initialReportRange('today').end);
+  useReportRangePersist(startDate, endDate);
   const [selectedVehicle, setSelectedVehicle] = useState('ALL');
   const [selectedGroup, setSelectedGroup] = useState('All');
   const [vehicles, setVehicles] = useState([]);

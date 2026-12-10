@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import { initialPreset, useReportRangePersist } from '../../utils/reportDateRange';
 import CustomDatePicker from '../../components/ui/CustomDatePicker';
 import { formatLocalDate, formatLocalTime, getTodayReportRange } from '../../utils/dateUtils';
 import { useNavigate } from 'react-router-dom';
@@ -63,7 +64,7 @@ const ManualTripsReportPage = () => {
 
   const [geofences, setGeofences] = useState([]);
   const [errorMsg, setErrorMsg] = useState(null);
-  const [activePreset, setActivePreset] = useState('today');
+  const [activePreset, setActivePreset] = useState(() => initialPreset('today'));
 
   // Filters
   const [filters, setFilters] = useState(() => {
@@ -76,6 +77,7 @@ const ManualTripsReportPage = () => {
       endDate: range.endDate,
     };
   });
+  useReportRangePersist(filters.startDate, filters.endDate);
 
   // Modal map preview state
   const [previewTrip, setPreviewTrip] = useState(null);

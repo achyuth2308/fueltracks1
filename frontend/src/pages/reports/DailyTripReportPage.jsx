@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import { initialReportRange, initialPreset, useReportRangePersist } from '../../utils/reportDateRange';
 import CustomDatePicker from '../../components/ui/CustomDatePicker';
 import { formatLocalTime, formatLocalDate, getLocalDateString } from '../../utils/dateUtils';
 import AddressText from '../../components/ui/AddressText';
@@ -44,14 +45,15 @@ const DailyTripReportPage = () => {
   const [searchVehicle, setSearchVehicle] = useState('');
   const [selectedGroup, setSelectedGroup] = useState('All');
   const [selectedGroupObj, setSelectedGroupObj] = useState(null);
-  const [activePreset, setActivePreset] = useState('yesterday');
+  const [activePreset, setActivePreset] = useState(() => initialPreset('yesterday'));
 
   // Filters (defaults strictly to completed days, single vehicle, no All Vehicles)
   const [filters, setFilters] = useState(() => ({
     vehicleId: '',
-    startDate: yesterdayStr,
-    endDate: yesterdayStr
+    startDate: initialReportRange('yesterday').start,
+    endDate: initialReportRange('yesterday').end
   }));
+  useReportRangePersist(filters.startDate, filters.endDate);
 
   // Fetch report data
   const handleGenerate = useCallback(async (overrideFilters = null, overrideGroup = null, overrideGroupObj = null) => {

@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { initialReportRange, initialPreset, useReportRangePersist } from '../../utils/reportDateRange';
 import CustomDatePicker from '../../components/ui/CustomDatePicker';
 import { formatLocalDate, formatLocalTime, getTodayReportRange } from '../../utils/dateUtils';
 import { useNavigate } from 'react-router-dom';
@@ -21,6 +22,7 @@ const RouteHistoryReportPage = () => {
 
   const [startDate, setStartDate] = useState(() => getTodayReportRange().startDate);
   const [endDate, setEndDate] = useState(() => getTodayReportRange().endDate);
+  useReportRangePersist(startDate, endDate);
 
   useEffect(() => {
     vehicleApi.getVehicles({ t: Date.now() })

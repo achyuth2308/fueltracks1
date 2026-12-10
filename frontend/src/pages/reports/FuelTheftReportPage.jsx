@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import { initialReportRange, initialPreset, useReportRangePersist } from '../../utils/reportDateRange';
 import {
   FileSpreadsheet, FileText, FileCode, Loader2, Calendar,
   ShieldAlert, MapPin, Clock, Gauge, AlertTriangle, CheckCircle2,
@@ -46,8 +47,9 @@ const getDefaultStartDate = () => {
 };
 
 const FuelTheftReportPage = () => {
-  const [startDate, setStartDate] = useState(getDefaultStartDate);
-  const [endDate, setEndDate] = useState(() => getLocalDateString(new Date()));
+  const [startDate, setStartDate] = useState(() => initialReportRange('today').start);
+  const [endDate, setEndDate] = useState(() => initialReportRange('today').end);
+  useReportRangePersist(startDate, endDate);
   const [selectedVehicle, setSelectedVehicle] = useState('ALL');
   const [selectedGroup, setSelectedGroup] = useState('All');
   const [vehicles, setVehicles] = useState([]);

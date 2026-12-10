@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import { initialReportRange, initialPreset, useReportRangePersist } from '../../utils/reportDateRange';
 import CustomDatePicker from '../../components/ui/CustomDatePicker';
 import { formatLocalTime } from '../../utils/dateUtils';
 import { getAddressFromCoordinates } from '../../utils/geocodeUtils';
@@ -37,10 +38,11 @@ const StoppageReportPage = () => {
   const [selectedGroup, setSelectedGroup] = useState('All');
   const [selectedGroupObj, setSelectedGroupObj] = useState(null);
 
-  const [startDate, setStartDate] = useState(todayStr);
-  const [endDate, setEndDate] = useState(todayStr);
+  const [startDate, setStartDate] = useState(() => initialReportRange('today').start);
+  const [endDate, setEndDate] = useState(() => initialReportRange('today').end);
+  useReportRangePersist(startDate, endDate);
   const [stoppageTypeFilter, setStoppageTypeFilter] = useState('all'); // 'all', 'idle', 'parked'
-  const [activePreset, setActivePreset] = useState('today');
+  const [activePreset, setActivePreset] = useState(() => initialPreset('today'));
 
   const [data, setData] = useState([]);
   const [loading, setLoading] = useState(false);

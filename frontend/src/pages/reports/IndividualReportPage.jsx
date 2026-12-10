@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import { initialReportRange, initialPreset, useReportRangePersist } from '../../utils/reportDateRange';
 import { Loader2, Calendar, FileSpreadsheet, FileText, Download, Play } from 'lucide-react';
 import { exportToExcel, exportToPDF, exportToCSV } from '../../utils/exportUtils';
 import axiosInstance from '../../api/axios';
@@ -55,9 +56,10 @@ const IndividualReportPage = () => {
   const [selectedGroupId, setSelectedGroupId] = useState('All');
   const [selectedGroupObj, setSelectedGroupObj] = useState(null);
 
-  const [startDate, setStartDate] = useState(todayStr);
-  const [endDate, setEndDate] = useState(todayStr);
-  const [activePreset, setActivePreset] = useState('today');
+  const [startDate, setStartDate] = useState(() => initialReportRange('today').start);
+  const [endDate, setEndDate] = useState(() => initialReportRange('today').end);
+  useReportRangePersist(startDate, endDate);
+  const [activePreset, setActivePreset] = useState(() => initialPreset('today'));
 
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(false);

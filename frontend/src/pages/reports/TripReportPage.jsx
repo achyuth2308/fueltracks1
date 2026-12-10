@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import { initialReportRange, initialPreset, useReportRangePersist } from '../../utils/reportDateRange';
 import { formatLocalDate, formatLocalTime } from '../../utils/dateUtils';
 import {
   Truck, Search, FileSpreadsheet, FileText, Download,
@@ -72,7 +73,11 @@ const getTodayDates = () => {
 };
 
 const TripReportPage = () => {
-  const defaultDates = getTodayDates();
+  const defaultDates = (() => {
+    const d = getTodayDates();
+    const sh = initialReportRange('today');
+    return { startDate: sh.start, startTime: '00:00', endDate: sh.end, endTime: sh.end === d.endDate ? d.endTime : '23:59' };
+  })();
   const [vehicles, setVehicles] = useState([]);
   const [vehicleId, setVehicleId] = useState('');
   const [searchVehicle, setSearchVehicle] = useState('');
@@ -83,8 +88,9 @@ const TripReportPage = () => {
   const [startTime, setStartTime] = useState(defaultDates.startTime);
   const [endDate, setEndDate] = useState(defaultDates.endDate);
   const [endTime, setEndTime] = useState(defaultDates.endTime);
+  useReportRangePersist(startDate, endDate);
 
-  const [activePreset, setActivePreset] = useState('today');
+  const [activePreset, setActivePreset] = useState(() => initialPreset('today'));
   const [data, setData] = useState([]);
   const [loading, setLoading] = useState(false);
 

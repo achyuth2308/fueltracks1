@@ -1,3 +1,4 @@
+import { getSharedReportRange } from './reportDateRange';
 export const formatLocalTime = (isoString) => {
   if (!isoString) return 'N/A';
   try {
@@ -183,6 +184,14 @@ export const getLocalISOString = (d = new Date()) => {
 // Returns start of today (00:00) and current time (now) in local ISO strings
 export const getTodayReportRange = () => {
   const now = new Date();
+  const shared = getSharedReportRange();
+  if (shared) {
+    const [sy, sm, sd] = shared.start.split('-').map(Number);
+    const [ey, em, ed] = shared.end.split('-').map(Number);
+    const sStart = new Date(sy, sm - 1, sd, 0, 0, 0);
+    const sEnd = new Date(ey, em - 1, ed, 23, 59, 0);
+    return { startDate: getLocalISOString(sStart), endDate: getLocalISOString(sEnd > now ? now : sEnd) };
+  }
   const start = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0);
   return {
     startDate: getLocalISOString(start),

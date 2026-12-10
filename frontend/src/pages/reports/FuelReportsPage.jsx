@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import { initialReportRange, initialPreset, useReportRangePersist } from '../../utils/reportDateRange';
 import { useLocation, useSearchParams } from 'react-router-dom';
 import TelematicsDatePicker from '../../components/ui/TelematicsDatePicker';
 import TelematicsTimePicker, { to12Hour } from '../../components/ui/TelematicsTimePicker';
@@ -126,15 +127,17 @@ const FuelReportsPage = ({ type: propType }) => {
     }
   };
 
-  const defaultDate = reportType === 'consolidated' ? getYesterdayString() : getTodayString();
-  const [activePreset, setActivePreset] = useState(reportType === 'consolidated' ? 'yesterday' : 'today');
+  const initKind = reportType === 'consolidated' ? 'yesterday' : 'today';
+  const initRange = initialReportRange(initKind);
+  const [activePreset, setActivePreset] = useState(() => initialPreset(initKind));
   const [filters, setFilters] = useState(() => ({
     vehicleId: searchParams.get('vehicleId') || '',
-    startDate: defaultDate,
+    startDate: initRange.start,
     startTime: '00:00',
-    endDate: defaultDate,
+    endDate: initRange.end,
     endTime: '23:59'
   }));
+  useReportRangePersist(filters.startDate, filters.endDate);
 
   const handleFetchReport = async (overrideFilters = null, overrideGroup = null) => {
     const activeFilters = overrideFilters || filters;

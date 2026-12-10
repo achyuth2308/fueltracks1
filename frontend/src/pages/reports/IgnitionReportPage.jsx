@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { initialReportRange, initialPreset, useReportRangePersist } from '../../utils/reportDateRange';
 import { Loader2, Zap, FileSpreadsheet, FileText, Download, ExternalLink } from 'lucide-react';
 import axiosInstance from '../../api/axios';
 import * as vehicleApi from '../../api/vehicleApi';
@@ -62,11 +63,12 @@ const IgnitionReportPage = () => {
 
   const [filters, setFilters] = useState({
     vehicleId: '',
-    startDate: getTodayDateStr(),
+    startDate: initialReportRange('today').start,
     startTime: '00:00',
-    endDate: getTodayDateStr(),
+    endDate: initialReportRange('today').end,
     endTime: '23:59'
   });
+  useReportRangePersist(filters.startDate, filters.endDate);
 
   // Fetch Vehicles on mount safely
   useEffect(() => {

@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { initialReportRange, initialPreset, useReportRangePersist } from '../../utils/reportDateRange';
 import CustomDatePicker from '../../components/ui/CustomDatePicker';
 import { useNavigate } from 'react-router-dom';
 import { ArrowLeft, Download, Search, Loader2, Activity, Filter, FileText } from 'lucide-react';
@@ -14,9 +15,10 @@ const VehicleActivityReportPage = () => {
   const [vehicles, setVehicles] = useState([]);
   const [filters, setFilters] = useState({
     vehicleId: '',
-    startDate: new Date().toISOString().split('T')[0],
-    endDate: new Date().toISOString().split('T')[0]
+    startDate: initialReportRange('today').start,
+    endDate: initialReportRange('today').end
   });
+  useReportRangePersist(filters.startDate, filters.endDate);
 
   useEffect(() => {
     vehicleApi.getVehicles({ t: Date.now() })
