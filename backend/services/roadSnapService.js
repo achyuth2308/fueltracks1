@@ -44,6 +44,29 @@ function pathLengthKm(path) {
   return d;
 }
 
+// Initial compass bearing a -> b in degrees (0-359)
+function bearingDeg(a, b) {
+  const toR = (d) => (d * Math.PI) / 180;
+  const y = Math.sin(toR(b[1] - a[1])) * Math.cos(toR(b[0]));
+  const x = Math.cos(toR(a[0])) * Math.sin(toR(b[0])) - Math.sin(toR(a[0])) * Math.cos(toR(b[0])) * Math.cos(toR(b[1] - a[1]));
+  return Math.round(((Math.atan2(y, x) * 180) / Math.PI + 360) % 360);
+}
+
+// Largest distance (km) of any path point from the straight chord a-b (local flat approximation)
+function maxDeviationKm(a, b, path) {
+  const kx = 111.32 * Math.cos((a[0] * Math.PI) / 180); const ky = 110.57;
+  const bx = (b[1] - a[1]) * kx; const by = (b[0] - a[0]) * ky;
+  const len2 = bx * bx + by * by || 1e-9;
+  let max = 0;
+  for (const p of path) {
+    const px = (p[1] - a[1]) * kx; const py = (p[0] - a[0]) * ky;
+    const t = Math.max(0, Math.min(1, (px * bx + py * by) / len2));
+    const d = Math.hypot(px - t * bx, py - t * by);
+    if (d > max) max = d;
+  }
+  return max;
+}
+
 function validPoint(p) {
   return Array.isArray(p) && p.length === 2 && Number.isFinite(+p[0]) && Number.isFinite(+p[1]) &&
     +p[0] > 6 && +p[0] < 38 && +p[1] > 65 && +p[1] < 100;
@@ -53,7 +76,10 @@ async function fetchOsrm(a, b) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
   try {
-    const url = `${OSRM_URL}/route/v1/driving/${a[1]},${a[0]};${b[1]},${b[0]}?overview=full&geometries=geojson&alternatives=false&steps=false`;
+    // Force both ends onto a road driving in the direction of travel (stops it picking a parallel/other road),
+    // and only snap to roads within 40 m of the real GPS point.
+    const brg = bearingDeg(a, b);
+    const url = `${OSRM_URL}/route/v1/driving/${a[1]},${a[0]};${b[1]},${b[0]}?overview=full&geometries=geojson&alternatives=false&steps=false&radiuses=40;40&bearings=${brg},70;${brg},70`;
     const res = await fetch(url, { signal: ctrl.signal, headers: { 'User-Agent': 'fueltracks-road-snap/1.0' } });
     if (!res.ok) throw new Error(`OSRM HTTP ${res.status}`);
     const json = await res.json();
@@ -68,15 +94,17 @@ function acceptable(a, b, path) {
   if (!path || path.length < 2) return false;
   const straight = haversineKm(a[0], a[1], b[0], b[1]);
   const len = pathLengthKm(path);
-  if (len > Math.max(straight * 2.0, straight + 0.4)) return false;           // detour: probably a different road
+  if (len > Math.max(straight * 1.5, straight + 0.25)) return false;           // detour: probably a different road
   const s = haversineKm(a[0], a[1], path[0][0], path[0][1]);
   const e = haversineKm(b[0], b[1], path[path.length - 1][0], path[path.length - 1][1]);
-  if (s > 0.12 || e > 0.12) return false;                                      // snapped too far from the real point
+  if (s > 0.06 || e > 0.06) return false;                                      // snapped too far from the real point
+  // a real road between two nearby points stays close to the straight line; a big bulge = a different road
+  if (maxDeviationKm(a, b, path) > Math.max(0.08, straight * 0.12)) return false;
   return true;
 }
 
 async function snapOne(a, b) {
-  const key = `snap:v1:${r5(a[0])},${r5(a[1])}:${r5(b[0])},${r5(b[1])}`;
+  const key = `snap:v2:${r5(a[0])},${r5(a[1])}:${r5(b[0])},${r5(b[1])}`;
   try {
     const cached = await redis.get(key);
     if (cached) { const v = JSON.parse(cached); return v.path || null; }
