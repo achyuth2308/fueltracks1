@@ -112,13 +112,30 @@ const VehicleRouteAndFit = ({ selectedVehicle, selectedVehicles = [], vehicles =
       return;
     }
 
+    let cancelled = false;
     const fetchRoute = async () => {
       setRoutePoints([]);
       try {
         const today = new Date();
         const start = new Date(today.getFullYear(), today.getMonth(), today.getDate(), 0, 0, 0).toISOString();
         const end = new Date(today.getFullYear(), today.getMonth(), today.getDate(), 23, 59, 59).toISOString();
-        const res = await getVehicleRoute(targetVehicleId, { startDate: start, endDate: end });
+        // Under server load the full-day query can time out, which left the trail as one long straight
+        // chord of live points. Retry, and fall back to a smaller (last 3 h) window so a trail always shows.
+        let res = null;
+        const windows = [
+          [start, end], [start, end],
+          [new Date(Math.max(new Date(start).getTime(), Date.now() - 3 * 3600e3)).toISOString(), end],
+        ];
+        for (let i = 0; i < windows.length; i++) {
+          if (cancelled) return;
+          try {
+            const r = await getVehicleRoute(targetVehicleId, { startDate: windows[i][0], endDate: windows[i][1] });
+            if (r && r.success) { res = r; break; }
+          } catch (e) { /* retry */ }
+          await new Promise(r => setTimeout(r, 2500 * (i + 1)));
+        }
+        if (cancelled) return;
+        if (!res) throw new Error('route unavailable after retries');
 
         if (res.success && res.data.length > 0) {
           const validPoints = res.data.filter(p => {
@@ -139,6 +156,7 @@ const VehicleRouteAndFit = ({ selectedVehicle, selectedVehicles = [], vehicles =
     };
 
     fetchRoute();
+    return () => { cancelled = true; };
   }, [selectedVehicle?.id, selectedVehicles?.[0]?.id, showRoute]);
 
   // 1. Zoom to selected vehicle instantly without dragging across the screen
