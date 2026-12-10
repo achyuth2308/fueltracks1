@@ -785,6 +785,25 @@ const RouteMap = ({ points = [], activePoint = null, vehicle = null, vehicleName
     }
   }, [activeRefill, triggerRefillCard]);
 
+  // Playback skips stationary stretches (a refill happens while stopped), so also fire the card the moment playback
+  // passes the refill start, not only when a point lands inside the refill window.
+  const lastRefillTRef = useRef(null);
+  useEffect(() => {
+    if (!activePoint) return;
+    const t = new Date(activePoint.device_time).getTime();
+    const last = lastRefillTRef.current;
+    lastRefillTRef.current = t;
+    if (!isPlaying || last == null || !(t > last) || !Array.isArray(refillEvents) || refillEvents.length === 0) return;
+    const crossed = refillEvents.find(ev => {
+      const a = new Date(ev.startTime).getTime();
+      return last < a && t >= a;
+    });
+    if (crossed) {
+      prevActiveRefillKeyRef.current = `${crossed.id}_${crossed.startTime}`;
+      triggerRefillCard(crossed);
+    }
+  }, [activePoint, isPlaying, refillEvents, triggerRefillCard]);
+
   const { profile } = useProfile();
   const safeRightPadding = typeof window !== 'undefined' && window.innerWidth <= 960
     ? 30
@@ -1776,15 +1795,15 @@ const RouteMap = ({ points = [], activePoint = null, vehicle = null, vehicleName
           <Marker
             key={`refill-${ev.id || idx}`}
             position={[Number(ev.lat), Number(ev.lng)]}
-            zIndexOffset={800}
+            zIndexOffset={1200}
             eventHandlers={{ click: () => triggerRefillCard(ev) }}
             icon={L.divIcon({
-              html: `<div style="background:#16a34a;border:2px solid #FFFFFF;border-radius:50%;width:26px;height:26px;display:flex;align-items:center;justify-content:center;box-shadow:0 2px 6px rgba(0,0,0,0.35);">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 22V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v17"/><path d="M15 10h2a2 2 0 0 1 2 2v4a1.5 1.5 0 0 0 3 0V9l-3-3"/><path d="M3 22h12"/><path d="M6 9h6"/></svg>
+              html: `<div style="background:#16a34a;border:3px solid #FFFFFF;border-radius:50%;width:40px;height:40px;display:flex;align-items:center;justify-content:center;box-shadow:0 0 0 4px rgba(22,163,74,0.30),0 3px 10px rgba(0,0,0,0.45);">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 22V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v17"/><path d="M15 10h2a2 2 0 0 1 2 2v4a1.5 1.5 0 0 0 3 0V9l-3-3"/><path d="M3 22h12"/><path d="M6 9h6"/></svg>
               </div>`,
               className: '',
-              iconSize: [26, 26],
-              iconAnchor: [13, 13]
+              iconSize: [40, 40],
+              iconAnchor: [20, 20]
             })}
           >
             <Popup
