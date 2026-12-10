@@ -386,6 +386,32 @@ function processVehicleFuelHistory(points, vehicle) {
             stableCount++;
           }
 
+          // TIME-BASED SUSTAIN (2026-12-10): the 4-5 packet check above only spans ~20 s. Fuel sensors on engine start /
+          // pull-away jump +10..17 L for a few seconds and fall back within minutes, which was reported as a refill every
+          // time the engine started. A real refill stays: the typical level 2-8 minutes after the ramp must still be well above the start.
+          if (isStable) {
+            const med = (arr) => { arr.sort((x, y) => x - y); return arr[Math.floor(arr.length / 2)]; };
+            // typical level BEFORE the rise (up to 6 min before) and AFTER it (2-8 min after the ramp), on raw readings
+            const before = [];
+            for (let s1 = i - 1; s1 >= 0; s1--) {
+              const t1 = new Date(sorted[s1].device_time).getTime();
+              if (tStart - t1 > 6 * 60 * 1000) break;
+              if (rawFuels[s1] != null) before.push(rawFuels[s1]);
+            }
+            const later = [];
+            for (let s2 = maxRampIdx + 1; s2 < sorted.length; s2++) {
+              const t2 = new Date(sorted[s2].device_time).getTime();
+              if (t2 < tEnd + 2 * 60 * 1000) continue;
+              if (t2 > tEnd + 8 * 60 * 1000) break;
+              if (rawFuels[s2] != null) later.push(rawFuels[s2]);
+            }
+            if (later.length >= 5) {
+              const medLater = med(later);
+              const baseLevel = before.length >= 5 ? med(before) : currentNormalized;
+              if (medLater < baseLevel + Math.max(cumRise * 0.6, refuelThreshold * 0.8)) isStable = false;
+            }
+          }
+
           const minRequired = Math.min(4, sorted.length - 1 - maxRampIdx);
           if (isStable && stableCount >= minRequired) {
             rampHandled = true;
@@ -442,6 +468,20 @@ function processVehicleFuelHistory(points, vehicle) {
           }
         }
 
+        if (!isConfirmedTheft) {
+          // 2026-12-10: theft without an ignition off->on pair (usual siphoning): vehicle must stay parked, engine off, for 10+ min after the drop
+          const tNow = new Date(pt.device_time).getTime();
+          let parkedMs = 0, lastT = tNow, brokeEarly = false;
+          for (let q = i + 1; q < sorted.length; q++) {
+            const tq = new Date(sorted[q].device_time).getTime();
+            const igq = sorted[q].ignition === true || sorted[q].ignition === 'true' || sorted[q].ignition === 1;
+            if (igq || (parseFloat(sorted[q].speed) || 0) > 6.0) { brokeEarly = true; break; }
+            lastT = tq; parkedMs = lastT - tNow;
+            if (parkedMs >= 10 * 60 * 1000) break;
+          }
+          if (parkedMs >= 10 * 60 * 1000) isConfirmedTheft = true;
+        }
+
         if (isConfirmedTheft) {
           const tStart = new Date(pt.device_time).getTime();
           let minRampVal = fVal;
@@ -484,6 +524,27 @@ function processVehicleFuelHistory(points, vehicle) {
             }
 
             const minRequired = Math.min(4, sorted.length - 1 - minRampIdx);
+            // Sensor cut-out guard: a collapse to ~empty is a disconnected/dead sensor, not siphoning
+            if (minRampVal <= Math.max(3, tankCapacity * 0.03)) isStable = false;
+            if (isStable) {
+              const med = (arr) => { arr.sort((x, y) => x - y); return arr[Math.floor(arr.length / 2)]; };
+              const before = [];
+              for (let s1 = i - 1; s1 >= 0; s1--) {
+                if (tStart - new Date(sorted[s1].device_time).getTime() > 6 * 60 * 1000) break;
+                if (rawFuels[s1] != null) before.push(rawFuels[s1]);
+              }
+              const later = [];
+              for (let s2 = minRampIdx + 1; s2 < sorted.length; s2++) {
+                const t2 = new Date(sorted[s2].device_time).getTime();
+                if (t2 < tEnd + 2 * 60 * 1000) continue;
+                if (t2 > tEnd + 8 * 60 * 1000) break;
+                if (rawFuels[s2] != null) later.push(rawFuels[s2]);
+              }
+              if (later.length >= 3) {
+                const baseLevel = before.length >= 3 ? med(before) : currentNormalized;
+                if (med(later) > baseLevel - Math.max(cumDrop * 0.6, theftThreshold * 0.8)) isStable = false;
+              }
+            }
             if (isStable && stableCount >= minRequired) {
               rampHandled = true;
               const dropLiters = Math.round(cumDrop * 10) / 10;
