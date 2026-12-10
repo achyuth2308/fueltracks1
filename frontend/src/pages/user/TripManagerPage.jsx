@@ -1111,6 +1111,32 @@ export default function TripManagerPage() {
                 </div>
               </div>
 
+              {/* All / Stopped summary cards */}
+              {timelineEvents.length > 0 && (() => {
+                const stopSec = timelineEvents.reduce((a, e) => a + (e.data.duration_seconds || 0), 0);
+                let runSec = 0, runKm = 0;
+                for (let i = 0; i < timelineEvents.length - 1; i++) {
+                  const later = timelineEvents[i], older = timelineEvents[i + 1];
+                  runSec += Math.max(0, (later.start_time - older.end_time) / 1000);
+                  runKm += kmBetween(parseFloat(older.data.lat), parseFloat(older.data.lng), parseFloat(later.data.lat), parseFloat(later.data.lng));
+                }
+                const card = { flex: 1, background: '#FFFFFF', border: '1px solid #E2E8F0', borderRadius: '12px', padding: '10px' };
+                return (
+                  <div style={{ display: 'flex', gap: '8px' }}>
+                    <div style={{ ...card, borderColor: '#86EFAC', background: '#F0FDF4' }}>
+                      <div style={{ fontSize: '13px', fontWeight: 800, color: '#15803D' }}>Running</div>
+                      <div style={{ fontSize: '11.5px', color: '#475569', marginTop: '2px' }}>~{runKm.toFixed(0)} km (straight line)</div>
+                      <div style={{ fontSize: '11.5px', color: '#475569' }}>{formatDurationHms(runSec)} between stops</div>
+                    </div>
+                    <div style={{ ...card, borderColor: '#FDE68A', background: '#FFFBEB' }}>
+                      <div style={{ fontSize: '13px', fontWeight: 800, color: '#B45309' }}>Stopped</div>
+                      <div style={{ fontSize: '11.5px', color: '#475569', marginTop: '2px' }}>{timelineEvents.length} stops</div>
+                      <div style={{ fontSize: '11.5px', color: '#475569' }}>{formatDurationHms(stopSec)} total</div>
+                    </div>
+                  </div>
+                );
+              })()}
+
               {/* Search a place / click the map -> nearest stopped points */}
               <div style={{ background: '#FFFFFF', border: '1px solid #E2E8F0', borderRadius: '12px', padding: '10px' }}>
                 <div style={{ display: 'flex', gap: '6px' }}>
@@ -1211,9 +1237,17 @@ export default function TripManagerPage() {
                     const key = `${lat.toFixed(4)},${lng.toFixed(4)}`;
                     const stopAddr = addresses[key] || 'Fetching location address...';
 
+                    // Run between this stop and the previous (older) one: duration + straight-line distance
+                    const olderStop = timelineEvents[idx + 1];
+                    const run = olderStop ? (() => {
+                      const sec = Math.max(0, (ev.start_time - olderStop.end_time) / 1000);
+                      const km = kmBetween(parseFloat(olderStop.data.lat), parseFloat(olderStop.data.lng), lat, lng);
+                      return { sec, km, from: olderStop.end_time, to: ev.start_time, olderStop };
+                    })() : null;
+
                     return (
+                      <React.Fragment key={`stop-${idx}`}>
                       <div
-                        key={`stop-${idx}`}
                         onClick={() => {
                           if (!isNaN(lat) && !isNaN(lng)) setFocusedCoord({ lat, lng });
                         }}
@@ -1289,6 +1323,20 @@ export default function TripManagerPage() {
                           {lat.toFixed(5)}, {lng.toFixed(5)}
                         </div>
                       </div>
+                      {run && run.sec > 0 && (
+                        <div
+                          onClick={() => setFocusedCoord({ lat: parseFloat(run.olderStop.data.lat), lng: parseFloat(run.olderStop.data.lng) })}
+                          style={{ display: 'flex', alignItems: 'flex-start', gap: '8px', margin: '-4px 0 -4px 14px', paddingLeft: '10px', borderLeft: '2px dashed #86EFAC', cursor: 'pointer' }}
+                        >
+                          <div style={{ color: '#16A34A', fontWeight: 800, fontSize: '12px', lineHeight: 1.5 }}>
+                            <span style={{ background: '#DCFCE7', borderRadius: '6px', padding: '2px 8px' }}>Ran for {formatDurationHms(run.sec)}</span>
+                            <div style={{ color: '#475569', fontWeight: 600, fontSize: '11.5px', marginTop: '3px' }}>
+                              Covered ~{run.km.toFixed(1)} km (straight line) · {formatLocalDate(run.from)} {formatTimeAmPm(run.from)} - {formatTimeAmPm(run.to)}
+                            </div>
+                          </div>
+                        </div>
+                      )}
+                      </React.Fragment>
                     );
                   })}
                 </div>
