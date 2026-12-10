@@ -17,7 +17,7 @@ import { getVehicleTanksInfo } from '../../utils/tankUtils';
 
 
 
-import { getVehicleRoute } from '../../api/vehicleApi';
+import { getVehicleRoute, snapRouteGaps } from '../../api/vehicleApi';
 
 const getExpiryWarning = (vehicle) => {
   if (!vehicle) return null;
@@ -348,7 +348,61 @@ const VehicleRouteAndFit = ({ selectedVehicle, selectedVehicles = [], vehicles =
   }, [selectedVehicle?.id, selectedVehicles?.[0]?.id, vehicles, map, followSelected]);
 
   const positions = routePoints.length > 0 ? routePoints.map(p => [parseFloat(p.lat), parseFloat(p.lng)]) : [];
-  const segments = splitIntoSegments(positions);
+
+  // ── Road snapping for GPS gaps ───────────────────────────────────────────────────────────────
+  // Where the device sent no packets for a stretch, the line between the two points is a straight chord.
+  // Ask the server for the road path between them (cached server-side) and draw that, dashed.
+  const [snapped, setSnapped] = useState({});            // key -> [[lat,lng],...] | null
+  const snapTriedRef = useRef(new Set());
+  const gapKey = (a, b) => `${a[0].toFixed(5)},${a[1].toFixed(5)}|${b[0].toFixed(5)},${b[1].toFixed(5)}`;
+  useEffect(() => {
+    if (!showRoute || isMultiMode || positions.length < 2) return;
+    const t = setTimeout(async () => {
+      const todo = [];
+      for (let i = 1; i < positions.length; i++) {
+        const a = positions[i - 1]; const b = positions[i];
+        if (!(a && b) || isNaN(a[0]) || isNaN(b[0])) continue;
+        const km = getDistance(a[0], a[1], b[0], b[1]);
+        if (km < 0.15 || km > 8) continue;
+        const k = gapKey(a, b);
+        if (snapTriedRef.current.has(k)) continue;
+        todo.push({ k, a, b });
+      }
+      const batch = todo.slice(-30); // newest gaps first priority
+      if (!batch.length) return;
+      batch.forEach(g => snapTriedRef.current.add(g.k));
+      try {
+        const res = await snapRouteGaps(batch.map(g => ({ a: g.a, b: g.b })));
+        const add = {};
+        batch.forEach((g, i) => { add[g.k] = (res[i] && res[i].path) || null; });
+        setSnapped(prev => ({ ...prev, ...add }));
+      } catch (_) { /* keep straight lines */ }
+    }, 1500);
+    return () => clearTimeout(t);
+  }, [routePoints.length, showRoute, isMultiMode]);
+
+  // Build drawable pieces: solid runs of real points, and dashed road paths for snapped gaps.
+  const pieces = (() => {
+    const out = [];
+    let solid = [];
+    for (let i = 0; i < positions.length; i++) {
+      const p = positions[i];
+      if (i > 0) {
+        const a = positions[i - 1];
+        const path = snapped[gapKey(a, p)];
+        if (path && path.length > 1) {
+          if (solid.length) out.push({ pts: solid, dashed: false });
+          out.push({ pts: [a, ...path, p], dashed: true });
+          solid = [p];
+          continue;
+        }
+      }
+      solid.push(p);
+    }
+    if (solid.length) out.push({ pts: solid, dashed: false });
+    return out;
+  })();
+  const segments = pieces.flatMap(pc => (pc.dashed ? [pc.pts] : splitIntoSegments(pc.pts)).map(pts => ({ pts, dashed: pc.dashed })));
   const startPoint = positions[0] || null;
 
   const startFlagIcon = L.divIcon({
@@ -383,10 +437,10 @@ const VehicleRouteAndFit = ({ selectedVehicle, selectedVehicles = [], vehicles =
 
   return (
     <>
-      {segments.map((seg, idx) => seg.length > 1 && (
+      {segments.map((seg, idx) => seg.pts.length > 1 && (
         <React.Fragment key={idx}>
-          <Polyline positions={seg} color="#0EA5E9" weight={4} opacity={0.7} />
-          <Polyline positions={seg} color="#38BDF8" weight={2} opacity={1} />
+          <Polyline positions={seg.pts} color="#0EA5E9" weight={4} opacity={0.7} dashArray={seg.dashed ? '8 8' : undefined} />
+          <Polyline positions={seg.pts} color="#38BDF8" weight={2} opacity={1} dashArray={seg.dashed ? '8 8' : undefined} />
         </React.Fragment>
       ))}
 

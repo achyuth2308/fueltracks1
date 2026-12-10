@@ -17,6 +17,18 @@ router.use(authenticate);
 // RC Document OCR Scanner (Bounded worker offloading)
 router.post('/scan-rc', uploadRcMiddleware, VehicleController.scanRcDocument);
 
+// Road snapping for trail gaps (cached, rate limited) - must stay above the /:id routes
+router.post('/snap-gaps', async (req, res) => {
+  try {
+    const { snapGaps } = require('../services/roadSnapService');
+    const results = await snapGaps(req.body && req.body.gaps);
+    res.json({ success: true, data: results });
+  } catch (err) {
+    console.error('[ROAD-SNAP] error:', err.message);
+    res.json({ success: true, data: [] }); // never fail the page: client keeps the straight line
+  }
+});
+
 // CRUD
 router.get('/', VehicleController.getAllVehicles);
 router.get('/today-metrics', VehicleController.getTodayMetrics);

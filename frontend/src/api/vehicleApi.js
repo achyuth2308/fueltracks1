@@ -101,3 +101,9 @@ export const scanRcDocument = async (formData) => {
   });
   return response.data;
 };
+
+// Road path for GPS gaps: gaps = [{ a:[lat,lng], b:[lat,lng] }] -> [{ path:[[lat,lng],...] | null }]
+export const snapRouteGaps = async (gaps) => {
+  const res = await axiosInstance.post('/api/vehicles/snap-gaps', { gaps }, { timeout: 30000 });
+  return (res.data && res.data.data) || [];
+};
