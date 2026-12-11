@@ -471,12 +471,7 @@ const CustomerDashboard = ({ setAppVehicles }) => {
               if (vTanks.hasTwoTanks) {
                 return (
                   <span
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setSelectedFuelVehicle(v);
-                      setIsFuelEntryOpen(true);
-                    }}
-                    title={`Click to Log Fuel Transaction / Refill (${vTanks.shortLabel1}: ${Math.round(vTanks.tank1.litres)}L, ${vTanks.shortLabel2}: ${Math.round(vTanks.tank2.litres)}L)`}
+                    
                     style={{
                       display: 'inline-flex',
                       alignItems: 'center',
@@ -484,7 +479,7 @@ const CustomerDashboard = ({ setAppVehicles }) => {
                       color: '#0284C7',
                       fontWeight: 600,
                       fontSize: '9px',
-                      cursor: 'pointer',
+                      cursor: 'inherit',
                       borderRadius: '3px',
                       padding: '0 2px'
                     }}
@@ -500,12 +495,7 @@ const CustomerDashboard = ({ setAppVehicles }) => {
               if (v.current_fuel !== undefined && v.current_fuel !== null && Number(v.current_fuel) >= 0) {
                 return (
                   <span
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setSelectedFuelVehicle(v);
-                      setIsFuelEntryOpen(true);
-                    }}
-                    title="Click to Log Fuel Transaction / Refill"
+                    
                     style={{
                       display: 'inline-flex',
                       alignItems: 'center',
@@ -513,7 +503,7 @@ const CustomerDashboard = ({ setAppVehicles }) => {
                       color: '#0284C7',
                       fontWeight: 600,
                       fontSize: '9.5px',
-                      cursor: 'pointer',
+                      cursor: 'inherit',
                       borderRadius: '3px',
                       padding: '0 2px'
                     }}
@@ -528,12 +518,7 @@ const CustomerDashboard = ({ setAppVehicles }) => {
 
               return (
                 <span
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setSelectedFuelVehicle(v);
-                    setIsFuelEntryOpen(true);
-                  }}
-                  title="Click to Initialize Vehicle Fuel"
+                  
                   style={{
                     display: 'inline-flex',
                     alignItems: 'center',
@@ -541,7 +526,7 @@ const CustomerDashboard = ({ setAppVehicles }) => {
                     color: '#94A3B8',
                     fontWeight: 600,
                     fontSize: '9px',
-                    cursor: 'pointer',
+                    cursor: 'inherit',
                     borderRadius: '3px',
                     padding: '0 2px'
                   }}
