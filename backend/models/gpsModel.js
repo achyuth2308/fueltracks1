@@ -247,6 +247,55 @@ const GpsModel = {
       const targetMax = Math.max(100, Math.min(2000, parseInt(maxPoints) || 500));
       params.push(targetMax);
 
+      // FAST PATH (2026-12-11): long ranges made the window-function query below read and sort every row
+      // (a few hundred thousand wide rows) and hit statement_timeout. When the range holds more rows than we need,
+      // pick one row per time slot with an index lookup instead (about maxPoints cheap lookups).
+      if (startDate && endDate) {
+        try {
+          const sStr = startDate.length === 10 ? `${startDate} 00:00:00` : startDate;
+          const eStr = endDate.length === 10 ? `${endDate} 23:59:59` : endDate;
+          const spanSec = (Date.parse(eStr) - Date.parse(sStr)) / 1000;
+          if (Number.isFinite(spanSec) && spanSec > 0) {
+            const cnt = await db.query(
+              `SELECT COUNT(*)::int AS n FROM gps_points WHERE vehicle_id = $1 AND device_time >= $2 AND device_time <= $3`,
+              [vehicleId, sStr, eStr]
+            );
+            const n = cnt.rows[0]?.n || 0;
+            if (n > targetMax) {
+              const stepSec = Math.max(1, Math.ceil(spanSec / targetMax));
+              const fastSql = `
+                SELECT * FROM (
+                  SELECT DISTINCT ON (g.id) g.*, $5::int AS total_cnt FROM (
+                    SELECT x.* FROM generate_series($2::timestamp, $3::timestamp, make_interval(secs => $4)) AS b(t)
+                    CROSS JOIN LATERAL (
+                      SELECT id, lat, lng, speed, direction, odometer, fuel, ignition,
+                             satellites, gsm_signal, battery, voltage, is_live, device_time, server_time,
+                             obd_data->'tanks' AS tanks
+                      FROM gps_points
+                      WHERE vehicle_id = $1 AND device_time >= b.t AND device_time <= $3::timestamp
+                      ORDER BY device_time ASC LIMIT 1
+                    ) x
+                    UNION ALL
+                    (SELECT id, lat, lng, speed, direction, odometer, fuel, ignition,
+                            satellites, gsm_signal, battery, voltage, is_live, device_time, server_time,
+                            obd_data->'tanks' AS tanks
+                     FROM gps_points
+                     WHERE vehicle_id = $1 AND device_time >= $2::timestamp AND device_time <= $3::timestamp
+                     ORDER BY device_time DESC LIMIT 1)
+                  ) g
+                ) d ORDER BY d.device_time ASC`;
+              const fast = await db.query(fastSql, [vehicleId, sStr, eStr, stepSec, n]);
+              return {
+                points: fast.rows,
+                pagination: { page: 1, limit: fast.rows.length, total: n, totalPages: 1 }
+              };
+            }
+          }
+        } catch (fastErr) {
+          console.warn(`[GPS-MODEL] fast sampling failed, using full query: ${fastErr.message}`);
+        }
+      }
+
       const sampleSql = `
         WITH ranked AS (
           SELECT id, lat, lng, speed, direction, odometer, fuel, ignition,
