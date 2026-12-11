@@ -208,7 +208,9 @@ export const createPinIcon = (vehicle, noGps = false, clusterRank = 0, overrideO
     '">' + plateLabel + '</div>'
     : '';
 
-  const svgHtml = '<div style="position:relative;width:26px;height:' + totalHeight + 'px;display:flex;flex-direction:column;align-items:center;">' +
+  // Side-by-side shift (px) for pins that would sit exactly on top of each other at this zoom
+  const pxShift = Number(overrideOptions.pxOffset) || 0;
+  const svgHtml = '<div style="position:relative;' + (pxShift ? 'left:' + pxShift + 'px;' : '') + 'width:26px;height:' + totalHeight + 'px;display:flex;flex-direction:column;align-items:center;">' +
     '<div class="pin-interactive" style="width:26px;height:32px;position:relative;z-index:1;">' +
     pulseCircle +
     pinSvg +

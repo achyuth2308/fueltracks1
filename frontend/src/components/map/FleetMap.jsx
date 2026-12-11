@@ -493,6 +493,7 @@ const VehicleMarker = ({ vehicle, isSelected, onMarkerClick, zIndexOffset = 0, l
     return null;
   }
   const clusterRank = vehicle._clusterRank || 0;
+  const pxOffset = vehicle._pxOffset || 0;
   const speed = (status === 'offline' || status === 'unreachable' || !vehicle.is_online) ? 0 : Math.round(vehicle.current_speed || 0);
   const course = vehicle.current_direction || vehicle.direction || vehicle.course || vehicle.heading || 0;
 
@@ -659,7 +660,7 @@ const VehicleMarker = ({ vehicle, isSelected, onMarkerClick, zIndexOffset = 0, l
 
   // Memoize the initial icon so react-leaflet never destroys the DOM node during position updates
   const initialIcon = useMemo(() => {
-    return createPinIcon(vehicle, noGps, clusterRank, { speed, course, status, showPlateLabel: true });
+    return createPinIcon(vehicle, noGps, clusterRank, { speed, course, status, showPlateLabel: true, pxOffset });
   }, [isMultiMode, isSelected]); // Only run once on mount
 
   // Manually update the icon HTML when properties change.
@@ -669,13 +670,13 @@ const VehicleMarker = ({ vehicle, isSelected, onMarkerClick, zIndexOffset = 0, l
   const lastIconHtmlRef = useRef(initialIcon && initialIcon.options ? initialIcon.options.html : null);
   useEffect(() => {
     if (markerRef.current && markerRef.current._icon) {
-      const newIcon = createPinIcon(vehicle, noGps, clusterRank, { speed, course, status, showPlateLabel: true });
+      const newIcon = createPinIcon(vehicle, noGps, clusterRank, { speed, course, status, showPlateLabel: true, pxOffset });
       const html = newIcon.options.html;
       if (html === lastIconHtmlRef.current) return;
       lastIconHtmlRef.current = html;
       markerRef.current._icon.innerHTML = html;
     }
-  }, [speed, course, status, noGps, clusterRank, vehicle, isMultiMode, isSelected]);
+  }, [speed, course, status, noGps, clusterRank, pxOffset, vehicle, isMultiMode, isSelected]);
 
   return (
     <Marker
@@ -904,6 +905,15 @@ const VehicleMarker = ({ vehicle, isSelected, onMarkerClick, zIndexOffset = 0, l
 const VehicleMarkersLayer = ({ vehicles, allSelected, onMarkerClick, liveRouteMetrics = {}, isMultiMode = false, suppressPopup = false }) => {
   const map = useMap();
 
+  // Pins that land on top of each other at the current zoom are nudged apart sideways (pin graphic only; the
+  // real position, popup and route are unchanged) so every vehicle stays visible and clickable.
+  const [, setZoomTick] = useState(0);
+  useEffect(() => {
+    const bump = () => setZoomTick(t => t + 1);
+    map.on('zoomend', bump);
+    return () => { map.off('zoomend', bump); };
+  }, [map]);
+
   // Step 1: resolve / validate every vehicle's coordinates
   const resolved = vehicles.filter(v => {
     const w = getExpiryWarning(v);
@@ -919,12 +929,27 @@ const VehicleMarkersLayer = ({ vehicles, allSelected, onMarkerClick, liveRouteMe
     return { vehicle, finalLat, finalLng, hasValidCoords };
   }).filter(v => v.hasValidCoords);
 
+  const pxBuckets = new Map();
+  resolved.forEach(r => {
+    let key = null;
+    try {
+      const p = map.project([r.finalLat, r.finalLng], map.getZoom());
+      key = Math.round(p.x / 26) + ':' + Math.round(p.y / 40);
+    } catch (e) { key = null; }
+    if (key) { if (!pxBuckets.has(key)) pxBuckets.set(key, []); pxBuckets.get(key).push(r); }
+  });
+  pxBuckets.forEach(list => {
+    if (list.length < 2) return;
+    list.forEach((r, i) => { r.pxOffset = Math.round((i - (list.length - 1) / 2) * 24); });
+  });
+
   // Step 2: Render individual markers directly without clustering (using LayerGroup for stable context)
   return (
     <LayerGroup>
-      {resolved.map(({ vehicle, finalLat, finalLng, hasValidCoords }) => {
+      {resolved.map(({ vehicle, finalLat, finalLng, hasValidCoords, pxOffset }) => {
         const safeVehicle = {
           ...vehicle,
+          _pxOffset: pxOffset || 0,
           lat: finalLat,
           lng: finalLng,
           _noGps: !hasValidCoords
