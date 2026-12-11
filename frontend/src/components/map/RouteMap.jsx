@@ -357,7 +357,11 @@ const PlaybackVehicleMarker = ({
       }
     }
 
-    cardEl.style.transform = `translate3d(${Math.round(best.x)}px, ${Math.round(best.y)}px, 0)`;
+    // Plain left/top on whole DEVICE pixels (no transform / GPU layer) so the text is drawn crisp, not resampled
+    const dpr = window.devicePixelRatio || 1;
+    cardEl.style.transform = 'none';
+    cardEl.style.left = `${Math.round(best.x * dpr) / dpr}px`;
+    cardEl.style.top = `${Math.round(best.y * dpr) / dpr}px`;
     cardEl.style.opacity = '1';
   }, [map]);
 
@@ -1236,8 +1240,7 @@ const RouteMap = ({ points = [], activePoint = null, vehicle = null, vehicleName
               left: 0,
               zIndex: 995,
               opacity: 0,
-              background: 'rgba(255, 255, 255, 0.96)',
-              backdropFilter: 'blur(8px)',
+              background: '#FFFFFF',
               borderRadius: '9px',
               padding: '8px 11px',
               boxShadow: '0 6px 20px rgba(15, 23, 42, 0.18)',
@@ -1247,7 +1250,8 @@ const RouteMap = ({ points = [], activePoint = null, vehicle = null, vehicleName
               fontSize: '11px',
               lineHeight: '1.3',
               pointerEvents: 'auto',
-              willChange: 'transform'
+              WebkitFontSmoothing: 'antialiased',
+              textRendering: 'optimizeLegibility'
             }}
           >
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', borderBottom: '1px solid #E2E8F0', paddingBottom: '4px', marginBottom: '6px' }}>
