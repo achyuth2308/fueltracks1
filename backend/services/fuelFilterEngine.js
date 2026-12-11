@@ -693,10 +693,38 @@ function processVehicleFuelHistory(points, vehicle) {
   const sensorFault = nearEmptyShare >= 0.25;
   if (sensorFault) dropEvents.length = 0;
 
+  // NET-LOSS RULE (2026-12-11): a parked "drop" that is undone is sensor wobble, not theft. Discard a drop when
+  //  (a) within the next 12 h the fuel climbs back to within 3 L of where the drop started, or
+  //  (b) it only falls back to a level the tank already had in the previous 12 h (it came down from a non-refill rise).
+  let discardedDropLiters = 0;
+  if (dropEvents.length > 0 && !sensorFault) {
+    const HOUR12 = 12 * 3600 * 1000;
+    const kept = [];
+    for (const ev of dropEvents) {
+      const tStartMs = new Date(ev.startTime).getTime();
+      const tEndMs = new Date(ev.endTime).getTime();
+      let recovered = false;
+      let priorMin = Infinity;
+      for (let j = 0; j < sorted.length; j++) {
+        const rf = rawFuels[j];
+        if (rf == null || !(rf > dropoutLvl)) continue;
+        const tj = new Date(sorted[j].device_time).getTime();
+        if (tj > tEndMs + 10 * 60 * 1000 && tj <= tEndMs + HOUR12 && rf >= ev.startFuel - 3) { recovered = true; break; }
+        if (tj < tStartMs && tj >= tStartMs - HOUR12 && rf < priorMin) priorMin = rf;
+      }
+      const backToPriorLevel = priorMin !== Infinity && ev.startFuel - priorMin > 3 && ev.endFuel <= priorMin + 3;
+      if (!recovered && !backToPriorLevel) kept.push(ev); else discardedDropLiters += (ev.liters || 0);
+    }
+    if (kept.length !== dropEvents.length) {
+      dropEvents.length = 0;
+      kept.forEach((e, n) => { e.id = n + 1; dropEvents.push(e); });
+    }
+  }
+
   const totalRefueled = refuelEvents.reduce((acc, r) => acc + (r.liters || 0), 0);
   const totalTheft = dropEvents.reduce((acc, d) => acc + (d.liters || 0), 0);
 
-  const grossConsumed = sensorFault ? 0 : Math.max(0, (startF + totalRefueled) - endF - totalTheft);
+  const grossConsumed = sensorFault ? 0 : Math.max(0, (startF + totalRefueled) - endF - totalTheft - discardedDropLiters);
   const netDistance = Math.round(cumulativeDist * 10) / 10;
   const mileage = (grossConsumed > 0 && netDistance > 0)
     ? Math.round((netDistance / grossConsumed) * 100) / 100
