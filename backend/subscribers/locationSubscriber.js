@@ -608,7 +608,16 @@ async function start(io) {
       // fallback to software GPS distance accumulation so the odometer never stays stuck at 0.
       if ((vehicle.metadata?.deviceOdo !== 'YES' || !hasValidPacketOdo) && lat && lng) {
         let prevOdo = prevState && prevState.odometer ? parseFloat(prevState.odometer) : 0;
-        // If Redis has no previous odometer (e.g. fresh start), fallback to baseline reading
+        // If Redis has no previous odometer (its state key expires after 24h of silence), continue from the last
+        // odometer saved in the database instead of restarting at 0 / the baseline.
+        if (prevOdo <= 0) {
+          try {
+            const lastRes = await db.query('SELECT odometer FROM vehicle_latest_state WHERE vehicle_id = $1', [vehicleId]);
+            const lastOdo = lastRes.rows[0] ? parseFloat(lastRes.rows[0].odometer) : 0;
+            if (lastOdo > 0) prevOdo = lastOdo;
+          } catch (e) { /* fall through to baseline */ }
+        }
+        // Still nothing (brand-new vehicle): fallback to baseline reading
         if (prevOdo <= 0) {
           prevOdo = parseFloat(vehicle.metadata?.odometerReading) || 0;
         }
