@@ -172,9 +172,11 @@ const Sidebar = ({ isOpen, toggleMobileSidebar, vehicles = [] }) => {
   const [tripsExpanded, setTripsExpanded] = useState(() => {
     return location.pathname === '/trips' || isTripReportPath(location.pathname);
   });
+  const isGeoReportPath = (p) => p.startsWith('/admin/reports/geofence');
   const [tripReportExpanded, setTripReportExpanded] = useState(() => {
-    return isTripReportPath(location.pathname);
+    return isTripReportPath(location.pathname) && !isGeoReportPath(location.pathname);
   });
+  const [geoReportExpanded, setGeoReportExpanded] = useState(() => isGeoReportPath(location.pathname));
 
   useEffect(() => {
     if (!isSuperAdminOrDealer && (location.pathname === '/dashboard' || location.pathname === '/admin/reports/dashboard')) {
@@ -195,8 +197,11 @@ const Sidebar = ({ isOpen, toggleMobileSidebar, vehicles = [] }) => {
     if (location.pathname === '/trips' || isTripReportPath(location.pathname)) {
       setTripsExpanded(true);
     }
-    if (isTripReportPath(location.pathname)) {
+    if (isTripReportPath(location.pathname) && !isGeoReportPath(location.pathname)) {
       setTripReportExpanded(true);
+    }
+    if (isGeoReportPath(location.pathname)) {
+      setGeoReportExpanded(true);
     }
   }, [location.pathname]);
 
@@ -673,6 +678,47 @@ const Sidebar = ({ isOpen, toggleMobileSidebar, vehicles = [] }) => {
                               }} />
                               <span style={{ fontWeight: location.pathname === '/trips' ? 800 : 700 }}>Add Geofence</span>
                             </NavLink>
+
+                            {/* Geofence Reports: One Way, Two Way, Full Way */}
+                            <div>
+                              <div
+                                onClick={() => setGeoReportExpanded(prev => !prev)}
+                                style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '5px 8px', borderRadius: '6px', fontSize: '11.5px', cursor: 'pointer', fontWeight: 800,
+                                  color: isGeoReportPath(location.pathname) ? (currentTheme.activeText || '#EA580C') : '#1E293B',
+                                  background: isGeoReportPath(location.pathname) ? (currentTheme.activeBg || '#FFF7ED') : 'transparent' }}
+                              >
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                                  <div style={{ width: '5px', height: '5px', borderRadius: '50%', flexShrink: 0, background: isGeoReportPath(location.pathname) ? currentTheme.primary : '#64748B' }} />
+                                  <span style={{ fontWeight: 800 }}>Geofence Reports</span>
+                                </div>
+                                <ChevronDown size={12} color={isGeoReportPath(location.pathname) ? currentTheme.primary : '#64748B'}
+                                  style={{ transform: geoReportExpanded ? 'rotate(180deg)' : 'rotate(0deg)', transition: 'transform 0.2s ease', opacity: 0.9 }} />
+                              </div>
+                              {geoReportExpanded && (
+                                <div style={{ paddingLeft: '8px', marginLeft: '6px', borderLeft: '1.5px solid #E2E8F0', display: 'flex', flexDirection: 'column', gap: '2px', marginTop: '3px' }}>
+                                  {[
+                                    { name: 'One Way', path: '/admin/reports/geofence-one-way' },
+                                    { name: 'Two Way', path: '/admin/reports/geofence-two-way' },
+                                    { name: 'Full Way', path: '/admin/reports/geofence-round-trip' },
+                                  ].map((gItem) => {
+                                    const isGActive = location.pathname === gItem.path;
+                                    return (
+                                      <NavLink
+                                        key={gItem.path}
+                                        to={gItem.path}
+                                        onClick={() => { if (typeof window !== 'undefined' && window.innerWidth <= 768 && toggleMobileSidebar) toggleMobileSidebar(false); }}
+                                        style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '4px 6px', borderRadius: '5px', fontSize: '11px', whiteSpace: 'nowrap', textDecoration: 'none', fontWeight: isGActive ? 800 : 700,
+                                          color: isGActive ? (currentTheme.activeText || '#EA580C') : '#1E293B',
+                                          background: isGActive ? (currentTheme.activeBg || '#FFF7ED') : 'transparent' }}
+                                      >
+                                        <span style={{ width: '4px', height: '4px', borderRadius: '50%', flexShrink: 0, background: isGActive ? currentTheme.primary : '#64748B' }} />
+                                        <span>{gItem.name}</span>
+                                      </NavLink>
+                                    );
+                                  })}
+                                </div>
+                              )}
+                            </div>
 
                             {/* 2. Trip Report Submenu */}
                             <div>
