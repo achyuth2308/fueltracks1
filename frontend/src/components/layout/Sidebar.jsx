@@ -223,10 +223,14 @@ const Sidebar = ({ isOpen, toggleMobileSidebar, vehicles = [] }) => {
 
   // Hardware sensor fuel capability (for Fuel Analytics)
   // Physical hardware sensor fuel capability (Fuel Analytics only appears if fleet has physical sensors)
+  // Sticky per user: live updates briefly hand this component a vehicle list without the fuel metadata, which made
+  // the "Fuel Reports" / "Fuel Analytics" menu items pop in and out every half second and shifted the whole menu.
+  const fuelFeatureSeenRef = useRef({ uid: null, seen: false });
   const hasFuelFeature = useMemo(() => {
-    if (hasAnyFuelVehicle(vehicles)) return true;
-    if (user?.role === 'superadmin') return true;
-    return false;
+    const uid = user?.id || user?.email || null;
+    if (fuelFeatureSeenRef.current.uid !== uid) fuelFeatureSeenRef.current = { uid, seen: false };
+    if (hasAnyFuelVehicle(vehicles) || user?.role === 'superadmin') fuelFeatureSeenRef.current.seen = true;
+    return fuelFeatureSeenRef.current.seen;
   }, [vehicles, user]);
 
   const navGroups = useMemo(() => {
