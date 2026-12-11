@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
 import { Building2, ArrowLeft, Plus, Edit, Trash2, Loader2, AlertTriangle, X, Settings, Shield, MapPin, Fuel, Radio, Users, Truck, ChevronRight, Bell, Search } from 'lucide-react';
 import * as adminApi from '../../api/adminApi';
+import { swrGet, swrSet } from '../../utils/swrCache';
 import { useAuth } from '../../hooks/useAuth';
 
 const OrgsAdminPage = () => {
@@ -12,8 +13,8 @@ const OrgsAdminPage = () => {
     return <Navigate to="/dashboard" replace />;
   }
 
-  const [orgs, setOrgs] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const [orgs, setOrgs] = useState(() => swrGet('admin-orgs') || []);
+  const [loading, setLoading] = useState(() => swrGet('admin-orgs') === undefined);
   const [error, setError] = useState(null);
 
   const [modalOpen, setModalOpen] = useState(false);
@@ -54,18 +55,18 @@ const OrgsAdminPage = () => {
   const [orgResources, setOrgResources] = useState([]);
   const [resourcesLoading, setResourcesLoading] = useState(false);
 
-  const [allUsers, setAllUsers] = useState([]);
+  const [allUsers, setAllUsers] = useState(() => swrGet('admin-users') || []);
   const [modalError, setModalError] = useState(null);
 
   const fetchOrgsAndUsers = async () => {
-    setLoading(true);
+    if (swrGet('admin-orgs') === undefined) setLoading(true);
     try {
       const [orgRes, userRes] = await Promise.all([
         adminApi.getOrgs(),
         adminApi.getUsers()
       ]);
-      if (orgRes.success) setOrgs(orgRes.data);
-      if (userRes.success) setAllUsers(userRes.data);
+      if (orgRes.success) { setOrgs(orgRes.data); swrSet('admin-orgs', orgRes.data); }
+      if (userRes.success) { setAllUsers(userRes.data); swrSet('admin-users', userRes.data); }
     } catch (err) {
       setError('Failed to fetch records.');
     } finally {

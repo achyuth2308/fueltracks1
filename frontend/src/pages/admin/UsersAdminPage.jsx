@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { swrGet, swrSet } from '../../utils/swrCache';
 import { useNavigate } from 'react-router-dom';
 
 import { Users, ArrowLeft, Plus, Edit, Edit2, Eye, Trash2, Loader2, AlertTriangle, Search, ChevronRight, User as UserIcon, Building2, Truck, X, Shuffle, MessageSquare, Clock, Cpu } from 'lucide-react';
@@ -33,9 +34,9 @@ const UsersAdminPage = () => {
   const { user, impersonate } = useAuth();
   const navigate = useNavigate();
 
-  const [users, setUsers] = useState([]);
+  const [users, setUsers] = useState(() => swrGet('admin-users') || []);
   const [orgs, setOrgs] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => swrGet('admin-users') === undefined);
   const [error, setError] = useState(null);
 
   const [modalOpen, setModalOpen] = useState(false);
@@ -74,11 +75,12 @@ const UsersAdminPage = () => {
   };
 
   const fetchUsers = async () => {
-    setLoading(true);
+    if (swrGet('admin-users') === undefined) setLoading(true);
     try {
       const response = await adminApi.getUsers();
       if (response?.success && Array.isArray(response.data)) {
         setUsers(response.data);
+        swrSet('admin-users', response.data);
       } else {
         setError(response.error || 'Failed to load user records.');
       }

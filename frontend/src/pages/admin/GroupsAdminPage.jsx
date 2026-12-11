@@ -2,14 +2,15 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Users2, ArrowLeft, Plus, Edit, Trash2, Loader2, AlertTriangle, Search, ChevronRight, User, Truck, X } from 'lucide-react';
 import * as adminApi from '../../api/adminApi';
+import { swrGet, swrSet } from '../../utils/swrCache';
 import AddGroupModal from '../../components/modals/AddGroupModal';
 
 const GroupsAdminPage = () => {
   const navigate = useNavigate();
-  const [groups, setGroups] = useState([]);
-  const [orgs, setOrgs] = useState([]);
-  const [users, setUsers] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const [groups, setGroups] = useState(() => swrGet('admin-groups') || []);
+  const [orgs, setOrgs] = useState(() => swrGet('admin-orgs') || []);
+  const [users, setUsers] = useState(() => swrGet('admin-users') || []);
+  const [loading, setLoading] = useState(() => swrGet('admin-groups') === undefined);
   const [error, setError] = useState(null);
 
   const [searchQuery, setSearchQuery] = useState('');
@@ -18,16 +19,16 @@ const GroupsAdminPage = () => {
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
 
   const fetchData = async () => {
-    setLoading(true);
+    if (swrGet('admin-groups') === undefined) setLoading(true);
     try {
       const [groupsRes, orgsRes, usersRes] = await Promise.all([
         adminApi.getGroups({ t: Date.now() }),
         adminApi.getOrgs().catch(() => ({ success: false, data: [] })),
         adminApi.getUsers().catch(() => ({ success: false, data: [] }))
       ]);
-      if (groupsRes.success) setGroups(groupsRes.data);
-      if (orgsRes.success) setOrgs(orgsRes.data);
-      if (usersRes?.success && Array.isArray(usersRes.data)) setUsers(usersRes.data);
+      if (groupsRes.success) { setGroups(groupsRes.data); swrSet('admin-groups', groupsRes.data); }
+      if (orgsRes.success) { setOrgs(orgsRes.data); swrSet('admin-orgs', orgsRes.data); }
+      if (usersRes?.success && Array.isArray(usersRes.data)) { setUsers(usersRes.data); swrSet('admin-users', usersRes.data); }
     } catch (err) {
       setError('Failed to load group records. You may not have access.');
     } finally {
