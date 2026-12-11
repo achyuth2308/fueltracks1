@@ -187,7 +187,7 @@ export const createPinIcon = (vehicle, noGps = false, clusterRank = 0, overrideO
   const showPlateLabel = !!overrideOptions.showPlateLabel;
   const plateLabel = showPlateLabel ? (vehicle.plate || vehicle.name || '') : '';
   const plateLabelHtml = plateLabel
-    ? '<div class="ft-plate-label" style="' +
+    ? '<div style="' +
     'position:absolute;' +
     'top:' + (totalHeight + 2) + 'px;' +
     'left:50%;' +

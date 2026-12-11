@@ -919,29 +919,10 @@ const VehicleMarkersLayer = ({ vehicles, allSelected, onMarkerClick, liveRouteMe
     return { vehicle, finalLat, finalLng, hasValidCoords };
   }).filter(v => v.hasValidCoords);
 
-  // Plate labels only when zoomed in enough to read them (otherwise they pile up into an unreadable mess)
-  useEffect(() => {
-    const apply = () => {
-      const c = map && map.getContainer && map.getContainer();
-      if (c) c.classList.toggle('ft-hide-plates', map.getZoom() < 12);
-    };
-    apply();
-    map.on('zoomend', apply);
-    return () => { map.off('zoomend', apply); };
-  }, [map]);
-
-  // Group nearby pins into a counted bubble while zoomed out; selected vehicles stay as their own pin.
-  const clusterIcon = (cluster) => {
-    const n = cluster.getChildCount();
-    const size = n < 10 ? 36 : n < 50 ? 42 : 48;
-    return L.divIcon({
-      html: '<div style="width:' + size + 'px;height:' + size + 'px;border-radius:50%;background:#0f172a;color:#fff;border:3px solid #38bdf8;box-shadow:0 2px 8px rgba(15,23,42,.45);display:flex;align-items:center;justify-content:center;font:800 ' + (n < 100 ? 14 : 12) + 'px system-ui,sans-serif;">' + n + '</div>',
-      className: 'ft-cluster-icon',
-      iconSize: [size, size]
-    });
-  };
-  const isSel = (id) => allSelected.some(sv => sv.id === id);
-  const renderPins = (list) => list.map(({ vehicle, finalLat, finalLng, hasValidCoords }) => {
+  // Step 2: Render individual markers directly without clustering (using LayerGroup for stable context)
+  return (
+    <LayerGroup>
+      {resolved.map(({ vehicle, finalLat, finalLng, hasValidCoords }) => {
         const safeVehicle = {
           ...vehicle,
           lat: finalLat,
@@ -963,22 +944,7 @@ const VehicleMarkersLayer = ({ vehicles, allSelected, onMarkerClick, liveRouteMe
             isMultiMode={isMultiMode}
           />
         );
-      });
-
-  return (
-    <LayerGroup>
-      <MarkerClusterGroup
-        chunkedLoading
-        animate={false}
-        showCoverageOnHover={false}
-        spiderfyOnMaxZoom={false}
-        maxClusterRadius={45}
-        disableClusteringAtZoom={13}
-        iconCreateFunction={clusterIcon}
-      >
-        {renderPins(resolved.filter(r => !isSel(r.vehicle.id)))}
-      </MarkerClusterGroup>
-      {renderPins(resolved.filter(r => isSel(r.vehicle.id)))}
+      })}
     </LayerGroup>
   );
 };
@@ -1321,8 +1287,6 @@ const FleetMap = ({
             pointer-events: auto !important;
             cursor: pointer;
           }
-          .ft-hide-plates .ft-plate-label { display: none !important; }
-          .ft-cluster-icon { background: transparent !important; border: none !important; }
           @keyframes pulse-ring {
             0% { transform: translate(-50%, -50%) scale(0.85); opacity: 0.5; }
             80%, 100% { transform: translate(-50%, -50%) scale(1.4); opacity: 0; }
