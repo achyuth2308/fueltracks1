@@ -662,11 +662,18 @@ const VehicleMarker = ({ vehicle, isSelected, onMarkerClick, zIndexOffset = 0, l
     return createPinIcon(vehicle, noGps, clusterRank, { speed, course, status, showPlateLabel: true });
   }, [isMultiMode, isSelected]); // Only run once on mount
 
-  // Manually update the icon HTML when properties change
+  // Manually update the icon HTML when properties change.
+  // Only touch the DOM when the generated HTML really changed: this effect re-runs on every parent render
+  // (the vehicle object is rebuilt each time), and rewriting identical innerHTML restarts the pin's CSS
+  // animations and repaints the label, which showed up as flickering markers.
+  const lastIconHtmlRef = useRef(initialIcon && initialIcon.options ? initialIcon.options.html : null);
   useEffect(() => {
     if (markerRef.current && markerRef.current._icon) {
       const newIcon = createPinIcon(vehicle, noGps, clusterRank, { speed, course, status, showPlateLabel: true });
-      markerRef.current._icon.innerHTML = newIcon.options.html;
+      const html = newIcon.options.html;
+      if (html === lastIconHtmlRef.current) return;
+      lastIconHtmlRef.current = html;
+      markerRef.current._icon.innerHTML = html;
     }
   }, [speed, course, status, noGps, clusterRank, vehicle, isMultiMode, isSelected]);
 
