@@ -111,9 +111,10 @@ function formatDateIST(isoString) {
 // Clean X-Axis tick formatter: converts "01:33:23 pm" into "01:33 PM"
 function formatXAxisTick(val) {
   if (!val) return '';
-  const match = String(val).match(/^(\d{1,2}:\d{2}):\d{2}\s*([ap]m)?$/i);
+  const match = String(val).match(/^(?:(\d{2} [A-Za-z]{3}) )?(\d{1,2}:\d{2}):\d{2}\s*([ap]m)?$/i);
   if (match) {
-    return `${match[1]} ${match[2] ? match[2].toUpperCase() : ''}`.trim();
+    const t = `${match[2]} ${match[3] ? match[3].toUpperCase() : ''}`.trim();
+    return match[1] ? `${match[1]}, ${t}` : t;
   }
   return val;
 }
@@ -874,6 +875,9 @@ export default function FuelAnalyticsPage() {
 
     // Sort chronologically (Full dataset)
     const sortedAll = [...historyPoints].sort((a, b) => new Date(a.device_time) - new Date(b.device_time));
+    // When the range spans several days the time-only labels are ambiguous (and can repeat): prefix the date.
+    const spansDays = sortedAll.length > 1 && formatDateIST(sortedAll[0].device_time) !== formatDateIST(sortedAll[sortedAll.length - 1].device_time);
+    const dayPrefix = (iso) => new Date(iso).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short' });
 
     // Optional Sampling Interval bucketing (for chart visualization)
     let sorted = sortedAll;
@@ -1523,7 +1527,7 @@ export default function FuelAnalyticsPage() {
 
       chartPoints.push({
         timestamp: new Date(pt.device_time).getTime(),
-        timeStr: formatIST(pt.device_time),
+        timeStr: spansDays ? `${dayPrefix(pt.device_time)} ${formatIST(pt.device_time)}` : formatIST(pt.device_time),
         dateStr: formatDateIST(pt.device_time),
         rawFuel: rawF,
         filteredFuel: filtF,
@@ -2717,7 +2721,7 @@ export default function FuelAnalyticsPage() {
                                 {/* Standard Point Header */}
                                 <div className="font-bold border-b border-slate-800 pb-1.5 flex items-center justify-between gap-4">
                                   <span className="text-slate-300 font-mono">{pt.dateStr}</span>
-                                  <span className="text-emerald-400 font-mono font-bold">{pt.timeStr}</span>
+                                  <span className="text-emerald-400 font-mono font-bold">{String(pt.timeStr).replace(/^\d{2} [A-Za-z]{3} /, '')}</span>
                                 </div>
                                 
                                 {/* Speed */}
