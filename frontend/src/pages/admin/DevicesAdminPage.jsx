@@ -320,7 +320,7 @@ const DevicesAdminPage = () => {
               <tr style={{ background: 'var(--brand-header, #1e1b4b)', position: 'sticky', top: 0, zIndex: 10 }}>
                 <th style={{ padding: '8px 10px', fontSize: '11.5px', fontWeight: 800, textTransform: 'uppercase', color: '#ffffff', letterSpacing: '0.02em', width: '60px', textAlign: 'center', borderRight: '1px solid rgba(255, 255, 255, 0.2)' }}>SL.NO</th>
                 <th style={{ padding: '8px 10px', fontSize: '11.5px', fontWeight: 800, textTransform: 'uppercase', color: '#ffffff', letterSpacing: '0.02em', borderRight: '1px solid rgba(255, 255, 255, 0.2)' }}>DEVICE IMEI</th>
-                <th style={{ padding: '8px 10px', fontSize: '11.5px', fontWeight: 800, textTransform: 'uppercase', color: '#ffffff', letterSpacing: '0.02em', borderRight: '1px solid rgba(255, 255, 255, 0.2)' }}>TYPE</th>
+                <th style={{ padding: '8px 10px', fontSize: '11.5px', fontWeight: 800, textTransform: 'uppercase', color: '#ffffff', letterSpacing: '0.02em', borderRight: '1px solid rgba(255, 255, 255, 0.2)' }}>DEVICE TYPE</th>
                 <th style={{ padding: '8px 10px', fontSize: '11.5px', fontWeight: 800, textTransform: 'uppercase', color: '#ffffff', letterSpacing: '0.02em', borderRight: '1px solid rgba(255, 255, 255, 0.2)' }}>ASSIGNED VEHICLE</th>
                 <th style={{ padding: '8px 10px', fontSize: '11.5px', fontWeight: 800, textTransform: 'uppercase', color: '#ffffff', letterSpacing: '0.02em', borderRight: '1px solid rgba(255, 255, 255, 0.2)' }}>API PROPAGATION</th>
                 <th style={{ padding: '8px 10px', fontSize: '11.5px', fontWeight: 800, textTransform: 'uppercase', color: '#ffffff', letterSpacing: '0.02em', borderRight: '1px solid rgba(255, 255, 255, 0.2)' }}>STATUS</th>

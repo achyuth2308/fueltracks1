@@ -1433,8 +1433,8 @@ const EditVehiclePage = () => {
 
           {/* Row 3 */}
           <SelectField
-            label="Device Model"
-            value={form.deviceVersion || form.metadata.deviceModel}
+            label="Device Type"
+            value={(form.deviceVersion || form.metadata.deviceModel) === 'GPS Tracker' ? '' : (form.deviceVersion || form.metadata.deviceModel)}
             onChange={e => {
               const newModel = e.target.value;
               const newPort = getDevicePort(newModel);
@@ -1450,7 +1450,9 @@ const EditVehiclePage = () => {
               }));
             }}
             options={
-              (form.deviceVersion || form.metadata.deviceModel) && !DEVICE_MODELS.some(opt => opt.value === (form.deviceVersion || form.metadata.deviceModel))
+              (form.deviceVersion || form.metadata.deviceModel) &&
+              (form.deviceVersion || form.metadata.deviceModel) !== 'GPS Tracker' &&
+              !DEVICE_MODELS.some(opt => opt.value === (form.deviceVersion || form.metadata.deviceModel))
                 ? [{ value: (form.deviceVersion || form.metadata.deviceModel), label: (form.deviceVersion || form.metadata.deviceModel) }, ...DEVICE_MODELS]
                 : DEVICE_MODELS
             }

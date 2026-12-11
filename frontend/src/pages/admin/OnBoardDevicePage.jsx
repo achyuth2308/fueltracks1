@@ -1158,6 +1158,7 @@ const OnBoardDevicePage = () => {
                       </th>
                       <th style={{ padding: '7px 8px', fontSize: '11.5px', fontWeight: 700, width: '120px', borderRight: '1px solid #E2E8F0' }}>GPS SIM 1</th>
                       <th style={{ padding: '7px 8px', fontSize: '11.5px', fontWeight: 700, width: '120px', borderRight: '1px solid #E2E8F0' }}>GPS SIM 2</th>
+                      <th style={{ padding: '7px 8px', fontSize: '11.5px', fontWeight: 700, width: '230px', borderRight: '1px solid #E2E8F0' }}>Device Type</th>
                       <th style={{ padding: '7px 8px', fontSize: '11.5px', fontWeight: 700, width: '135px', borderRight: '1px solid #E2E8F0' }}>Vehicle Type</th>
                       <th style={{ padding: '7px 8px', fontSize: '11.5px', fontWeight: 700, textAlign: 'center', width: '120px' }}>Action</th>
                     </tr>
@@ -1261,6 +1262,25 @@ const OnBoardDevicePage = () => {
                               type="text" placeholder="GPS SIM 2" value={device.gpsSimNo2 || ''}
                               onChange={(e) => updateDevice(idx, 'gpsSimNo2', e.target.value)}
                               style={{ ...inputStyle, height: '32px', padding: '3px 8px', fontSize: '11.5px' }}
+                            />
+                          </td>
+                          <td style={{ padding: '6px 6px', borderRight: '1px solid #E2E8F0', width: '230px' }}>
+                            <SearchableSelect
+                              options={DEVICE_TYPE_OPTIONS}
+                              value={device.deviceType || ''}
+                              onChange={(val) => updateDevice(idx, 'deviceType', val)}
+                              placeholder="-- Device Type --"
+                              searchPlaceholder="Search device type..."
+                              emptyMessage="No device type found"
+                              usePortal={true}
+                              triggerStyle={{
+                                height: '32px',
+                                padding: '3px 8px',
+                                fontSize: '11.5px',
+                                borderColor: '#CBD5E1',
+                                borderRadius: '5px',
+                                background: '#FFFFFF'
+                              }}
                             />
                           </td>
                           <td style={{ padding: '6px 6px', borderRight: '1px solid #E2E8F0', width: '135px' }}>
