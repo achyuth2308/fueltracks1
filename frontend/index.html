@@ -7,6 +7,29 @@
     <meta name="description" content="Enterprise Fleet Telematics Platform. Real-time GPS tracking, fuel monitoring, and fleet intelligence." />
     <title>Fleet Management Portal</title>
 
+    <!-- If an app file fails to download (e.g. a flaky HTTP/3 / QUIC connection), reload once or twice
+         so the browser retries on a fresh connection instead of staying on a blank screen. -->
+    <script>
+      (function () {
+        var KEY = 'ft_asset_retry';
+        window.addEventListener('error', function (e) {
+          var t = e && e.target;
+          if (!t || !t.tagName || !(t.src || t.href)) return;
+          var url = String(t.src || t.href);
+          if ((t.tagName === 'SCRIPT' || t.tagName === 'LINK') && url.indexOf('/assets/') !== -1) {
+            var n = parseInt(sessionStorage.getItem(KEY) || '0', 10);
+            if (n < 2) {
+              sessionStorage.setItem(KEY, String(n + 1));
+              setTimeout(function () { location.reload(); }, 700 * (n + 1));
+            }
+          }
+        }, true);
+        window.addEventListener('load', function () {
+          setTimeout(function () { sessionStorage.removeItem(KEY); }, 8000);
+        });
+      })();
+    </script>
+
     <!-- Google Fonts: Inter + JetBrains Mono -->
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
