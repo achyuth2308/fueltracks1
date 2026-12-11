@@ -70,7 +70,8 @@ module.exports = {
       instances: 1,
       exec_mode: 'fork',
       node_args: '--max-old-space-size=2048',
-      env_production: { NODE_ENV: 'production', INGEST_MODE: 'stream' },
+      // The worker serves no HTTP, so it needs far fewer API/report connections (it was holding ~60 of Postgres' 100 slots)
+      env_production: { NODE_ENV: 'production', INGEST_MODE: 'stream', DB_POOL_API_MAX: '10', DB_POOL_REPORT_MAX: '3' },
       max_memory_restart: '2500M',
       error_file: '/var/log/pm2/fueltracks-worker-error.log',
       out_file: '/var/log/pm2/fueltracks-worker-out.log',

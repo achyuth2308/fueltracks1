@@ -23,7 +23,7 @@ const pool = new Pool({
   database: env.DB_NAME,
   user: env.DB_USER,
   password: env.DB_PASS,
-  max: 35,                          // Scaled to 35 to prevent queue exhaustion during traffic peaks
+  max: parseInt(process.env.DB_POOL_API_MAX, 10) || 35, // default 35 (override per process via DB_POOL_API_MAX); scaled to 35 to prevent queue exhaustion during traffic peaks
   idleTimeoutMillis: 30000,         // Release idle connections after 30s
   connectionTimeoutMillis: 8000,    // 8s timeout to buffer transient traffic spikes
   options: '-c timezone=UTC -c statement_timeout=10000', // Kill runaway queries > 10s to safeguard pool
@@ -45,7 +45,7 @@ const gpsPool = new Pool({
   database: env.DB_NAME,
   user: env.DB_USER,
   password: env.DB_PASS,
-  max: 25,                          // 25 connections for high-frequency GPS writes
+  max: parseInt(process.env.DB_POOL_GPS_MAX, 10) || 25, // default 25 (DB_POOL_GPS_MAX); 25 connections for high-frequency GPS writes
   idleTimeoutMillis: 60000,         // GPS connections can stay longer
   connectionTimeoutMillis: 8000,    // GPS writes can wait up to 8s
   options: '-c timezone=UTC -c statement_timeout=10000',
@@ -141,7 +141,7 @@ const reportPool = new Pool({
   database: env.DB_NAME,
   user: env.DB_USER,
   password: env.DB_PASS,
-  max: 15,
+  max: parseInt(process.env.DB_POOL_REPORT_MAX, 10) || 15, // DB_POOL_REPORT_MAX
   idleTimeoutMillis: 30000,
   connectionTimeoutMillis: 10000,
   options: '-c timezone=UTC -c statement_timeout=60000',
