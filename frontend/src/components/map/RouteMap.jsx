@@ -688,6 +688,18 @@ const PlaybackVehicleMarker = ({
   );
 };
 
+// A refill/theft belongs to a stop when it happened during that stop (small margin, fuel readings lag) at the same place
+const isSameVisit = (stop, ev) => {
+  if (!stop || !ev) return false;
+  const evT = new Date(ev.startTime).getTime();
+  const from = new Date(stop.startTime).getTime() - 3 * 60 * 1000;
+  const to = new Date(stop.endTime || stop.startTime).getTime() + 5 * 60 * 1000;
+  if (!(evT >= from && evT <= to)) return false;
+  const dLat = (Number(stop.lat) - Number(ev.lat)) * 111000;
+  const dLng = (Number(stop.lng) - Number(ev.lng)) * 111000 * Math.cos((Number(stop.lat) * Math.PI) / 180);
+  return Math.hypot(dLat, dLng) <= 500;
+};
+
 const RouteMap = ({ points = [], activePoint = null, vehicle = null, vehicleName = 'Vehicle', vehicleLastKnownPosition = null, playbackSpeed = 1, isPlaying = false, onSetGeofence = null, selectedStoppage = null, stopMarkers = null, refillEvents = [], theftEvents = [], rightPanelWidth = 0, leftPanelWidth = 0 }) => {
   const location = useLocation();
 
@@ -720,9 +732,17 @@ const RouteMap = ({ points = [], activePoint = null, vehicle = null, vehicleName
   const [displayedStoppage, setDisplayedStoppage] = useState(null);
   const stoppageTimerRef = useRef(null);
 
+  // Stops and fuel events currently on the map, so the two cards can be paired
+  const visitRef = useRef({ stops: [], events: [] });
+
   const triggerStoppageCard = useCallback((stop) => {
     if (!stop) return;
     setDisplayedStoppage(stop);
+    // Show the refill card with it only if fuel changed during this stop; otherwise close any refill card
+    const ev = visitRef.current.events.find(e => isSameVisit(stop, e)) || null;
+    setDisplayedRefill(ev);
+    if (refillTimerRef.current) clearTimeout(refillTimerRef.current);
+    if (ev) refillTimerRef.current = setTimeout(() => setDisplayedRefill(null), 7000);
     if (stoppageTimerRef.current) clearTimeout(stoppageTimerRef.current);
     stoppageTimerRef.current = setTimeout(() => {
       setDisplayedStoppage(null);
@@ -765,6 +785,11 @@ const RouteMap = ({ points = [], activePoint = null, vehicle = null, vehicleName
     setDisplayedRefill(ev);
     if (refillTimerRef.current) clearTimeout(refillTimerRef.current);
     refillTimerRef.current = setTimeout(() => setDisplayedRefill(null), 7000);
+    // Show the stoppage card with it only if the vehicle was stopped for this refill
+    const stop = visitRef.current.stops.find(st => isSameVisit(st, ev)) || null;
+    setDisplayedStoppage(stop);
+    if (stoppageTimerRef.current) clearTimeout(stoppageTimerRef.current);
+    if (stop) stoppageTimerRef.current = setTimeout(() => setDisplayedStoppage(null), 7000);
   }, []);
   useEffect(() => () => { if (refillTimerRef.current) clearTimeout(refillTimerRef.current); }, []);
 
@@ -1157,6 +1182,8 @@ const RouteMap = ({ points = [], activePoint = null, vehicle = null, vehicleName
     }
     return stops;
   }, [points]);
+
+  visitRef.current = { stops: Array.isArray(stopMarkers) && stopMarkers.length > 0 ? stopMarkers : stoppages, events: fuelEvents };
 
   const activeStoppage = React.useMemo(() => {
     if (!activePoint || stoppages.length === 0) return null;
@@ -1802,10 +1829,14 @@ const RouteMap = ({ points = [], activePoint = null, vehicle = null, vehicleName
         {(Array.isArray(stopMarkers) && stopMarkers.length > 0
           ? stopMarkers
           : stoppages.map((s, i) => ({ ...s, index: i + 1 }))
-        ).map((stop, idx) => (
+        ).map((stop, idx) => {
+          // A stop with a refill sits under the large fuel icon: move its number to that icon's corner, on top
+          const underFuelIcon = fuelEvents.some(ev => isSameVisit(stop, ev));
+          return (
           <Marker
             key={`stop-${idx}`}
             position={[stop.lat, stop.lng]}
+            zIndexOffset={underFuelIcon ? 1300 : 0}
             eventHandlers={{
               click: () => {
                 triggerStoppageCard(stop);
@@ -1817,7 +1848,7 @@ const RouteMap = ({ points = [], activePoint = null, vehicle = null, vehicleName
               </div>`,
               className: '',
               iconSize: [24, 24],
-              iconAnchor: [12, 12]
+              iconAnchor: underFuelIcon ? [-6, 30] : [12, 12]
             })}
           >
             <Popup
@@ -1886,7 +1917,8 @@ const RouteMap = ({ points = [], activePoint = null, vehicle = null, vehicleName
               </div>
             </Popup>
           </Marker>
-        ))}
+          );
+        })}
 
         {/* Active Animated Playback Marker (real rotating top-down vehicle locked onto the trail) */}
         {activePoint && activePoint.lat && activePoint.lng && isValidCoord(activePoint.lat, activePoint.lng) && (
