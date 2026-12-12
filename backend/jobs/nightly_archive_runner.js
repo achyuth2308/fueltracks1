@@ -11,7 +11,7 @@
  * Safety:
  *   - Scan/upload only run inside the quiet window 00:30-05:30 IST (= 19:00-23:59 UTC). Outside it the run exits.
  *   - Runs at nice 19 / ionice idle; waits while the 1-minute load average is high.
- *   - Refuses to start a scan if free disk < partition size * 1.3 + 30 GB; a watchdog kills the child if free disk < 25 GB.
+ *   - Refuses to start a scan if free disk < partition size * 0.1 + 30 GB (spool is ~1/30 of the partition); a watchdog kills the child if free disk < 25 GB.
  *   - Stops at the first failed stage (never moves on and never drops after a failure).
  *   - Always keeps today and the previous HOT_DAYS-1 days (default HOT_DAYS=2 => today + yesterday).
  *
@@ -132,7 +132,10 @@ async function archiveDay(day) {
 
   if (needScan) {
     const bytes = await partitionBytes(day);
-    const need = (bytes * 1.3) / 1e9 + 30;
+    // The spool is the gzip'd per-IMEI copy: a full day (48 GB in Postgres) is only ~1.6 GB in S3 (measured 5 Dec),
+    // so 10% of the partition size + 30 GB headroom is generous. (Old rule 130% + 30 GB would deadlock the archiver
+    // as soon as free space fell below ~92 GB, i.e. exactly when it is needed.)
+    const need = (bytes * 0.1) / 1e9 + 30;
     if (freeGB() < need) { log(`REFUSING scan: free ${freeGB().toFixed(0)} GB < needed ${need.toFixed(0)} GB`); return false; }
     // an unfinished spool is only a derived copy: safe to remove before re-scanning
     fs.rmSync(path.join(SPOOL_ROOT, day), { recursive: true, force: true });
