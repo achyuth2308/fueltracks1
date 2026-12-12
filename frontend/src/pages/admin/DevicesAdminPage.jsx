@@ -83,8 +83,9 @@ const DevicesAdminPage = () => {
     return () => window.removeEventListener('nodata-threshold-changed', handleThresholdChange);
   }, []);
 
-  const fetchDevices = async () => {
-    setLoading(true);
+  // silent = background refresh: no spinner, and a failure keeps the rows already shown
+  const fetchDevices = async (silent = false) => {
+    if (!silent) setLoading(true);
     try {
       const res = await adminApi.getDevices({ thresholdHours: noDataThreshold });
       if (res.success) {
@@ -103,14 +104,31 @@ const DevicesAdminPage = () => {
         setDevices(mappedDevices);
       }
     } catch (err) {
-      setError('Failed to load device inventory.');
-    } finally { setLoading(false); }
+      if (!silent) setError('Failed to load device inventory.');
+    } finally { if (!silent) setLoading(false); }
   };
 
   useEffect(() => {
     fetchDevices();
     api.getGroups?.().then(res => { if (res.success) setGroups(res.data); }).catch(() => { });
     api.getOrgs?.().then(res => { if (res.success) setOrgs(res.data); }).catch(() => { });
+  }, [noDataThreshold]);
+
+  // Keep the list current while the page is open: every 30 s, only when the tab is visible,
+  // and never start a new request while the previous one is still running
+  useEffect(() => {
+    let busy = false;
+    const refresh = async () => {
+      if (busy || document.hidden) return;
+      busy = true;
+      try { await fetchDevices(true); } finally { busy = false; }
+    };
+    const timer = setInterval(refresh, 30000);
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', refresh);
+    };
   }, [noDataThreshold]);
 
   // Helper to determine online state dynamically according to selected No Data time
