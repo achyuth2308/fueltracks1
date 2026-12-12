@@ -2977,7 +2977,7 @@ const EditCalibratePage = () => {
     );
   }
 
-  const displayVehicleId = vehicle?.plate || vehicle?.name || vehicle?.imei || '125KVADGNEC_00135';
+  const displayVehicleId = vehicle?.metadata?.vehicleId || vehicle?.plate || vehicle?.name || vehicle?.imei || '';
   const tankCount = Math.max(1, parseInt(noOfTank) || 1);
   const sensorCount = Math.max(1, parseInt(noOfSensor) || 1);
 
