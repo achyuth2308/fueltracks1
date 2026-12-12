@@ -461,7 +461,8 @@ export default function ObdTerminalPage() {
     0
   );
   const rawRemainingL = currentTelemetry?.fuelRemainingL;
-  const trackedManualFuelL = (selectedVehicle?.current_fuel !== undefined && selectedVehicle?.current_fuel !== null && !isNaN(Number(selectedVehicle.current_fuel)))
+  // A stored fuel of 0 means "no fuel data" (e.g. OBD cars with no tank sensor), not an empty tank.
+  const trackedManualFuelL = (selectedVehicle?.current_fuel !== undefined && selectedVehicle?.current_fuel !== null && !isNaN(Number(selectedVehicle.current_fuel)) && Number(selectedVehicle.current_fuel) > 0)
     ? Number(selectedVehicle.current_fuel)
     : null;
   const isIgnitionOn = currentTelemetry?.ignition === true;
@@ -476,7 +477,8 @@ export default function ObdTerminalPage() {
     effectivePct = Math.min(100, Math.round((trackedManualFuelL / vehicleTankCapacity) * 100));
   }
 
-  const effectiveRemainingL = (rawRemainingL !== undefined && rawRemainingL !== null)
+  // 0 from the ECU or the vehicle record is an unsupported/absent reading, so show "Not reported" instead of 0 L.
+  const effectiveRemainingL = (rawRemainingL !== undefined && rawRemainingL !== null && rawRemainingL > 0)
     ? rawRemainingL
     : trackedManualFuelL;
 
