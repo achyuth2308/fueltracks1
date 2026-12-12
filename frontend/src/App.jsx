@@ -1,89 +1,90 @@
-import React, { useState } from 'react';
+import React, { useState, lazy, Suspense } from 'react';
 
 import { BrowserRouter, Routes, Route, Navigate, Outlet } from 'react-router-dom';
 import { AuthProvider } from './context/AuthContext';
 import { SocketProvider } from './context/SocketContext';
 import ProtectedRoute from './components/layout/ProtectedRoute';
 import DashboardLayout from './components/layout/DashboardLayout';
-import LoginPage from './pages/LoginPage';
-import ForgotPasswordPage from './pages/ForgotPasswordPage';
-import ResetPasswordPage from './pages/ResetPasswordPage';
-import PrivacyPolicyPage from './pages/PrivacyPolicyPage';
-import DashboardPage from './pages/user/DashboardPage';
-import VehicleDetailPage from './pages/user/VehicleDetailPage';
-import HistoryPage from './pages/user/HistoryPage';
-import ReportPage from './pages/user/ReportPage';
-import SensorLogsPage from './pages/user/SensorLogsPage';
-import TrackingPage from './pages/user/TrackingPage';
-import FuelAnalyticsPage from './pages/user/FuelAnalyticsPage';
-import FuelRawDataPage from './pages/user/FuelRawDataPage';
-import ManualFuelEntryPage from './pages/user/ManualFuelEntryPage';
-import DeviceDataPage from './pages/user/DeviceDataPage';
-import VehiclesAdminPage from './pages/admin/VehiclesAdminPage';
-import OrgsAdminPage from './pages/admin/OrgsAdminPage';
-import UsersAdminPage from './pages/admin/UsersAdminPage';
-import EditOrganizationPage from './pages/admin/EditOrganizationPage';
-import EditOrgAlertsPage from './pages/admin/EditOrgAlertsPage';
-import SiteNotificationPage from './pages/admin/SiteNotificationPage';
-import OrgTrackAdminPage from './pages/admin/OrgTrackAdminPage';
-import GroupsAdminPage from './pages/admin/GroupsAdminPage';
-import DevicesAdminPage from './pages/admin/DevicesAdminPage';
-import EditVehiclePage from './pages/admin/EditVehiclePage';
-import MigrationPage from './pages/admin/MigrationPage';
-import AddUserVehiclePage from './pages/admin/AddUserVehiclePage';
-import EditCalibratePage from './pages/admin/EditCalibratePage';
-import RenameVehiclePage from './pages/admin/RenameVehiclePage';
-import DeviceOnboardingPage from './pages/admin/DeviceOnboardingPage';
-import OnBoardDevicePage from './pages/admin/OnBoardDevicePage';
-import FuelAdminPage from './pages/admin/FuelAdminPage';
-import AlertsAdminPage from './pages/admin/AlertsAdminPage';
-import GeofencesAdminPage from './pages/admin/GeofencesAdminPage';
-import RoutesAdminPage from './pages/admin/RoutesAdminPage';
-import ReportsAdminPage from './pages/admin/ReportsAdminPage';
-import TripReportPage from './pages/reports/TripReportPage';
-import DailyTripReportPage from './pages/reports/DailyTripReportPage';
-import DailyDistanceReportPage from './pages/reports/DailyDistanceReportPage';
-import RouteHistoryReportPage from './pages/reports/RouteHistoryReportPage';
-import OverspeedingReportPage from './pages/reports/OverspeedingReportPage';
-import StoppageReportPage from './pages/reports/StoppageReportPage';
-import IdleReportPage from './pages/reports/IdleReportPage';
-import ConsolidatedReportPage from './pages/reports/ConsolidatedReportPage';
-import FuelReportsPage from './pages/reports/FuelReportsPage';
-import FuelRefillReportPage from './pages/reports/FuelRefillReportPage';
-import FuelTheftReportPage from './pages/reports/FuelTheftReportPage';
-import FuelConsumptionReportPage from './pages/reports/FuelConsumptionReportPage';
-import KmplMileageReportPage from './pages/reports/KmplMileageReportPage';
-import LphBurnRateReportPage from './pages/reports/LphBurnRateReportPage';
-import IndividualReportPage from './pages/reports/IndividualReportPage';
-import ManualTripsReportPage from './pages/reports/ManualTripsReportPage';
-import IgnitionReportPage from './pages/reports/IgnitionReportPage';
-import VehicleActivityReportPage from './pages/reports/VehicleActivityReportPage';
-import GeofenceTransitReportPage from './pages/reports/GeofenceTransitReportPage';
-import GeofenceSinglePlaceReportPage from './pages/reports/GeofenceSinglePlaceReportPage';
-import GeofenceOneWayReportPage from './pages/reports/GeofenceOneWayReportPage';
-import GeofenceTwoWayReportPage from './pages/reports/GeofenceTwoWayReportPage';
-import GeofenceRoundTripReportPage from './pages/reports/GeofenceRoundTripReportPage';
-import OrganizationProfilePage from './modules/profile/OrganizationProfilePage';
-import DealerProfilePage from './modules/profile/DealerProfilePage';
-import DealersDashboardPage from './pages/admin/DealersDashboardPage';
-import DealerProfileDetailsPage from './pages/admin/DealerProfileDetailsPage';
-import AuditLogsAdminPage from './pages/admin/AuditLogsAdminPage';
-import SettingsAdminPage from './pages/admin/SettingsAdminPage';
-import BillingAdminPage from './pages/admin/BillingAdminPage';
-import AdminRenewalsPage from './pages/admin/AdminRenewalsPage';
-import CustomerRenewalsPage from './pages/user/CustomerRenewalsPage';
-import AlertsPage from './pages/user/AlertsPage';
-import TripManagerPage from './pages/user/TripManagerPage';
-import MiningRegistrationsAdminPage from './pages/admin/MiningRegistrationsAdminPage';
-import AdminTerminalPage from './pages/admin/AdminTerminalPage';
-import ObdTerminalPage from './pages/admin/ObdTerminalPage';
-import FuelWatcherPage from './pages/admin/FuelWatcherPage';
-import WhatsAppSettingsPage from './pages/admin/WhatsAppSettingsPage';
-import CertificateVerifyPage from './pages/CertificateVerifyPage';
-import SwitchLoginPage from './pages/admin/SwitchLoginPage';
-import FleetFuelOverviewPage from './pages/user/FleetFuelOverviewPage';
-import NonSensorFuelGraphPage from './pages/user/NonSensorFuelGraphPage';
-import NonSensorFuelReportPage from './pages/reports/NonSensorFuelReportPage';
+
+const LoginPage = lazy(() => import('./pages/LoginPage'));
+const ForgotPasswordPage = lazy(() => import('./pages/ForgotPasswordPage'));
+const ResetPasswordPage = lazy(() => import('./pages/ResetPasswordPage'));
+const PrivacyPolicyPage = lazy(() => import('./pages/PrivacyPolicyPage'));
+const DashboardPage = lazy(() => import('./pages/user/DashboardPage'));
+const VehicleDetailPage = lazy(() => import('./pages/user/VehicleDetailPage'));
+const HistoryPage = lazy(() => import('./pages/user/HistoryPage'));
+const ReportPage = lazy(() => import('./pages/user/ReportPage'));
+const SensorLogsPage = lazy(() => import('./pages/user/SensorLogsPage'));
+const TrackingPage = lazy(() => import('./pages/user/TrackingPage'));
+const FuelAnalyticsPage = lazy(() => import('./pages/user/FuelAnalyticsPage'));
+const FuelRawDataPage = lazy(() => import('./pages/user/FuelRawDataPage'));
+const ManualFuelEntryPage = lazy(() => import('./pages/user/ManualFuelEntryPage'));
+const DeviceDataPage = lazy(() => import('./pages/user/DeviceDataPage'));
+const VehiclesAdminPage = lazy(() => import('./pages/admin/VehiclesAdminPage'));
+const OrgsAdminPage = lazy(() => import('./pages/admin/OrgsAdminPage'));
+const UsersAdminPage = lazy(() => import('./pages/admin/UsersAdminPage'));
+const EditOrganizationPage = lazy(() => import('./pages/admin/EditOrganizationPage'));
+const EditOrgAlertsPage = lazy(() => import('./pages/admin/EditOrgAlertsPage'));
+const SiteNotificationPage = lazy(() => import('./pages/admin/SiteNotificationPage'));
+const OrgTrackAdminPage = lazy(() => import('./pages/admin/OrgTrackAdminPage'));
+const GroupsAdminPage = lazy(() => import('./pages/admin/GroupsAdminPage'));
+const DevicesAdminPage = lazy(() => import('./pages/admin/DevicesAdminPage'));
+const EditVehiclePage = lazy(() => import('./pages/admin/EditVehiclePage'));
+const MigrationPage = lazy(() => import('./pages/admin/MigrationPage'));
+const AddUserVehiclePage = lazy(() => import('./pages/admin/AddUserVehiclePage'));
+const EditCalibratePage = lazy(() => import('./pages/admin/EditCalibratePage'));
+const RenameVehiclePage = lazy(() => import('./pages/admin/RenameVehiclePage'));
+const DeviceOnboardingPage = lazy(() => import('./pages/admin/DeviceOnboardingPage'));
+const OnBoardDevicePage = lazy(() => import('./pages/admin/OnBoardDevicePage'));
+const FuelAdminPage = lazy(() => import('./pages/admin/FuelAdminPage'));
+const AlertsAdminPage = lazy(() => import('./pages/admin/AlertsAdminPage'));
+const GeofencesAdminPage = lazy(() => import('./pages/admin/GeofencesAdminPage'));
+const RoutesAdminPage = lazy(() => import('./pages/admin/RoutesAdminPage'));
+const ReportsAdminPage = lazy(() => import('./pages/admin/ReportsAdminPage'));
+const TripReportPage = lazy(() => import('./pages/reports/TripReportPage'));
+const DailyTripReportPage = lazy(() => import('./pages/reports/DailyTripReportPage'));
+const DailyDistanceReportPage = lazy(() => import('./pages/reports/DailyDistanceReportPage'));
+const RouteHistoryReportPage = lazy(() => import('./pages/reports/RouteHistoryReportPage'));
+const OverspeedingReportPage = lazy(() => import('./pages/reports/OverspeedingReportPage'));
+const StoppageReportPage = lazy(() => import('./pages/reports/StoppageReportPage'));
+const IdleReportPage = lazy(() => import('./pages/reports/IdleReportPage'));
+const ConsolidatedReportPage = lazy(() => import('./pages/reports/ConsolidatedReportPage'));
+const FuelReportsPage = lazy(() => import('./pages/reports/FuelReportsPage'));
+const FuelRefillReportPage = lazy(() => import('./pages/reports/FuelRefillReportPage'));
+const FuelTheftReportPage = lazy(() => import('./pages/reports/FuelTheftReportPage'));
+const FuelConsumptionReportPage = lazy(() => import('./pages/reports/FuelConsumptionReportPage'));
+const KmplMileageReportPage = lazy(() => import('./pages/reports/KmplMileageReportPage'));
+const LphBurnRateReportPage = lazy(() => import('./pages/reports/LphBurnRateReportPage'));
+const IndividualReportPage = lazy(() => import('./pages/reports/IndividualReportPage'));
+const ManualTripsReportPage = lazy(() => import('./pages/reports/ManualTripsReportPage'));
+const IgnitionReportPage = lazy(() => import('./pages/reports/IgnitionReportPage'));
+const VehicleActivityReportPage = lazy(() => import('./pages/reports/VehicleActivityReportPage'));
+const GeofenceTransitReportPage = lazy(() => import('./pages/reports/GeofenceTransitReportPage'));
+const GeofenceSinglePlaceReportPage = lazy(() => import('./pages/reports/GeofenceSinglePlaceReportPage'));
+const GeofenceOneWayReportPage = lazy(() => import('./pages/reports/GeofenceOneWayReportPage'));
+const GeofenceTwoWayReportPage = lazy(() => import('./pages/reports/GeofenceTwoWayReportPage'));
+const GeofenceRoundTripReportPage = lazy(() => import('./pages/reports/GeofenceRoundTripReportPage'));
+const OrganizationProfilePage = lazy(() => import('./modules/profile/OrganizationProfilePage'));
+const DealerProfilePage = lazy(() => import('./modules/profile/DealerProfilePage'));
+const DealersDashboardPage = lazy(() => import('./pages/admin/DealersDashboardPage'));
+const DealerProfileDetailsPage = lazy(() => import('./pages/admin/DealerProfileDetailsPage'));
+const AuditLogsAdminPage = lazy(() => import('./pages/admin/AuditLogsAdminPage'));
+const SettingsAdminPage = lazy(() => import('./pages/admin/SettingsAdminPage'));
+const BillingAdminPage = lazy(() => import('./pages/admin/BillingAdminPage'));
+const AdminRenewalsPage = lazy(() => import('./pages/admin/AdminRenewalsPage'));
+const CustomerRenewalsPage = lazy(() => import('./pages/user/CustomerRenewalsPage'));
+const AlertsPage = lazy(() => import('./pages/user/AlertsPage'));
+const TripManagerPage = lazy(() => import('./pages/user/TripManagerPage'));
+const MiningRegistrationsAdminPage = lazy(() => import('./pages/admin/MiningRegistrationsAdminPage'));
+const AdminTerminalPage = lazy(() => import('./pages/admin/AdminTerminalPage'));
+const ObdTerminalPage = lazy(() => import('./pages/admin/ObdTerminalPage'));
+const FuelWatcherPage = lazy(() => import('./pages/admin/FuelWatcherPage'));
+const WhatsAppSettingsPage = lazy(() => import('./pages/admin/WhatsAppSettingsPage'));
+const CertificateVerifyPage = lazy(() => import('./pages/CertificateVerifyPage'));
+const SwitchLoginPage = lazy(() => import('./pages/admin/SwitchLoginPage'));
+const FleetFuelOverviewPage = lazy(() => import('./pages/user/FleetFuelOverviewPage'));
+const NonSensorFuelGraphPage = lazy(() => import('./pages/user/NonSensorFuelGraphPage'));
+const NonSensorFuelReportPage = lazy(() => import('./pages/reports/NonSensorFuelReportPage'));
 
 function App() {
   // Share vehicles state list globally to update the Topbar statistics dynamically
@@ -93,6 +94,7 @@ function App() {
     <BrowserRouter>
       <AuthProvider>
         <SocketProvider>
+          <Suspense fallback={<div className="flex h-screen items-center justify-center text-gray-500">Loading...</div>}>
           <Routes>
             {/* Public authentication and verification routes */}
             <Route path="/switch-login/:userId" element={<SwitchLoginPage />} />
@@ -225,6 +227,7 @@ function App() {
             {/* Catch-all redirect */}
             <Route path="*" element={<Navigate to="/dashboard" replace />} />
           </Routes>
+          </Suspense>
         </SocketProvider>
       </AuthProvider>
     </BrowserRouter>
