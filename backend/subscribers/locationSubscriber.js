@@ -21,6 +21,7 @@ const webhookService = require('../services/webhookService'); // Civil Supply we
 const sclenPushService = require('../services/sclenPushService'); // SCLEN Push
 const minesPushService = require('../services/minesPushService'); // Mines Server Push
 const FuelEventAggregator = require('../services/fuelEventAggregator');
+const theftHold = require('../services/theftHold');
 const manualFuelService = require('../modules/fuel/services/manualFuelService');
 let subscriber = null;
 
@@ -1125,6 +1126,9 @@ async function start(io) {
 
          const isEngineOff = ignition === false || ignition === 0 || ignition === '0' || ignition === null || ignition === undefined;
 
+         // Send any held theft alert once its 10 minutes have passed
+         await theftHold.check(redis, vehicleId, currFuel, deviceTime).catch(() => {});
+
          // Battery-cut fuel guard: when main battery is disconnected (< 5V), save pre-cut fuel
          // and suppress false 0L theft alerts. On reconnect, compare pre-cut vs post-reconnect fuel.
          const vNum = voltage != null ? parseFloat(voltage) : null;
@@ -1144,7 +1148,7 @@ async function start(io) {
              const savedCutFuel = parseFloat(savedCutFuelStr);
              const cutDrop = savedCutFuel - currFuel;
              if (!isNaN(cutDrop) && cutDrop >= theftThreshold && isEngineOff && !isDispenser) {
-               redis.publish('alerts', JSON.stringify({
+               theftHold.hold(redis, vehicleId, {
                  imei: vehicle.imei, alertType: 'fuel_theft',
                  alertText: `Fuel dropped by ${cutDrop.toFixed(1)}L after battery disconnect/reconnect while engine is OFF. Possible theft or leak.`,
                  lat, lng, deviceTime,
@@ -1154,7 +1158,7 @@ async function start(io) {
                    dropLitres: Math.round(cutDrop * 10) / 10,
                    theftThreshold
                  }
-               }));
+               }).catch(() => {});
              }
              batteryCutHandled = true;
            }
@@ -1189,7 +1193,7 @@ async function start(io) {
                  }
                }
                if (allowTheftAlert) {
-                 redis.publish('alerts', JSON.stringify({
+                 theftHold.hold(redis, vehicleId, {
                    imei: vehicle.imei, alertType: 'fuel_theft',
                    alertText: `Fuel dropped rapidly by ${Math.abs(diff).toFixed(1)}L while engine is OFF. Possible theft or leak.`,
                    lat, lng, deviceTime,
@@ -1199,7 +1203,7 @@ async function start(io) {
                      dropLitres: Math.round(Math.abs(diff) * 10) / 10,
                      theftThreshold
                    }
-                 }));
+                 }).catch(() => {});
                }
              }
            } else if (diff >= refillThreshold) {
