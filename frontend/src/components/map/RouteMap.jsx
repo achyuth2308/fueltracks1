@@ -1609,52 +1609,7 @@ const RouteMap = ({ points = [], activePoint = null, vehicle = null, vehicleName
               </Popup>
             </Polyline>
 
-            {/* Red Warning Marker at midpoint of data gap */}
-            <Marker
-              position={gap.midpoint}
-              icon={L.divIcon({
-                html: `<div style="background: #ef4444; border: 2px solid #FFFFFF; border-radius: 50%; width: 20px; height: 20px; display: flex; align-items: center; justify-content: center; box-shadow: 0 2px 6px rgba(239,68,68,0.4); cursor: pointer;">
-                  <span style="color: white; font-size: 11px; font-weight: 900; line-height: 1;">!</span>
-                </div>`,
-                className: '',
-                iconSize: [20, 20],
-                iconAnchor: [10, 10]
-              })}
-            >
-              <Popup
-                className="premium-popup modern-hover-card"
-                autoPan={true}
-                autoPanPaddingTopLeft={[110, 75]}
-                autoPanPaddingBottomRight={[safeRightPadding, 30]}
-              >
-                <div style={{ fontFamily: 'system-ui, -apple-system, sans-serif', fontSize: '11.5px', padding: '6px', minWidth: '220px', background: '#FFFFFF' }}>
-                  <div style={{ fontWeight: 700, color: '#ef4444', borderBottom: '1px solid #fee2e2', paddingBottom: '6px', marginBottom: '8px', fontSize: '12.5px', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#ef4444" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" /><line x1="12" y1="9" x2="12" y2="13" /><line x1="12" y1="17" x2="12.01" y2="17" /></svg>
-                    No Data Received
-                  </div>
-                  <div style={{ color: '#1e293b', fontWeight: 600, fontSize: '11.5px', marginBottom: '8px', lineHeight: '1.4' }}>
-                    No data from <span style={{ color: '#ef4444', fontWeight: 700 }}>{formatLocalTime(gap.startTime)}</span> to <span style={{ color: '#ef4444', fontWeight: 700 }}>{formatLocalTime(gap.endTime)}</span>
-                  </div>
-                  <table style={{ width: '100%', borderCollapse: 'collapse', color: '#334155', marginBottom: '8px' }}>
-                    <tbody>
-                      <tr>
-                        <td style={{ paddingBottom: '4px', fontWeight: 600 }}>Gap Duration</td>
-                        <td style={{ paddingBottom: '4px', textAlign: 'right', fontWeight: 700, color: '#ef4444' }}>{formatDuration(gap.durationMs)}</td>
-                      </tr>
-                      {gap.distanceKm > 0.05 && (
-                        <tr>
-                          <td style={{ paddingBottom: '4px', fontWeight: 600 }}>Distance Jump</td>
-                          <td style={{ paddingBottom: '4px', textAlign: 'right', fontWeight: 700, color: '#64748b' }}>{gap.distanceKm.toFixed(2)} km</td>
-                        </tr>
-                      )}
-                    </tbody>
-                  </table>
-                  <div style={{ textAlign: 'center', color: '#64748B', fontSize: '10.5px', background: '#fef2f2', padding: '6px', borderRadius: '4px', border: '1px solid #fecaca' }}>
-                    Signal lost / Device offline during this period
-                  </div>
-                </div>
-              </Popup>
-            </Marker>
+            {/* No-data circles removed: only the red dashed line marks a data gap (its popup still explains it) */}
           </React.Fragment>
         ))}
 
