@@ -17,7 +17,7 @@ const DashboardLayout = ({ vehicles = [], setVehicles }) => {
 
   useEffect(() => {
     if (isAuthenticated && (!vehicles || vehicles.length === 0) && setVehicles) {
-      vehicleApi.getVehicles({ limit: 1000 }).then(res => {
+      vehicleApi.getVehicles({ limit: 10000 }).then(res => {
         if (res?.success && Array.isArray(res.data) && res.data.length > 0) {
           setVehicles(res.data);
         }
