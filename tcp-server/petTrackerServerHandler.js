@@ -304,6 +304,9 @@ function initPetTrackerServer(port, protocolStats, connectedDevices, publisher) 
     }
   });
 
+  // A busy port must never crash the process hosting this handler
+  server.on('error', (err) => console.error(`[TCP - ${PROTO}] Server error on port ${numericPort}:`, err.message));
+
   server.listen(numericPort, '0.0.0.0', () => {
     console.log(`============================================================`);
     console.log(`  [TCP - ${PROTO}] Server started successfully`);
