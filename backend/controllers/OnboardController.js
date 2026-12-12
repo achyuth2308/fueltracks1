@@ -648,6 +648,9 @@ const OnboardController = {
           if (text.includes('TRANSYNC') || text.includes('NAV140') || text.includes('NAV 140')) {
             return 'TRANSYNC TELEMATICS';
           }
+          if (text.includes('PET_TRACKER') || text.includes('PET TRACKER') || text.includes('ZX303') || text.includes('TOPIN') || text.includes('ZHONGXUN')) {
+            return 'ZHONGXUN TOPIN (PET TRACKER)';
+          }
           return 'VOLTY IOT SOLUTIONS PRIVATE LIMITED';
         };
 

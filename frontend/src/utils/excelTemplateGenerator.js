@@ -117,12 +117,13 @@ export const generateVehicleOnboardingTemplate = async (availableGroups = [], or
     'BSTPL - BSTPL-17IS (5010)',
     'TranSync - NAV 140 (5011)',
     'APM - APM (5012)',
-    'B20 - OBD-II Diagnostics (5013)'
+    'B20 - OBD-II Diagnostics (5013)',
+    'ZX303 - Pet Tracker (5014)'
   ];
   const categoryOptions = ['TG Mining', 'VLTD', 'VLTD + Mining', 'General'];
   const vehicleTypeOptions = [
     'Truck', 'Car', 'Van', 'Bus', 'Scooty', 'Motorcycle',
-    'Tractor', 'JCB', 'Crane', 'Ambulance', 'Pickup', 'Borewell', 'Tanker', 'Tipper'
+    'Tractor', 'JCB', 'Crane', 'Ambulance', 'Pickup', 'Borewell', 'Tanker', 'Tipper', 'Pet'
   ];
   const engineOnOptions = ['Voltage+Ignition', 'Ignition', 'Voltage', 'Digital Input 1', 'Digital Input 2'];
   const groupOptions = availableGroups.length > 0

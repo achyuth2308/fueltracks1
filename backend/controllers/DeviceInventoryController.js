@@ -75,6 +75,9 @@ function resolveManufacturerFromHardware(model, serial, explicitMfr) {
   if (text.includes('TRANSYNC') || text.includes('NAV140') || text.includes('NAV 140')) {
     return 'TRANSYNC TELEMATICS';
   }
+  if (text.includes('PET_TRACKER') || text.includes('PET TRACKER') || text.includes('ZX303') || text.includes('TOPIN') || text.includes('ZHONGXUN')) {
+    return 'ZHONGXUN TOPIN (PET TRACKER)';
+  }
   return 'APM KINGSTRACK PRIVATE LIMITED';
 }
 
@@ -318,6 +321,7 @@ const DeviceInventoryController = {
           if (mfr.includes('TRACKNOW')) return 'AIS140';
           if (mfr.includes('VAMO')) return 'AIS140 V2';
           if (mfr.includes('TRANSYNC')) return 'NAV 140';
+          if (mfr.includes('ZHONGXUN') || mfr.includes('TOPIN') || mfr.includes('PET TRACKER')) return 'PET_TRACKER';
           return 'AIS140';
         };
 

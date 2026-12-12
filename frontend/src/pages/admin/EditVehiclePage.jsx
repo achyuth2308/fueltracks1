@@ -307,7 +307,7 @@ const SectionTitle = ({ title }) => (
 const VEHICLE_TYPES = [
   'Bus', 'Truck', 'Car', 'Van', 'Scooty', 'Motorcycle', 'Tractor',
   'JCB', 'Crane', 'Ambulance', 'Pickup', 'Borewell', 'Tanker', 'Tipper',
-  'Fuel Dispenser / Bowser', 'Generator / DG Set'
+  'Fuel Dispenser / Bowser', 'Generator / DG Set', 'Pet'
 ];
 
 const ASSET_CATEGORIES = [
@@ -349,7 +349,7 @@ const VEHICLE_MODELS = [
   'Other'
 ];
 
-// Device types in ascending order based on port numbers (5000 -> 5013)
+// Device types in ascending order based on port numbers (5000 -> 5014)
 const DEVICE_TYPE_OPTIONS = [
   { value: 'BSTPL', label: 'BSTPL - BSTPL-17 (5000)' },
   { value: 'AIS140', label: 'TrackNow - AIS140 (5001)' },
@@ -365,6 +365,7 @@ const DEVICE_TYPE_OPTIONS = [
   { value: 'VOLTYFUEL', label: 'TranSync - NAV 140 (5011)' },
   { value: 'APMK', label: 'APM - APM (5012)' },
   { value: 'B20', label: 'B20 - OBD-II Diagnostics (5013)' },
+  { value: 'PET_TRACKER', label: 'ZX303 - Pet Tracker (5014)' },
 ];
 
 const DEVICE_MODELS = DEVICE_TYPE_OPTIONS;
@@ -372,6 +373,7 @@ const DEVICE_MODELS = DEVICE_TYPE_OPTIONS;
 const resolveDeviceModel = (raw) => {
   if (!raw) return '';
   const upper = String(raw).trim().toUpperCase();
+  if (upper.includes('PET_TRACKER') || upper.includes('PET TRACKER') || upper.includes('ZX303') || upper.includes('5014')) return 'PET_TRACKER';
   if (upper.includes('B20') || upper.includes('5013')) return 'B20';
   if (upper.includes('VOLTYFUEL') || upper.includes('TRANSYNC') || upper.includes('NAV 140') || upper.includes('5011')) return 'VOLTYFUEL';
   if (upper.includes('VOLTY') || upper.includes('5004')) return 'VOLTY';
@@ -406,7 +408,8 @@ const DEVICE_MODEL_PORTS = {
   'VOLTYFUEL': '5011',
   'APMK': '5012',
   'APM': '5012',
-  'B20': '5013'
+  'B20': '5013',
+  'PET_TRACKER': '5014'
 };
 
 const getDevicePort = (model) => {

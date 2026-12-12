@@ -26,13 +26,15 @@ const PROTOCOL_PORT_MAP = {
   'PN02':       { port: 5008, model: 'PN02' },
   'V54G':       { port: 5009, model: 'V5 4G' },
   'VOLTYFUEL':  { port: 5011, model: 'VOLTYFUEL' },
-  'APMK':       { port: 5012, model: 'APMK' },
-  'B20':        { port: 5013, model: 'B20' },
+  'APMK':        { port: 5012, model: 'APMK' },
+  'B20':         { port: 5013, model: 'B20' },
+  'PET_TRACKER': { port: 5014, model: 'PET_TRACKER' },
 };
 
 function inferProtocolFromPacketType(packetType) {
   if (!packetType) return null;
   const pt = String(packetType).trim().toUpperCase();
+  if (pt.startsWith('PET_TRACKER')) return 'PET_TRACKER';
   if (pt.startsWith('B20')) return 'B20';
   if (pt.startsWith('VOLTYFUEL')) return 'VOLTYFUEL';
   if (pt.startsWith('PN02')) return 'PN02';
@@ -335,6 +337,7 @@ async function publishRawMessage(parsed) {
     serial: parsed.serial || parsed.serialData || parsed.rfid || null,
     rfid: parsed.rfid || null,
     error: parsed.error || null,
+    ...(parsed.petTracker ? { petTracker: parsed.petTracker } : {}),
   };
 
   let rawPayload;

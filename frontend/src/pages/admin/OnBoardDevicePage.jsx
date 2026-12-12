@@ -29,6 +29,7 @@ const DEVICE_TYPE_OPTIONS = [
   { value: 'VOLTYFUEL', label: 'TranSync - NAV 140 (5011)' },
   { value: 'APMK', label: 'APM - APM (5012)' },
   { value: 'B20', label: 'B20 - OBD-II Diagnostics (5013)' },
+  { value: 'PET_TRACKER', label: 'ZX303 - Pet Tracker (5014)' },
 ];
 
 const LICENCE_TYPE_OPTIONS = [
@@ -53,6 +54,7 @@ const VEHICLE_TYPE_OPTIONS = [
   { value: 'Borewell', label: 'Borewell' },
   { value: 'Tanker', label: 'Tanker' },
   { value: 'Tipper', label: 'Tipper' },
+  { value: 'Pet', label: 'Pet' },
 ];
 
 const OnBoardDevicePage = () => {

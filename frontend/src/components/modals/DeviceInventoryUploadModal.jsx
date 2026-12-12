@@ -16,6 +16,7 @@ export const MANUFACTURER_PRESETS = [
   { id: 'tracknow', label: 'TrackNow Solutions Private Limited', mfr: 'TRACKNOW SOLUTIONS PRIVATE LIMITED', defaultModel: 'AIS140' },
   { id: 'vamo', label: 'VAMO Systems Private Limited', mfr: 'VAMO SYSTEMS PRIVATE LIMITED', defaultModel: 'AIS140 V2' },
   { id: 'transync', label: 'TranSync Telematics', mfr: 'TRANSYNC TELEMATICS', defaultModel: 'NAV 140' },
+  { id: 'pet_tracker', label: 'ZhongXun Topin ZX303 (Pet Tracker)', mfr: 'ZHONGXUN TOPIN (PET TRACKER)', defaultModel: 'PET_TRACKER' },
   { id: 'custom', label: '✏️ Custom / Other Manufacturer...', mfr: '', defaultModel: 'AIS140' }
 ];
 
@@ -45,6 +46,9 @@ export function normalizeManufacturerName(name) {
   }
   if (up.includes('TRANSYNC')) {
     return 'TRANSYNC TELEMATICS';
+  }
+  if (up.includes('ZHONGXUN') || up.includes('TOPIN') || up.includes('ZX303') || up.includes('PET_TRACKER') || up.includes('PET TRACKER')) {
+    return 'ZHONGXUN TOPIN (PET TRACKER)';
   }
   return name.trim();
 }
@@ -90,6 +94,9 @@ export function detectManufacturer(model, serialNo, explicitMfr, presetId, custo
   if (text.includes('TRANSYNC') || text.includes('NAV140') || text.includes('NAV 140')) {
     return 'TRANSYNC TELEMATICS';
   }
+  if (text.includes('PET_TRACKER') || text.includes('PET TRACKER') || text.includes('ZX303') || text.includes('TOPIN') || text.includes('ZHONGXUN')) {
+    return 'ZHONGXUN TOPIN (PET TRACKER)';
+  }
 
   return 'VOLTY IOT SOLUTIONS PRIVATE LIMITED';
 }
@@ -105,6 +112,7 @@ export function getDefaultModelForManufacturer(mfr) {
   if (up.includes('TRACKNOW')) return 'AIS140';
   if (up.includes('VAMO')) return 'AIS140 V2';
   if (up.includes('TRANSYNC')) return 'NAV 140';
+  if (up.includes('ZHONGXUN') || up.includes('TOPIN') || up.includes('PET TRACKER') || up.includes('PET_TRACKER')) return 'PET_TRACKER';
   return 'AIS140';
 }
 
