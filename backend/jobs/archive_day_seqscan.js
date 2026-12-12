@@ -62,6 +62,7 @@ async function stats(client) {
 async function doScan() {
   fs.mkdirSync(DIR, { recursive: true });
   const client = await pool.connect();
+  await client.query('SET statement_timeout = 0'); // server default is 25s; the scan is intentionally long
   try {
     const before = await stats(client);
     log(`partition ${PART}: ${before.n} live rows (id ${before.min_id}..${before.max_id}) - scanning sequentially`);
@@ -132,6 +133,7 @@ async function doDrop() {
   if (missing.length) { log(`REFUSING: ${missing.length} IMEIs not uploaded (e.g. ${missing.slice(0, 5).join(',')})`); process.exit(3); }
   const sumUploaded = Object.values(m.uploaded).reduce((s, v) => s + v.rows, 0);
   const client = await pool.connect();
+  await client.query('SET statement_timeout = 0'); // server default is 25s; the scan is intentionally long
   try {
     const now = await stats(client);
     if (String(sumUploaded) !== String(m.scanned) || String(now.n) !== String(m.scanned) || now.max_id !== m.maxId) {
