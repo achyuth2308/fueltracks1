@@ -201,7 +201,7 @@ const HistoryPage = ({ setAppVehicles }) => {
             const startMs = new Date(stopStart.device_time).getTime();
             const endMs = new Date(stopEnd.device_time).getTime();
             const diffMin = (endMs - startMs) / (1000 * 60);
-            if (diffMin >= 2) {
+            if (diffMin >= 5) {
               stops.push({
                 id: `stop-${stops.length + 1}`,
                 index: stops.length + 1,
@@ -226,7 +226,7 @@ const HistoryPage = ({ setAppVehicles }) => {
       const startMs = new Date(stopStart.device_time).getTime();
       const endMs = new Date(stopEnd.device_time).getTime();
       const diffMin = (endMs - startMs) / (1000 * 60);
-      if (diffMin >= 2) {
+      if (diffMin >= 5) {
         stops.push({
           id: `stop-${stops.length + 1}`,
           index: stops.length + 1,

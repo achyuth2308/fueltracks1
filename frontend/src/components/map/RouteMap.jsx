@@ -1183,17 +1183,19 @@ const RouteMap = ({ points = [], activePoint = null, vehicle = null, vehicleName
     return stops;
   }, [points]);
 
-  visitRef.current = { stops: Array.isArray(stopMarkers) && stopMarkers.length > 0 ? stopMarkers : stoppages, events: fuelEvents };
+  // The card must cover the same stops as the numbered markers (both count stops of 5 minutes or more)
+  const cardStops = Array.isArray(stopMarkers) && stopMarkers.length > 0 ? stopMarkers : stoppages;
+  visitRef.current = { stops: cardStops, events: fuelEvents };
 
   const activeStoppage = React.useMemo(() => {
-    if (!activePoint || stoppages.length === 0) return null;
+    if (!activePoint || cardStops.length === 0) return null;
     const activeMs = new Date(activePoint.device_time).getTime();
-    return stoppages.find(stop => {
+    return cardStops.find(stop => {
       const startMs = new Date(stop.startTime).getTime();
       const endMs = new Date(stop.endTime).getTime();
       return activeMs >= startMs && activeMs <= endMs;
     });
-  }, [activePoint, stoppages]);
+  }, [activePoint, cardStops]);
 
   // When activePoint enters a stoppage during playback, display stoppage card for 5 seconds
   const prevActiveStopKeyRef = useRef(null);
@@ -1208,6 +1210,25 @@ const RouteMap = ({ points = [], activePoint = null, vehicle = null, vehicleName
       prevActiveStopKeyRef.current = null;
     }
   }, [activeStoppage, triggerStoppageCard]);
+
+  // Playback jumps over stationary points, so it may never land inside a stop: also show the card
+  // the moment playback passes the time the vehicle stopped
+  const lastStopTRef = useRef(null);
+  useEffect(() => {
+    if (!activePoint) return;
+    const t = new Date(activePoint.device_time).getTime();
+    const last = lastStopTRef.current;
+    lastStopTRef.current = t;
+    if (!isPlaying || last == null || !(t > last)) return;
+    const crossed = [...cardStops].reverse().find(stop => {
+      const a = new Date(stop.startTime).getTime();
+      return last < a && t >= a;
+    });
+    if (crossed) {
+      prevActiveStopKeyRef.current = `${crossed.startTime}_${crossed.lat}_${crossed.lng}`;
+      triggerStoppageCard(crossed);
+    }
+  }, [activePoint, isPlaying, cardStops, triggerStoppageCard]);
 
   // Sliced positions up to current playback index
   const validCurrentIndex = React.useMemo(() => {
