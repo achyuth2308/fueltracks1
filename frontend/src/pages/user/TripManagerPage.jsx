@@ -333,6 +333,8 @@ export default function TripManagerPage() {
     }
   }, [selectedVehicleId]);
 
+  const routeReqRef = useRef(0);
+
   // Load Stopped Points for Date Range
   const loadTripData = useCallback(async () => {
     if (!selectedVehicleId || !startDate || !endDate) return;
@@ -357,21 +359,34 @@ export default function TripManagerPage() {
       const stops = Array.isArray(stopsRes.data?.data) ? stopsRes.data.data : [];
       let route = Array.isArray(routeRes.data?.data) ? routeRes.data.data : [];
 
-      // Normal mode: the same real trail the History page shows (vehicle route endpoint), for up to 7 days
-      if (tripType !== 'manual' && (endObj - startObj) <= 86400000 * 7.01) {
-        try {
-          const rr = await vehicleApi.getVehicleRoute(selectedVehicleId, { startDate: start, endDate: end });
-          const pts = (rr?.success && Array.isArray(rr.data) ? rr.data : [])
-            .map(p => ({ lat: parseFloat(p.lat), lng: parseFloat(p.lng), device_time: p.device_time }))
-            .filter(p => Number.isFinite(p.lat) && Number.isFinite(p.lng) && p.lat > 6.5 && p.lat < 37.5 && p.lng > 68 && p.lng < 98)
-            .sort((a, b) => String(a.device_time).localeCompare(String(b.device_time)));
-          const step = Math.max(1, Math.ceil(pts.length / 2500));
-          route = pts.filter((_, i) => i % step === 0 || i === pts.length - 1);
-        } catch (_) { route = []; }
-      }
-
       setStoppages(stops);
       setRouteHistory(route);
+
+      // Normal mode: the same real trail the History page shows (vehicle route endpoint).
+      // Long ranges (up to 31 days) are fetched in 7-day chunks in the background, so the stops
+      // list appears immediately and the line is drawn as soon as the chunks arrive.
+      if (tripType !== 'manual' && (endObj - startObj) <= 86400000 * 31.01) {
+        const reqId = ++routeReqRef.current;
+        (async () => {
+          try {
+            const CHUNK = 86400000 * 7;
+            let all = [];
+            for (let t = startObj.getTime(); t <= endObj.getTime(); t += CHUNK) {
+              const cs = new Date(t).toISOString();
+              const ce = new Date(Math.min(t + CHUNK - 1, endObj.getTime())).toISOString();
+              const rr = await vehicleApi.getVehicleRoute(selectedVehicleId, { startDate: cs, endDate: ce });
+              if (reqId !== routeReqRef.current) return; // a newer request replaced this one
+              all = all.concat(rr?.success && Array.isArray(rr.data) ? rr.data : []);
+            }
+            const pts = all
+              .map(p => ({ lat: parseFloat(p.lat), lng: parseFloat(p.lng), device_time: p.device_time }))
+              .filter(p => Number.isFinite(p.lat) && Number.isFinite(p.lng) && p.lat > 6.5 && p.lat < 37.5 && p.lng > 68 && p.lng < 98)
+              .sort((a, b) => String(a.device_time).localeCompare(String(b.device_time)));
+            const step = Math.max(1, Math.ceil(pts.length / 2500));
+            if (reqId === routeReqRef.current) setRouteHistory(pts.filter((_, i) => i % step === 0 || i === pts.length - 1));
+          } catch (_) { /* keep the map usable without the line */ }
+        })();
+      }
 
       // Trigger address lookups for stopped points
       stops.forEach(s => {
