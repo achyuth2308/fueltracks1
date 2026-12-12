@@ -46,7 +46,6 @@ function buildVehicleConsolidatedCsv(rows) {
     'Idle Time',
     'Stoppage Time',
     'Max Speed (km/h)',
-    'Overspeed Count',
   ];
   const lines = [headers.join(',')];
 
@@ -58,7 +57,6 @@ function buildVehicleConsolidatedCsv(rows) {
       escapeCsv(formatDuration(r.idle_seconds || 0)),
       escapeCsv(formatDuration(r.stoppage_seconds || r.stopped_seconds || 0)),
       escapeCsv(r.max_speed || 0),
-      escapeCsv(r.overspeed_count || 0),
     ].join(','));
   }
 
@@ -82,9 +80,7 @@ function buildFuelConsolidatedCsv(rows) {
     const endF = parseFloat(r.end_fuel);
     const refill = parseFloat(r.total_refill) || 0;
     const theft = parseFloat(r.total_theft) || 0;
-    const consumed = (!isNaN(startF) && !isNaN(endF))
-      ? Math.max(0, startF + refill - endF).toFixed(2)
-      : '0.00';
+    const consumed = Number(r.consumption || 0).toFixed(2); // same figure the app's report shows
 
     lines.push([
       escapeCsv(r.vehicle_number || r.registration_number || r.imei || r.vehicle_id),
@@ -199,7 +195,7 @@ const ReportEmailService = {
       attachments,
     });
 
-    console.log(`[ReportEmailService] Sent report for "${orgName}" to [${recipients.join(', ')}] | messageId: ${info.messageId}`);
+    console.log(`[ReportEmailService] Sent report for "${orgName}" to ${recipients.length} recipient(s) | messageId: ${info.messageId}`);
     return true;
   },
 };

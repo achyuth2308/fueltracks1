@@ -11,7 +11,7 @@ const path = require('path');
 require('dotenv').config({ path: path.join(__dirname, '..', '..', '.env') });
 
 const db = require('../config/db');
-const reportRepository = require('../modules/reports/repositories/reportRepository');
+const ReportService = require('../modules/reports/services/reportService');
 const ReportEmailService = require('../services/reportEmailService');
 
 function getYesterdayIstWindow() {
@@ -43,103 +43,105 @@ function getYesterdayIstWindow() {
   };
 }
 
-async function processOrgReport(org, { startUtc, endUtc, dateKey, displayDate }) {
-  const activity = await reportRepository.getConsolidatedActivity(
-    org.id,
-    'superadmin',
-    null,
-    startUtc,
-    endUtc
+// A vehicle has fuel figures only if a physical sensor is set up on it
+function hasFuelSensor(meta = {}) {
+  const cal = meta.fuelCalibration || meta.fuel || {};
+  return Boolean(
+    (meta.sensorNo && !['', '0'].includes(String(meta.sensorNo).trim())) ||
+    cal.tanks || cal.calibration || cal.calibrationPoints ||
+    parseFloat(meta.tankSize || meta.tankCapacity || 0) > 0 ||
+    meta.fuel_sensor === true || meta.has_fuel_sensor === true
   );
+}
 
-  if (!activity || activity.length === 0) {
-    console.log(`[DAILY-EMAIL-REPORT-JOB] Skipping "${org.name}": no vehicle activity.`);
+// One email per user, containing only the vehicles that user can see in the app
+// (customers: vehicles in their groups; other roles: their organisation).
+async function processUserReport(user, window, { dryRun, overrideTo }) {
+  const { startUtc, endUtc, dateKey, displayDate } = window;
+  const activity = await ReportService.getConsolidatedReport(
+    user.org_id, user.role === 'customer' ? 'customer' : 'dealer', user.id, startUtc, endUtc
+  );
+  if (!activity || activity.length === 0) return false;
+
+  const rows = activity.map((r) => ({ ...r, vehicle_number: r.vehicle_name || r.plate }));
+  const fuelRows = rows.filter((r) => hasFuelSensor(r.metadata || {}));
+
+  if (dryRun) {
+    const km = rows.reduce((n, r) => n + (parseFloat(r.distance_travelled) || 0), 0);
+    console.log(`[DAILY-EMAIL-REPORT-JOB] DRY RUN org="${user.org_name}" vehicles=${rows.length} fuelVehicles=${fuelRows.length} totalKm=${km.toFixed(1)}`);
     return false;
   }
 
-  const hasFuelSensor = Boolean(org.has_fuel_sensor);
-  const fuelRows = hasFuelSensor
-    ? activity.filter((r) => (
-        r.start_fuel != null ||
-        r.end_fuel != null ||
-        parseFloat(r.total_refill) > 0 ||
-        parseFloat(r.total_theft) > 0
-      ))
-    : [];
-
   const sent = await ReportEmailService.sendConsolidatedReportEmail({
-    toEmails: org.recipient_emails,
-    orgName: org.name,
+    toEmails: [overrideTo || user.email],
+    orgName: user.org_name,
     dateKey,
     displayDate,
-    vehicleRows: activity,
+    vehicleRows: rows,
     fuelRows,
-    hasFuelSensor,
+    hasFuelSensor: fuelRows.length > 0,
   });
 
-  if (sent) {
+  // A test send to another address is not recorded, so the real user still gets theirs
+  if (sent && !overrideTo) {
     await db.query(
-      `INSERT INTO email_report_logs (org_id, report_date)
-       VALUES ($1, $2)
-       ON CONFLICT (org_id, report_date) DO NOTHING`,
-      [org.id, dateKey]
+      `INSERT INTO email_report_logs (org_id, user_id, report_date)
+       VALUES ($1, $2, $3)
+       ON CONFLICT DO NOTHING`,
+      [user.org_id, user.id, dateKey]
     );
   }
-
   return sent;
 }
 
-async function runDailyEmailReports() {
+// Options: --dry-run (compute only) · --org <id> (one organisation) · --to <email> (test send, needs --org)
+function parseOptions(argv) {
+  const value = (name) => (argv.includes(name) ? argv[argv.indexOf(name) + 1] : null);
+  return { dryRun: argv.includes('--dry-run'), onlyOrg: value('--org'), overrideTo: value('--to') };
+}
+
+async function runDailyEmailReports(options = {}) {
+  const { dryRun = false, onlyOrg = null, overrideTo = null } = options;
+  if (overrideTo && !onlyOrg) throw new Error('--to needs --org');
   const window = getYesterdayIstWindow();
   const { dateKey, displayDate } = window;
-  console.log(`[DAILY-EMAIL-REPORT-JOB] Running for ${dateKey} (${displayDate})...`);
+  console.log(`[DAILY-EMAIL-REPORT-JOB] Running for ${dateKey} (${displayDate})${dryRun ? ' [dry run]' : ''}...`);
 
   try {
-    // 1. Fetch active customer orgs with email_reports_enabled = true and not yet sent for dateKey
-    const orgsQuery = `
-      SELECT o.id, o.name,
-             ARRAY_AGG(DISTINCT u.email) FILTER (WHERE u.email IS NOT NULL AND u.email <> '') AS recipient_emails,
-             BOOL_OR(COALESCE(v.has_fuel_sensor, false) OR v.fuel_sensor_type IS NOT NULL) AS has_fuel_sensor
-      FROM organizations o
-      JOIN users u ON u.org_id = o.id
-        AND u.is_active = true
-        AND u.role IN ('admin', 'org_admin', 'manager')
-      LEFT JOIN vehicles v ON v.org_id = o.id AND v.is_active = true
-      WHERE o.is_active = true
-        AND o.type = 'customer'
-        AND COALESCE(o.email_reports_enabled, false) = true
-        AND NOT EXISTS (
-          SELECT 1 FROM email_report_logs l
-          WHERE l.org_id = o.id AND l.report_date = $1
-        )
-      GROUP BY o.id, o.name
-      HAVING COUNT(DISTINCT u.email) FILTER (WHERE u.email IS NOT NULL AND u.email <> '') > 0
-      ORDER BY o.name ASC
-    `;
-
-    const { rows: orgs } = await db.query(orgsQuery, [dateKey]);
-    console.log(`[DAILY-EMAIL-REPORT-JOB] Found ${orgs.length} pending customer org(s).`);
+    // Testing one organisation (--dry-run / --to) does not require it to be switched on
+    const needEnabled = !(onlyOrg && (dryRun || overrideTo));
+    const { rows: users } = await db.query(
+      `SELECT u.id, u.email, u.role, u.org_id, o.name AS org_name
+       FROM users u
+       JOIN organizations o ON o.id = u.org_id
+       WHERE o.is_active = true
+         AND o.type = 'customer'
+         AND u.is_active = true
+         AND u.role IN ('customer', 'admin', 'org_admin', 'manager')
+         AND u.email LIKE '%@%'
+         AND ($2::boolean = false OR o.email_reports_enabled = true)
+         AND ($3::text IS NULL OR o.id::text = $3)
+         AND NOT EXISTS (
+           SELECT 1 FROM email_report_logs l
+           WHERE l.user_id = u.id AND l.report_date = $1
+         )
+       ORDER BY o.name, u.id`,
+      [dateKey, needEnabled, onlyOrg]
+    );
+    // A test send goes to one address once, not once per user
+    const targets = overrideTo || (dryRun && onlyOrg) ? users.slice(0, 1) : users;
+    console.log(`[DAILY-EMAIL-REPORT-JOB] ${targets.length} report(s) to prepare.`);
 
     let sentCount = 0;
-    const CONCURRENCY = 3;
-
-    for (let i = 0; i < orgs.length; i += CONCURRENCY) {
-      const batch = orgs.slice(i, i + CONCURRENCY);
-      const results = await Promise.allSettled(
-        batch.map((org) => processOrgReport(org, window))
-      );
-
-      results.forEach((res, idx) => {
-        if (res.status === 'fulfilled' && res.value) {
-          sentCount++;
-        } else if (res.status === 'rejected') {
-          const org = batch[idx];
-          console.error(`[DAILY-EMAIL-REPORT-JOB] Error processing org "${org.name}" (${org.id}):`, res.reason?.message || res.reason);
-        }
-      });
+    // One at a time: report computation is heavy and shares the database with live tracking
+    for (const user of targets) {
+      try {
+        if (await processUserReport(user, window, { dryRun, overrideTo })) sentCount++;
+      } catch (err) {
+        console.error(`[DAILY-EMAIL-REPORT-JOB] Error for org "${user.org_name}" user ${user.id}:`, err.message);
+      }
     }
-
-    console.log(`[DAILY-EMAIL-REPORT-JOB] Completed. Sent ${sentCount}/${orgs.length} report email(s).`);
+    console.log(`[DAILY-EMAIL-REPORT-JOB] Completed. Sent ${sentCount}/${targets.length} report email(s).`);
   } catch (err) {
     console.error('[DAILY-EMAIL-REPORT-JOB] Fatal error:', err.message);
     process.exitCode = 1;
@@ -147,8 +149,8 @@ async function runDailyEmailReports() {
 }
 
 if (require.main === module) {
-  runDailyEmailReports()
-    .then(() => process.exit(0))
+  runDailyEmailReports(parseOptions(process.argv.slice(2)))
+    .then(() => process.exit(process.exitCode || 0))
     .catch((err) => {
       console.error(err);
       process.exit(1);

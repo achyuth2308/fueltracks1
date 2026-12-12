@@ -10,3 +10,8 @@ CREATE TABLE IF NOT EXISTS email_report_logs (
   sent_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   UNIQUE (org_id, report_date)
 );
+
+-- One email per user per day (each user's report covers only their own vehicles)
+ALTER TABLE email_report_logs ADD COLUMN IF NOT EXISTS user_id UUID REFERENCES users(id) ON DELETE CASCADE;
+ALTER TABLE email_report_logs DROP CONSTRAINT IF EXISTS email_report_logs_org_id_report_date_key;
+CREATE UNIQUE INDEX IF NOT EXISTS uq_email_report_logs_user_date ON email_report_logs (user_id, report_date);
