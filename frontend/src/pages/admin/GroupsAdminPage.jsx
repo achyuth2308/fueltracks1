@@ -370,12 +370,9 @@ const GroupsAdminPage = () => {
                                       fontSize: '11px',
                                       fontWeight: 800
                                     }}
-                                    title={`Plate: ${mv.plate || 'N/A'} | IMEI: ${mv.imei || 'N/A'}`}
+                                    title={`IMEI: ${mv.imei || 'N/A'}`}
                                   >
-                                    <span>{mv.vehicleId || mv.plate || mv.name}</span>
-                                    {mv.name && mv.plate && mv.name.toLowerCase() !== mv.plate.toLowerCase() && (
-                                      <span style={{ color: '#9A3412', fontWeight: 500, fontSize: '10.5px' }}>({mv.name})</span>
-                                    )}
+                                    <span>{mv.name || mv.plate || mv.imei}</span>
                                   </span>
                                 ))}
                               </div>
