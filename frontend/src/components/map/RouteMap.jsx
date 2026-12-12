@@ -1230,6 +1230,15 @@ const RouteMap = ({ points = [], activePoint = null, vehicle = null, vehicleName
     }
   }, [activePoint, isPlaying, cardStops, triggerStoppageCard]);
 
+  // While playback shows the vehicle moving, no stoppage card may stay on screen
+  useEffect(() => {
+    if (!isPlaying || !displayedStoppage || !activePoint) return;
+    if (Number(activePoint.speed || 0) > 5) {
+      if (stoppageTimerRef.current) clearTimeout(stoppageTimerRef.current);
+      setDisplayedStoppage(null);
+    }
+  }, [activePoint, isPlaying, displayedStoppage]);
+
   // Sliced positions up to current playback index
   const validCurrentIndex = React.useMemo(() => {
     if (!activePoint || validPoints.length === 0) return -1;
@@ -1370,8 +1379,10 @@ const RouteMap = ({ points = [], activePoint = null, vehicle = null, vehicleName
           left: (typeof window !== 'undefined' && window.innerWidth >= 768 && leftPanelWidth > 0) ? `${leftPanelWidth + 10}px` : '10px',
           zIndex: 990,
           display: 'flex',
-          flexDirection: 'column-reverse',
-          justifyContent: 'flex-end',
+          flexDirection: 'row',
+          flexWrap: 'wrap',
+          alignItems: 'flex-start',
+          maxWidth: '446px',
           gap: '8px',
           maxHeight: 'calc(100% - 210px)',
           overflowY: 'auto',
