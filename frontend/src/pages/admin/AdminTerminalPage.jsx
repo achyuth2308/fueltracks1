@@ -699,6 +699,11 @@ const AdminTerminalPage = () => {
                     <Clock size={13} color="#7DD3FC" /> Server Time (IST)
                   </div>
                 </th>
+                <th style={{ padding: '13px 14px', fontWeight: 700, width: '180px', fontSize: '12px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                    <Clock size={13} color="#FCD34D" /> Device Time (IST)
+                  </div>
+                </th>
                 <th style={{ padding: '13px 12px', fontWeight: 700, width: '95px', fontSize: '12px' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                     <Navigation size={13} color="#7DD3FC" /> Speed
@@ -739,14 +744,14 @@ const AdminTerminalPage = () => {
             <tbody>
               {loading ? (
                 <tr>
-                  <td colSpan="10" style={{ padding: '60px 20px', textAlign: 'center', color: '#64748B' }}>
+                  <td colSpan="11" style={{ padding: '60px 20px', textAlign: 'center', color: '#64748B' }}>
                     <Loader2 size={30} className="animate-spin" style={{ margin: '0 auto 12px', color: '#1E3A5F', display: 'block' }} />
                     <div style={{ fontSize: '14px', fontWeight: 600 }}>Loading telemetry packets...</div>
                   </td>
                 </tr>
               ) : packets.length === 0 ? (
                 <tr>
-                  <td colSpan="10" style={{ padding: '60px 20px', textAlign: 'center', color: '#94A3B8' }}>
+                  <td colSpan="11" style={{ padding: '60px 20px', textAlign: 'center', color: '#94A3B8' }}>
                     <TerminalIcon size={36} style={{ margin: '0 auto 12px', opacity: 0.35, display: 'block' }} />
                     <div style={{ fontSize: '15px', fontWeight: 600, color: '#475569' }}>No telemetry packets found</div>
                     <div style={{ fontSize: '13px', marginTop: '4px', color: '#64748B' }}>
@@ -788,6 +793,11 @@ const AdminTerminalPage = () => {
                       {/* Server Time (IST) */}
                       <td style={{ padding: '12px 14px', whiteSpace: 'nowrap', color: '#0F172A', fontWeight: 600, fontSize: '12.5px' }}>
                         {formatIST(p.received_at)}
+                      </td>
+
+                      {/* Device Time (IST): when the device recorded the reading */}
+                      <td style={{ padding: '12px 14px', whiteSpace: 'nowrap', color: '#475569', fontWeight: 600, fontSize: '12.5px' }}>
+                        {(p.device_time || p.parsed_data?.deviceTime) ? formatIST(p.device_time || p.parsed_data?.deviceTime) : '—'}
                       </td>
 
                       {/* Speed */}
