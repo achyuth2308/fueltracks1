@@ -126,7 +126,7 @@ function extractFields(m) {
 const AdminTerminalPage = () => {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
-  const { socket } = useSocket();
+  const { socket, joinVehicleRoom, leaveVehicleRoom } = useSocket();
 
   const urlImei = searchParams.get('imei') || searchParams.get('q') || '';
   const savedImei = sessionStorage.getItem('admin_terminal_imei') || '';
@@ -188,7 +188,7 @@ const AdminTerminalPage = () => {
     const fetchList = async () => {
       setFetchingVehicles(true);
       try {
-        const res = await axiosInstance.get('/api/vehicles');
+        const res = await axiosInstance.get('/api/vehicles', { params: { limit: 10000 } });
         const list = Array.isArray(res.data?.data)
           ? res.data.data
           : (Array.isArray(res.data?.vehicles) ? res.data.vehicles : []);
@@ -287,9 +287,20 @@ const AdminTerminalPage = () => {
     setError(null);
   };
 
+  // Live packets are sent only to the vehicle's room, so this page has to join it
+  // (joinVehicleRoom changes on reconnect, which re-joins automatically)
+  useEffect(() => {
+    const id = matchedVehicle?.id;
+    if (!id) return;
+    joinVehicleRoom(id);
+    return () => leaveVehicleRoom(id);
+  }, [matchedVehicle?.id, joinVehicleRoom, leaveVehicleRoom]);
+
   // Live Socket.io updates
   useEffect(() => {
     if (!socket || !activeImei) return;
+    // A past date is a fixed history view: do not mix today's live packets into it
+    if (selectedDate && selectedDate !== getTodayString()) return;
     const handleRaw = (data) => {
       if (data && String(data.imei) === String(activeImei)) {
         setPackets((prev) => {
@@ -303,7 +314,7 @@ const AdminTerminalPage = () => {
     };
     socket.on('raw:update', handleRaw);
     return () => socket.off('raw:update', handleRaw);
-  }, [socket, activeImei, recordLimit]);
+  }, [socket, activeImei, recordLimit, selectedDate]);
 
   // Export to Excel
   const handleExport = () => {
