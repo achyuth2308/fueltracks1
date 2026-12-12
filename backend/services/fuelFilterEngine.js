@@ -721,6 +721,36 @@ function processVehicleFuelHistory(points, vehicle) {
     }
   }
 
+  // DRIVE-AWAY CHECK (2026-12-12): a tilted or loading vehicle can read high for many minutes and pass the checks
+  // above. Real fuel is still there after the vehicle leaves; if the level has fallen back, it was never a refill.
+  if (refuelEvents.length > 0 && !sensorFault) {
+    const kept = [];
+    for (const ev of refuelEvents) {
+      const tEndMs = new Date(ev.endTime).getTime();
+      let leftAt = null;
+      const after = [];
+      for (let j = ev.endIdx + 1; j < sorted.length; j++) {
+        const p = sorted[j];
+        const tj = new Date(p.device_time).getTime();
+        if (leftAt === null) {
+          if (tj - tEndMs > 6 * 3600 * 1000) break;
+          if (parseFloat(p.speed) > 6 && ev.lat && ev.lng && p.lat && p.lng &&
+              haversine(Number(ev.lat), Number(ev.lng), Number(p.lat), Number(p.lng)) > 0.5) leftAt = tj;
+          continue;
+        }
+        if (tj - leftAt > 20 * 60 * 1000) break;
+        if (tj - leftAt >= 2 * 60 * 1000 && rawFuels[j] != null && rawFuels[j] > dropoutLvl) after.push(rawFuels[j]);
+      }
+      after.sort((x, y) => x - y);
+      const fellBack = after.length >= 5 && after[Math.floor(after.length / 2)] < ev.startFuel + ev.liters * 0.4;
+      if (!fellBack) kept.push(ev);
+    }
+    if (kept.length !== refuelEvents.length) {
+      refuelEvents.length = 0;
+      kept.forEach((e, n) => { e.id = n + 1; refuelEvents.push(e); });
+    }
+  }
+
   const totalRefueled = refuelEvents.reduce((acc, r) => acc + (r.liters || 0), 0);
   const totalTheft = dropEvents.reduce((acc, d) => acc + (d.liters || 0), 0);
 
