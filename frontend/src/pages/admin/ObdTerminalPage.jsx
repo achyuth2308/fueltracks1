@@ -108,6 +108,8 @@ export default function ObdTerminalPage() {
   const [historyPackets, setHistoryPackets] = useState([]);
   const [loadingHistory, setLoadingHistory] = useState(false);
   const [historyError, setHistoryError] = useState(null);
+  const [historyPage, setHistoryPage] = useState(1);
+  const [loadingMore, setLoadingMore] = useState(false);
 
   // Selected packet for the 6 Category Cards (Active diagnostic state)
   const [activePacket, setActivePacket] = useState(null);
@@ -121,7 +123,7 @@ export default function ObdTerminalPage() {
 
   // Fetch Vehicles on Mount & select matching IMEI or default
   useEffect(() => {
-    axiosInstance.get('/api/vehicles?limit=500')
+    axiosInstance.get('/api/vehicles?limit=10000')
       .then(res => {
         const list = res.data?.data || (Array.isArray(res.data) ? res.data : []);
         setVehicles(list);
@@ -206,7 +208,15 @@ export default function ObdTerminalPage() {
     const vehicleIdentifier = selectedVehicle.id || selectedVehicle.imei;
 
     let isMounted = true;
-    axiosInstance.get(`/api/vehicles/${vehicleIdentifier}/messages`, { params: { limit: 10 } })
+    const fetchLatest = async () => {
+      const url = `/api/vehicles/${vehicleIdentifier}/messages`;
+      // A time-bounded query lets Postgres skip old partitions; only if the vehicle sent nothing
+      // in the last 6 h do we fall back to the unbounded (slower) lookup.
+      const recent = await axiosInstance.get(url, { params: { limit: 10, from: new Date(Date.now() - 6 * 3600 * 1000).toISOString() } });
+      if ((recent.data?.data || []).length > 0) return recent;
+      return axiosInstance.get(url, { params: { limit: 10 } });
+    };
+    fetchLatest()
       .then(res => {
         if (!isMounted || !res.data?.success) return;
         const rawList = res.data.data || [];
@@ -244,12 +254,19 @@ export default function ObdTerminalPage() {
     return () => { isMounted = false; };
   }, [selectedVehicle?.id]);
 
+  // Keep latest toggle values in refs so the socket listener is not detached/re-attached
+  // (and live packets are not missed) every time Pause / Follow is toggled.
+  const isPausedRef = useRef(isPaused);
+  const autoFollowRef = useRef(autoFollowLatest);
+  isPausedRef.current = isPaused;
+  autoFollowRef.current = autoFollowLatest;
+
   // Listen to live WebSocket `raw:update`
   useEffect(() => {
     if (!socket || !selectedVehicle || terminalMode !== 'LIVE') return;
 
     const handleRaw = (data) => {
-      if (isPaused) return;
+      if (isPausedRef.current) return;
 
       const incomingImei = String(data?.imei || '');
       const incomingVehId = data?.vehicleId ? String(data.vehicleId) : '';
@@ -258,7 +275,7 @@ export default function ObdTerminalPage() {
 
       const isMatch = (cleanActive && incomingImei === cleanActive) ||
                       (cleanActiveId && incomingVehId === cleanActiveId) ||
-                      (data?.terminalId && cleanActive.includes(data.terminalId));
+                      (data?.terminalId && String(data.terminalId).length >= 10 && cleanActive.includes(String(data.terminalId)));
 
       if (isMatch) {
         const rawHex = data.raw_hex || data.rawHex || data.rawPacket || data.rawString || data.raw || '';
@@ -281,7 +298,7 @@ export default function ObdTerminalPage() {
         });
 
         // Only auto-update cards if user hasn't explicitly clicked a past row to inspect
-        if (autoFollowLatest) {
+        if (autoFollowRef.current) {
           setActivePacket(packetObj);
         }
         setLivePacketCount(c => c + 1);
@@ -290,7 +307,7 @@ export default function ObdTerminalPage() {
 
     socket.on('raw:update', handleRaw);
     return () => socket.off('raw:update', handleRaw);
-  }, [socket, selectedVehicle, activeImei, isPaused, terminalMode, autoFollowLatest]);
+  }, [socket, selectedVehicle, activeImei, terminalMode]);
 
   // Fetch Historical Packets from API
   const fetchHistoricalPackets = async () => {
@@ -337,6 +354,7 @@ export default function ObdTerminalPage() {
         });
 
         setHistoryPackets(mapped);
+        setHistoryPage(1);
         if (mapped.length > 0) {
           // Prefer selecting a rich telemetry packet (with speed, RPM, or fuel data) over an idle heartbeat ping
           const bestPkt = mapped.find(p => (
@@ -354,7 +372,13 @@ export default function ObdTerminalPage() {
       }
     } catch (err) {
       console.error('History fetch error:', err);
-      setHistoryError(err.response?.data?.error || 'Error connecting to database.');
+      if (!err.response) {
+        setHistoryError('Could not reach the server (network problem). Press Load again.');
+      } else if (err.response.status >= 500) {
+        setHistoryError('The server took too long for this range. Try a shorter time window or a smaller packet limit.');
+      } else {
+        setHistoryError(err.response?.data?.error || 'Could not load packets for this range.');
+      }
     } finally {
       setLoadingHistory(false);
     }
@@ -389,6 +413,41 @@ export default function ObdTerminalPage() {
   }, [vehicles, searchQuery]);
 
   // Which packet list is active: LIVE or HISTORY
+  const loadMoreHistory = async () => {
+    if (!selectedVehicle || loadingMore) return;
+    setLoadingMore(true);
+    try {
+      const nextPage = historyPage + 1;
+      const res = await axiosInstance.get(`/api/vehicles/${selectedVehicle.id || selectedVehicle.imei}/messages`, {
+        params: {
+          page: nextPage,
+          limit: historyLimit,
+          date: historyDate || null,
+          startDate: historyDate || null,
+          endDate: historyDate || null,
+          startTime: startTime ? `${startTime}:00` : null,
+          endTime: endTime ? `${endTime}:59` : null
+        }
+      });
+      const more = (res.data?.data || []).map(item => {
+        const rawHex = item.raw_hex || item.raw || item.raw_packet || '';
+        const parsed = rawHex ? parseObdPacket(rawHex) : null;
+        const packetTime = item.device_time ? new Date(item.device_time) : (item.received_at ? new Date(item.received_at) : new Date());
+        return { id: item.id || `${packetTime.getTime()}_${Math.random()}`, time: packetTime, rawHex, data: parsed || mapFallbackObdItem(item), source: 'HISTORY' };
+      });
+      if (more.length > 0) {
+        setHistoryPackets(prev => [...prev, ...more]);
+        setHistoryPage(nextPage);
+      } else {
+        setHistoryError('No more packets in this time range.');
+      }
+    } catch (err) {
+      setHistoryError('Could not load more packets. Try again.');
+    } finally {
+      setLoadingMore(false);
+    }
+  };
+
   const displayedPackets = terminalMode === 'LIVE' ? livePackets : historyPackets;
   const currentTelemetry = activePacket?.data || null;
 
@@ -1103,6 +1162,13 @@ export default function ObdTerminalPage() {
                 })}
               </tbody>
             </table>
+            {terminalMode !== 'LIVE' && historyPackets.length >= historyLimit * historyPage && (
+              <div className="p-3 text-center border-t border-slate-100">
+                <button onClick={loadMoreHistory} disabled={loadingMore} className="px-4 py-1.5 text-xs font-bold rounded-lg bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-60">
+                  {loadingMore ? 'Loading…' : 'Load more packets'}
+                </button>
+              </div>
+            )}
           </div>
         )}
       </div>
