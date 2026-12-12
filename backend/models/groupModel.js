@@ -51,7 +51,7 @@ const GroupModel = {
                  'name', v.name,
                  'plate', v.plate,
                  'imei', v.imei,
-                 'vehicleId', COALESCE(v.plate, v.metadata->>'vehicleId', v.name)
+                 'vehicleId', COALESCE(CASE WHEN v.metadata->>'vehicleId' !~ '^[0-9]{14,16}$' THEN NULLIF(v.metadata->>'vehicleId', '') END, v.plate, v.name)
                )) FILTER (WHERE v.id IS NOT NULL)
           END AS vehicles,
           CASE WHEN COUNT(u.id) = 0 THEN NULL
@@ -80,7 +80,7 @@ const GroupModel = {
                  'name', v.name,
                  'plate', v.plate,
                  'imei', v.imei,
-                 'vehicleId', COALESCE(v.plate, v.metadata->>'vehicleId', v.name)
+                 'vehicleId', COALESCE(CASE WHEN v.metadata->>'vehicleId' !~ '^[0-9]{14,16}$' THEN NULLIF(v.metadata->>'vehicleId', '') END, v.plate, v.name)
                )) FILTER (WHERE v.id IS NOT NULL)
           END AS vehicles,
           CASE WHEN COUNT(u.id) = 0 THEN NULL
@@ -108,7 +108,7 @@ const GroupModel = {
                  'name', v.name,
                  'plate', v.plate,
                  'imei', v.imei,
-                 'vehicleId', COALESCE(v.plate, v.metadata->>'vehicleId', v.name)
+                 'vehicleId', COALESCE(CASE WHEN v.metadata->>'vehicleId' !~ '^[0-9]{14,16}$' THEN NULLIF(v.metadata->>'vehicleId', '') END, v.plate, v.name)
                )) FILTER (WHERE v.id IS NOT NULL)
           END AS vehicles,
           CASE WHEN COUNT(u.id) = 0 THEN NULL
