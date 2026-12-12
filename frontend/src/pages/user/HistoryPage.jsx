@@ -841,6 +841,7 @@ const HistoryPage = ({ setAppVehicles }) => {
             isPlaying={isPlaying}
             onSetGeofence={handleOpenGeofenceModal}
             selectedStoppage={selectedStoppage}
+            stopMarkers={stoppagesList}
             refillEvents={refillEvents}
             theftEvents={theftEvents}
             rightPanelWidth={isRightPanelOpen ? 620 : 0}
