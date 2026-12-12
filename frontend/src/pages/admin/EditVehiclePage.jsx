@@ -1367,9 +1367,12 @@ const EditVehiclePage = () => {
           {/* Row 1 */}
           <InputField
             label="Vehicle ID"
-            value={form.metadata.vehicleId || form.plate || form.imei}
-            disabled={true}
+            value={form.metadata.vehicleId ?? form.plate ?? ''}
+            onChange={e => updateMeta('vehicleId', e.target.value)}
             placeholder="Vehicle ID"
+            focused={focusedField === 'vehicleId'}
+            onFocus={() => setFocusedField('vehicleId')}
+            onBlur={() => setFocusedField(null)}
           />
           <InputField
             label="Vehicle Name"
