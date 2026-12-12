@@ -1677,14 +1677,15 @@ const GpsModel = {
       hour12: false
     }).format(new Date());
 
+    let skippedRoutine = 0, skippedOptout = 0, skippedWindow = 0;
     for (const row of result.rows) {
       if (isRoutine) {
-        if (row.role === 'superadmin') continue; // no operational push spam to superadmins
+        if (row.role === 'superadmin') { skippedRoutine++; continue; } // no operational push spam to superadmins
         const rp = row.preferences;
-        if (!rp || !prefKeys.some(k => rp[k] === true)) continue; // routine events default OFF
+        if (!rp || !prefKeys.some(k => rp[k] === true)) { skippedRoutine++; continue; } // routine events default OFF
       }
       if (row.preferences) {
-        if (prefKeys.some(k => row.preferences[k] === false)) continue;
+        if (prefKeys.some(k => row.preferences[k] === false)) { skippedOptout++; continue; }
 
         // Timing window check (e.g. customer set alert should only come between 09:00 and 18:00)
         const timing = row.preferences?.timings?.[prefKey] || row.preferences?.timings?.[alertType.toLowerCase()];
@@ -1693,12 +1694,14 @@ const GpsModel = {
           const inWindow = start_time <= end_time
             ? (nowTimeStr >= start_time && nowTimeStr <= end_time)
             : (nowTimeStr >= start_time || nowTimeStr <= end_time); // overnight span
-          if (!inWindow) continue; // Outside allowed time window
+          if (!inWindow) { skippedWindow++; continue; } // Outside allowed time window
         }
       }
       activeTokens.push(row.fcm_token);
     }
 
+    // Counters for the delivery log (extra property on the array, existing callers are unaffected)
+    activeTokens.stats = { candidates: result.rows.length, skippedRoutine, skippedOptout, skippedWindow };
     return activeTokens;
   },
 

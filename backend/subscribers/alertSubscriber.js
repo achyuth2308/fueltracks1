@@ -14,6 +14,21 @@ const NotificationService = require('../services/notificationService');
 const fcmService = require('../services/fcmService');
 const { getAddress } = require('../utils/geocodeUtils');
 
+// ---- Push delivery log (tiny rolling table, 7-day retention, fire-and-forget, nothing buffered in RAM) ----
+function logPushDelivery({ alertId, vehicleId, alertType, stats, selected, fcmRes, error }) {
+  const st = stats || {};
+  db.query(
+    `INSERT INTO push_delivery_log
+       (alert_id, vehicle_id, alert_type, candidates, selected, sent, failed, skipped_routine, skipped_optout, skipped_window, error, failure_detail)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
+    [String(alertId || ''), vehicleId || null, alertType || null, st.candidates || 0, selected || 0,
+     (fcmRes && fcmRes.sent) || 0, (fcmRes && fcmRes.failed) || 0, st.skippedRoutine || 0, st.skippedOptout || 0, st.skippedWindow || 0,
+     error ? String(error).slice(0, 300) : (fcmRes && fcmRes.error ? String(fcmRes.error).slice(0, 300) : null),
+     fcmRes && fcmRes.failures && fcmRes.failures.length ? JSON.stringify(fcmRes.failures) : null]
+  ).catch(() => { /* logging must never affect alert delivery */ });
+}
+let pushLogTimer = null;
+
 // Concurrency limit for geocodes (BN-1 fix)
 const IN_FLIGHT_LIMIT = 5;
 let inFlightGeocodes = 0;
@@ -55,6 +70,13 @@ const ingestStream = require('../utils/ingestStream');
  */
 async function start(io) {
   subscriber = createSubscriber();
+
+  // Keep the delivery log small: delete rows older than 7 days every 6 h (indexed on "at")
+  if (pushLogTimer) clearInterval(pushLogTimer);
+  pushLogTimer = setInterval(() => {
+    db.query("DELETE FROM push_delivery_log WHERE at < now() - interval '7 days'").catch(() => {});
+  }, 6 * 3600 * 1000);
+  if (pushLogTimer.unref) pushLogTimer.unref();
 
   subscriber.on('connect', () => {
     console.log('[SUBSCRIBER] Alert subscriber connected to Redis');
@@ -345,6 +367,9 @@ async function start(io) {
       // 6. Dispatch FCM push to users who have this alert type enabled
       try {
         const fcmTokens = await GpsModel.getFcmTokensForAlert(orgId, vehicleId, finalAlertType.toLowerCase());
+        if (fcmTokens.length === 0) {
+          logPushDelivery({ alertId: alert.id, vehicleId, alertType: finalAlertType, stats: fcmTokens.stats, selected: 0 });
+        }
         if (fcmTokens.length > 0) {
           let typeUpper = finalAlertType.toUpperCase().replace(/_/g, ' ');
           if (typeUpper === 'IGNITION ON') typeUpper = 'ENGINE ON';
@@ -365,7 +390,7 @@ async function start(io) {
              fcmBody = `${typeUpper} - ${vehicleDisplay} ${dateStr} (${timeStr}) ${shortAddress}`;
           }
           
-          await fcmService.sendMulticast(fcmTokens, {
+          const fcmRes = await fcmService.sendMulticast(fcmTokens, {
             title: fcmTitle,
             body: fcmBody,
             data: {
@@ -376,9 +401,11 @@ async function start(io) {
               lng: String(lng)
             },
           });
+          logPushDelivery({ alertId: alert.id, vehicleId, alertType: finalAlertType, stats: fcmTokens.stats, selected: fcmTokens.length, fcmRes });
         }
       } catch (fcmErr) {
         console.error('[SUBSCRIBER] FCM dispatch error:', fcmErr.message);
+        logPushDelivery({ alertId: alert && alert.id, vehicleId, alertType: finalAlertType, selected: 0, error: fcmErr.message });
       }
 
     } catch (err) {
@@ -393,6 +420,7 @@ async function start(io) {
  * Stop subscriber connection
  */
 async function stop() {
+  if (pushLogTimer) { clearInterval(pushLogTimer); pushLogTimer = null; }
   if (stopIngest) { await stopIngest(); stopIngest = null; }
   if (subscriber) {
     await subscriber.quit();

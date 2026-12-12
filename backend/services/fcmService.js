@@ -109,12 +109,14 @@ async function sendMulticast(tokens, { title, body, data = {} }) {
     const response = await msg.sendEachForMulticast(message);
     const sent = response.successCount;
     const failed = response.failureCount;
+    const failures = []; // small summary for the delivery log (max 10)
 
     if (failed > 0) {
       const staleTokens = [];
       response.responses.forEach((resp, idx) => {
         if (!resp.success) {
           const errCode = resp.error?.code || resp.error?.message || '';
+          if (failures.length < 10) failures.push({ code: String(errCode).slice(0, 80), tokenTail: String(tokens[idx]).slice(-8) });
           // NotRegistered = app uninstalled / token expired after reinstall
           // InvalidRegistration = malformed or revoked token
           if (errCode.includes('registration-token-not-registered') ||
@@ -142,7 +144,7 @@ async function sendMulticast(tokens, { title, body, data = {} }) {
       }
     }
 
-    return { success: true, sent, failed };
+    return { success: true, sent, failed, failures };
   } catch (err) {
     console.error('[FCM] sendMulticast error:', err.message);
     return { success: false, sent: 0, failed: tokens.length, error: err.message };
