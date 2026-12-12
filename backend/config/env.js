@@ -49,6 +49,14 @@ const env = {
   BREVO_SENDER_EMAIL: process.env.BREVO_SENDER_EMAIL || '',
   FRONTEND_URL: process.env.FRONTEND_URL || 'http://localhost:5173',
 
+  // Dedicated SMTP Email Service for Consolidated Reports
+  SMTP_HOST: process.env.SMTP_HOST || 'smtp.gmail.com',
+  SMTP_PORT: parseInt(process.env.SMTP_PORT, 10) || 587,
+  SMTP_SECURE: parseStrictBoolean(process.env.SMTP_SECURE),
+  SMTP_USER: process.env.SMTP_USER || '',
+  SMTP_PASS: process.env.SMTP_PASS || '',
+  REPORT_EMAIL_FROM: process.env.REPORT_EMAIL_FROM || process.env.SMTP_USER || '',
+
   // WhatsApp Cloud API (Meta Graph API)
   WHATSAPP_ENABLED: process.env.WHATSAPP_ENABLED === 'false'
     ? false
