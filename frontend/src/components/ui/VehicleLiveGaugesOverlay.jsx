@@ -1,5 +1,5 @@
 import React, { useMemo } from 'react';
-import { hasPhysicalFuelSensor } from '../../utils/licenseUtils';
+import { getFuelDisplayMode } from '../../utils/licenseUtils';
 import { getVehicleTanksInfo } from '../../utils/tankUtils';
 
 /**
@@ -142,11 +142,7 @@ const VehicleLiveGaugesOverlay = ({ vehicle, style = {}, onClose }) => {
   // 4b. Strict Manual Fuel Check
   const isManualFuel = useMemo(() => {
     if (!vehicle) return false;
-    return Boolean(
-      vehicle.is_manual_fuel ||
-      vehicle.manual_tank_capacity ||
-      (!hasPhysicalFuelSensor(vehicle) && (currentFuel > 0 || vehicle.current_fuel != null))
-    );
+    return getFuelDisplayMode(vehicle) === 'ns';
   }, [vehicle, currentFuel]);
 
   // 4c. Fuel Used (Consumption)

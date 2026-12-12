@@ -12,7 +12,7 @@ import { formatLocalTime, getNoDataDuration, getVehicleExpiryStatus, formatVehic
 import LocationDisplay from '../ui/LocationDisplay';
 import VehicleLiveGaugesOverlay from '../ui/VehicleLiveGaugesOverlay';
 import { useProfile } from '../../modules/profile/hooks/useProfile';
-import { hasPhysicalFuelSensor } from '../../utils/licenseUtils';
+import { getFuelDisplayMode } from '../../utils/licenseUtils';
 import { getVehicleTanksInfo } from '../../utils/tankUtils';
 
 
@@ -730,12 +730,8 @@ const VehicleMarker = ({ vehicle, isSelected, onMarkerClick, zIndexOffset = 0, l
                   {liveRouteMetrics[vehicle.id]?.cDist !== undefined ? Number(liveRouteMetrics[vehicle.id].cDist).toFixed(2) : (Number(vehicle.today_distance) || 0).toFixed(2)} kms
                 </td>
               </tr>
-              {vehicle.current_fuel !== undefined && vehicle.current_fuel !== null && Number(vehicle.current_fuel) >= 0 && (() => {
-                const isManual = Boolean(
-                  vehicle.is_manual_fuel ||
-                  vehicle.manual_tank_capacity ||
-                  (!hasPhysicalFuelSensor(vehicle) && vehicle.current_fuel != null)
-                );
+              {getFuelDisplayMode(vehicle) !== 'none' && vehicle.current_fuel !== undefined && vehicle.current_fuel !== null && Number(vehicle.current_fuel) >= 0 && (() => {
+                const isManual = getFuelDisplayMode(vehicle) === 'ns';
 
                 const tanksInfo = getVehicleTanksInfo(vehicle);
 

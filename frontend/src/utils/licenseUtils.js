@@ -127,6 +127,18 @@ export const hasVehicleFuelCapability = (v) => {
 export const hasPhysicalFuelSensor = hasVehicleFuelCapability;
 
 /**
+ * Which fuel information a vehicle may show:
+ *   'ns'     - Non-Sensor Fuel was set up for it (manual fuel config)
+ *   'sensor' - it has a physical fuel sensor
+ *   'none'   - neither: show no fuel values at all (a stored 0 is not a reading)
+ */
+export const getFuelDisplayMode = (v) => {
+  if (!v) return 'none';
+  if (v.is_manual_fuel || v.manual_tank_capacity) return 'ns';
+  return hasVehicleFuelCapability(v) ? 'sensor' : 'none';
+};
+
+/**
  * Checks whether a fleet of vehicles has ANY vehicle with fuel capability.
  */
 export const hasAnyFuelVehicle = (vehicles) => {

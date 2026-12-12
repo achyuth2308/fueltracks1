@@ -14,7 +14,7 @@ import { formatSpeed, formatVoltage, formatDirection, formatFuel } from '../../u
 import { getRelativeTime, getVehicleExpiryStatus, formatLocalDate, formatVehicleExpiryAlertMessage } from '../../utils/dateUtils';
 import { getAddressFromCoordinates } from '../../utils/geocodeUtils';
 import { getVehicleStatus, getVehicleType, getNoDataThresholdHours, setNoDataThresholdHours, NO_DATA_OPTIONS } from '../../utils/markerUtils';
-import { hasVehicleFuelCapability } from '../../utils/licenseUtils';
+import { getFuelDisplayMode } from '../../utils/licenseUtils';
 import { getVehicleTanksInfo } from '../../utils/tankUtils';
 import * as vehicleApi from '../../api/vehicleApi';
 import ManualFuelEntryModal from '../../components/fuel/ManualFuelEntryModal';
@@ -285,7 +285,7 @@ const CustomerDashboard = ({ setAppVehicles }) => {
     const status = getStatus(v);
     const isSelected = currentSelected?.id === v.id;
     const sc = isExpired ? '#DC2626' : (isExpiring ? '#D97706' : statusColors[status]);
-    const vHasFuel = hasVehicleFuelCapability(v) || (v.current_fuel !== undefined && v.current_fuel !== null) || v.manual_tank_capacity;
+    const vHasFuel = getFuelDisplayMode(v) !== 'none';
     const isIgnitionOn = !!v.current_ignition;
 
     return (
@@ -964,7 +964,7 @@ const CustomerDashboard = ({ setAppVehicles }) => {
                   </tr>
                 )}
                 {(() => {
-                  const hasFuelCap = hasVehicleFuelCapability(hoveredVehicle) || (hoveredVehicle.current_fuel !== undefined && hoveredVehicle.current_fuel !== null) || hoveredVehicle.manual_tank_capacity;
+                  const hasFuelCap = getFuelDisplayMode(hoveredVehicle) !== 'none';
                   if (!hasFuelCap) return null;
 
                   const hTanks = getVehicleTanksInfo(hoveredVehicle);

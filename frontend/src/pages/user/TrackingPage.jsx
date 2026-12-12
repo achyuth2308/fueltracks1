@@ -10,7 +10,7 @@ import { getRelativeTime, getVehicleExpiryStatus, formatLocalDate, formatVehicle
 import { getAddressFromCoordinates } from '../../utils/geocodeUtils';
 import { getDistance } from '../../utils/mapUtils';
 import { getVehicleStatus, getNoDataThresholdHours } from '../../utils/markerUtils';
-import { hasVehicleFuelCapability } from '../../utils/licenseUtils';
+import { hasVehicleFuelCapability, getFuelDisplayMode } from '../../utils/licenseUtils';
 import { getVehicleTanksInfo } from '../../utils/tankUtils';
 import * as vehicleApi from '../../api/vehicleApi';
 import DummyRazorpayModal from '../../components/modals/DummyRazorpayModal';
@@ -788,7 +788,7 @@ const TrackingPage = ({ setAppVehicles }) => {
                   </td>
                 </tr>
               )}
-              {(hasVehicleFuelCapability(hoveredVehicle) || (hoveredVehicle.current_fuel !== undefined && hoveredVehicle.current_fuel !== null) || hoveredVehicle.manual_tank_capacity) && (() => {
+              {getFuelDisplayMode(hoveredVehicle) !== 'none' && (() => {
                 const hTanks = getVehicleTanksInfo(hoveredVehicle);
                 if (hTanks.hasTwoTanks) {
                   return (
