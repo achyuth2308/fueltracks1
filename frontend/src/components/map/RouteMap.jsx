@@ -4,6 +4,7 @@ import { useLocation } from 'react-router-dom';
 import L from 'leaflet';
 import { createTopDownVehicleIcon } from '../../utils/markerUtils';
 import { getRoutePointFuelMeters } from '../../utils/tankUtils';
+import { getFuelDisplayMode } from '../../utils/licenseUtils';
 import { formatSpeed } from '../../utils/formatUtils';
 import { snapRouteGaps } from '../../api/vehicleApi';
 import { formatLocalTime } from '../../utils/dateUtils';
@@ -1330,7 +1331,12 @@ const RouteMap = ({ points = [], activePoint = null, vehicle = null, vehicleName
                 <span style={{ fontWeight: 700, color: '#2563EB' }}>{activePoint.cDist !== undefined && activePoint.cDist !== null ? Number(activePoint.cDist).toFixed(2) : '0.00'} km</span>
               </div>
 
-              {fuelMeters.length > 1 ? (
+              {getFuelDisplayMode(vehicle) === 'none' ? (
+                <div style={{ display: 'flex', justifyContent: 'space-between', gap: '4px' }}>
+                  <span style={{ fontWeight: 600, color: '#64748B' }}>Volt</span>
+                  <span style={{ fontWeight: 700, color: '#2563EB' }}>{activePoint.voltage !== undefined && activePoint.voltage !== null ? Number(activePoint.voltage).toFixed(1) : '-'} V</span>
+                </div>
+              ) : fuelMeters.length > 1 ? (
                 <>
                   {fuelMeters.map((m) => (
                     <div key={m.key} style={{ display: 'flex', justifyContent: 'space-between', gap: '4px' }}>
@@ -1742,10 +1748,12 @@ const RouteMap = ({ points = [], activePoint = null, vehicle = null, vehicleName
                             <td style={{ paddingBottom: '4px', fontWeight: 600 }}>DistCov</td>
                             <td style={{ paddingBottom: '4px', textAlign: 'right', fontWeight: 700, color: '#3B82F6' }}>{p.cDist !== undefined && p.cDist !== null ? Number(p.cDist).toFixed(2) : '0.00'} km</td>
                           </tr>
+                          {getFuelDisplayMode(vehicle) !== 'none' && (
                           <tr>
                             <td style={{ paddingBottom: '4px', fontWeight: 600 }}>Fuel</td>
                             <td style={{ paddingBottom: '4px', textAlign: 'right', fontWeight: 700, color: '#3B82F6' }}>{(() => { const fv = p.filtered_fuel ?? p.fuel ?? p.obd_data?.fuel ?? p.obd_data?.fuel_level; return fv !== undefined && fv !== null ? Number(fv).toFixed(2) : '0.00'; })()} L</td>
                           </tr>
+                          )}
                           <tr>
                             <td style={{ paddingBottom: '0px', fontWeight: 600 }}>Odometer</td>
                             <td style={{ paddingBottom: '0px', textAlign: 'right', fontWeight: 700, color: '#3B82F6' }}>{(() => { const srv = p.odometer != null ? Number(p.odometer) : null; if (srv != null && !isNaN(srv)) return (srv >= 100 ? srv.toFixed(1) : srv.toFixed(2)) + ' km'; const base = parseFloat(vehicle?.metadata?.odometerReading) || (points[0]?.odometer ? Number(points[0].odometer) : 0); const val = base + (p.cDist || 0); return (val >= 100 ? val.toFixed(1) : val.toFixed(2)) + ' km'; })()}</td>

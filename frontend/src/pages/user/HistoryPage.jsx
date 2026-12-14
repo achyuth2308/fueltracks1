@@ -8,7 +8,7 @@ import * as vehicleApi from '../../api/vehicleApi';
 import { useVehicles } from '../../hooks/useVehicles';
 import axiosInstance, { adminApi } from '../../api/axios';
 import VehicleGeofenceEditorModal from '../../components/geofence/VehicleGeofenceEditorModal';
-import { hasPhysicalFuelSensor } from '../../utils/licenseUtils';
+import { hasPhysicalFuelSensor, getFuelDisplayMode } from '../../utils/licenseUtils';
 import { getRoutePointFuelMeters } from '../../utils/tankUtils';
 import { holdFuelDropouts } from '../../utils/fuelDropout';
 
@@ -688,9 +688,12 @@ const HistoryPage = ({ setAppVehicles }) => {
     fetchRouteHistory(startStr, endStr);
   };
 
+  // Fuel values are shown only for vehicles with a fuel sensor or Non-Sensor Fuel set up
+  const showFuel = getFuelDisplayMode(vehicle) !== 'none';
+
   const handleExportCSV = () => {
     if (filteredPoints.length === 0) return;
-    const headers = ['Date & Time', 'Speed (kmph)', 'Address', 'Direction', 'C-Dist (KMS)', 'Odo (KMS)', 'Fuel (Ltrs)', 'Ignition Status'];
+    const headers = ['Date & Time', 'Speed (kmph)', 'Address', 'Direction', 'C-Dist (KMS)', 'Odo (KMS)', ...(showFuel ? ['Fuel (Ltrs)'] : []), 'Ignition Status'];
     const csvRows = [headers.join(',')];
     filteredPoints.forEach((p) => {
       const row = [
@@ -700,7 +703,7 @@ const HistoryPage = ({ setAppVehicles }) => {
         'N/A',
         p.cDist !== undefined ? p.cDist.toFixed(2) : '0.00',
         (() => { const srv = p.odometer != null ? Number(p.odometer) : null; if (srv != null && !isNaN(srv)) return srv >= 100 ? srv.toFixed(1) : srv.toFixed(2); const base = parseFloat(vehicle?.metadata?.odometerReading) || (points[0]?.odometer ? Number(points[0].odometer) : 0); const val = base + (p.cDist || 0); return val >= 100 ? val.toFixed(1) : val.toFixed(2); })(),
-        p.fuel !== undefined && p.fuel !== null ? Number(p.fuel).toFixed(2) : '0.00',
+        ...(showFuel ? [p.fuel !== undefined && p.fuel !== null ? Number(p.fuel).toFixed(2) : '0.00'] : []),
         p.ignition ? 'ON' : 'OFF'
       ];
       csvRows.push(row.join(','));
@@ -1117,14 +1120,14 @@ const HistoryPage = ({ setAppVehicles }) => {
                   <th style={{ width: '8%' }}>G-<br />Map</th>
                   <th style={{ width: '10%' }}>C-Dist<br />(Kms)</th>
                   <th style={{ width: '11%' }}>Odo<br />(Kms)</th>
-                  <th style={{ width: '10%' }}>Fuel<br />(Ltrs)</th>
+                  {showFuel && <th style={{ width: '10%' }}>Fuel<br />(Ltrs)</th>}
                   <th style={{ width: '11%' }}>Ignition<br />Status</th>
                 </tr>
               </thead>
               <tbody>
                 {tableFilteredPoints.length === 0 ? (
                   <tr>
-                    <td colSpan="9" style={{ padding: '40px', textAlign: 'center', color: '#9CA3AF' }}>No data available for this period.</td>
+                    <td colSpan={showFuel ? 9 : 8} style={{ padding: '40px', textAlign: 'center', color: '#9CA3AF' }}>No data available for this period.</td>
                   </tr>
                 ) : (
                   currentRows.map((p, index) => {
@@ -1161,7 +1164,7 @@ const HistoryPage = ({ setAppVehicles }) => {
                         <td style={{ padding: '4px', borderRight: '1px solid #E5E7EB', color: '#000000' }}>
                           {(() => { const srv = p.odometer != null ? Number(p.odometer) : null; if (srv != null && !isNaN(srv)) return srv >= 100 ? srv.toFixed(1) : srv.toFixed(2); const base = parseFloat(vehicle?.metadata?.odometerReading) || (points[0]?.odometer ? Number(points[0].odometer) : 0); const val = base + (p.cDist || 0); return val >= 100 ? val.toFixed(1) : val.toFixed(2); })()}
                         </td>
-                        <td style={{ padding: '4px', borderRight: '1px solid #E5E7EB', color: '#000000' }}>{p.fuel !== undefined && p.fuel !== null ? Number(p.fuel).toFixed(2) : '-'}</td>
+                        {showFuel && <td style={{ padding: '4px', borderRight: '1px solid #E5E7EB', color: '#000000' }}>{p.fuel !== undefined && p.fuel !== null ? Number(p.fuel).toFixed(2) : '-'}</td>}
                         <td style={{ padding: '4px' }}>
                           <span style={{ color: p.ignition ? '#10B981' : '#9CA3AF', fontWeight: 700 }}>{p.ignition ? 'ON' : 'OFF'}</span>
                         </td>
