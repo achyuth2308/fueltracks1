@@ -467,6 +467,7 @@ const DeviceOnboardingPage = () => {
                       <option value="Car">Car</option>
                       <option value="Van">Van</option>
                       <option value="Bus">Bus</option>
+                      <option value="Auto">Auto</option>
                       <option value="Motorcycle">Motorcycle</option>
                     </select>
                   </div>

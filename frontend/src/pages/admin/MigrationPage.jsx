@@ -13,6 +13,7 @@ const VEHICLE_MODELS = [
   { value: 'bike', label: 'Bike / Scooter' },
   { value: 'bus', label: 'Bus / Coach' },
   { value: 'van', label: 'Van / Pickup' },
+  { value: 'auto', label: 'Auto Rickshaw' },
   { value: 'tractor', label: 'Tractor' },
   { value: 'jcb', label: 'JCB / Heavy Equipment' },
 ];

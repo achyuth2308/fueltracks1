@@ -305,7 +305,7 @@ const SectionTitle = ({ title }) => (
 );
 
 const VEHICLE_TYPES = [
-  'Bus', 'Truck', 'Car', 'Van', 'Scooty', 'Motorcycle', 'Tractor',
+  'Bus', 'Truck', 'Car', 'Van', 'Auto', 'Scooty', 'Motorcycle', 'Tractor',
   'JCB', 'Crane', 'Ambulance', 'Pickup', 'Borewell', 'Tanker', 'Tipper',
   'Fuel Dispenser / Bowser', 'Generator / DG Set', 'Pet'
 ];

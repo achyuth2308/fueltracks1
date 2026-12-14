@@ -449,6 +449,16 @@ const TrackingPage = ({ setAppVehicles }) => {
                 </svg>
               );
             }
+            if (getVehicleType(v) === 'auto') {
+              return (
+<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke={iconColor} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+  <path d="M4 17v-5c0-4 3-7 8-7h3c3 0 5 4 5 8v4" />
+  <path d="M4 12h8V5" />
+  <circle cx="7" cy="18" r="2" />
+  <circle cx="17" cy="18" r="2" />
+</svg>
+);
+            }
             if (getVehicleType(v) === 'bus') {
               return <Bus size={17} color={iconColor} />;
             }

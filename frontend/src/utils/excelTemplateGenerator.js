@@ -122,7 +122,7 @@ export const generateVehicleOnboardingTemplate = async (availableGroups = [], or
   ];
   const categoryOptions = ['TG Mining', 'VLTD', 'VLTD + Mining', 'General'];
   const vehicleTypeOptions = [
-    'Truck', 'Car', 'Van', 'Bus', 'Scooty', 'Motorcycle',
+    'Truck', 'Car', 'Van', 'Bus', 'Auto', 'Scooty', 'Motorcycle',
     'Tractor', 'JCB', 'Crane', 'Ambulance', 'Pickup', 'Borewell', 'Tanker', 'Tipper', 'Pet'
   ];
   const engineOnOptions = ['Voltage+Ignition', 'Ignition', 'Voltage', 'Digital Input 1', 'Digital Input 2'];

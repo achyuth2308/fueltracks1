@@ -179,6 +179,7 @@ const AddVehicleModal = ({ isOpen, onClose, onSave, vehicle = null, orgs = [] })
                 <option value="Bus">Bus</option>
                 <option value="Car">Car</option>
                 <option value="Van">Van</option>
+                <option value="Auto">Auto</option>
                 <option value="Scooty">Scooty</option>
                 <option value="Motorcycle">Motorcycle</option>
                 <option value="Tractor">Tractor</option>

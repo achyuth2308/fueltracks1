@@ -8,6 +8,7 @@ export const getVehicleType = (vehicle = {}) => {
   if (model === 'scooty' || model === 'scooter' || model === 'moped') return 'bike';
   if (model === 'motorcycle' || model === 'bike' || model === 'two wheeler' || model === 'twowheeler' || model === '2 wheeler' || model === '2wheeler') return 'bike';
   if (model === 'car') return 'car';
+  if (model === 'auto' || model === 'rickshaw' || model === 'autorickshaw' || model === 'auto rickshaw') return 'auto';
   if (model === 'bus' || model === 'ambulance') return 'bus';
   if (model === 'van' || model === 'pickup') return 'van';
   if (model === 'truck' || model === 'lorry' || model === 'tanker' ||
@@ -121,6 +122,14 @@ export const getVehicleSvgContent = (type, color) => {
         '<circle cx="4.8" cy="14" r="0.7" fill="' + color + '"/>' +
         '<circle cx="15.2" cy="14" r="1.8" fill="#ffffff"/>' +
         '<circle cx="15.2" cy="14" r="0.7" fill="' + color + '"/>';
+    case 'auto':
+      return '<path d="M3 13V9C3 6 6 4 10 4H13C16 4 18 7 18 10V13H3Z" fill="#ffffff"/>' +
+        '<path d="M5 9C5.5 7 7.5 5.8 9.5 5.8V9H5Z" fill="' + color + '"/>' +
+        '<rect x="11" y="5.8" width="3.5" height="6" rx="0.8" fill="' + color + '"/>' +
+        '<circle cx="5" cy="14" r="1.8" fill="#ffffff"/>' +
+        '<circle cx="5" cy="14" r="0.7" fill="' + color + '"/>' +
+        '<circle cx="15" cy="14" r="1.8" fill="#ffffff"/>' +
+        '<circle cx="15" cy="14" r="0.7" fill="' + color + '"/>';
     case 'van':
       return '<path d="M1.5 6C1.5 5 2.5 4.2 3.5 4.2H12.5L16.5 7.8V12.5H1.5V6Z" fill="#ffffff"/>' +
         '<path d="M10.8 5.5H12.8L15 7.8H10.8V5.5Z" fill="' + color + '"/>' +
@@ -264,6 +273,19 @@ const getTopDownVehicleSvg = (type, accentColor) => {
         '<rect x="18" y="24" width="8" height="4.5" rx="1" fill="#ffffff" opacity="0.9"/>' +
         '<rect x="15" y="38.2" width="4" height="1.5" rx="0.7" fill="#ef4444"/>' +
         '<rect x="25" y="38.2" width="4" height="1.5" rx="0.7" fill="#ef4444"/>' +
+        '</svg>'
+      );
+    case 'auto':
+      return (
+        '<svg width="44" height="44" viewBox="0 0 44 44" xmlns="http://www.w3.org/2000/svg" style="filter: drop-shadow(0px 3px 5px rgba(15,23,42,0.42));">' +
+        '<rect x="20.4" y="6" width="3.2" height="6" rx="1.4" fill="#0f172a"/>' +
+        '<rect x="11" y="28" width="3" height="7" rx="1.4" fill="#0f172a"/>' +
+        '<rect x="30" y="28" width="3" height="7" rx="1.4" fill="#0f172a"/>' +
+        '<path d="M17 10C18 8.5 26 8.5 27 10L31 20V35C31 37 29.5 38 28 38H16C14.5 38 13 37 13 35V20L17 10Z" fill="' + accentColor + '" stroke="#ffffff" stroke-width="1.7"/>' +
+        '<path d="M17.5 13C19 12 25 12 26.5 13L28.5 18H15.5L17.5 13Z" fill="#0f172a"/>' +
+        '<rect x="15" y="21" width="14" height="14" rx="3" fill="#1e293b"/>' +
+        '<rect x="16" y="36" width="3.5" height="1.4" rx="0.7" fill="#ef4444"/>' +
+        '<rect x="24.5" y="36" width="3.5" height="1.4" rx="0.7" fill="#ef4444"/>' +
         '</svg>'
       );
     case 'van':

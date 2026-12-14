@@ -44,6 +44,7 @@ const VEHICLE_TYPE_OPTIONS = [
   { value: 'Car', label: 'Car' },
   { value: 'Van', label: 'Van' },
   { value: 'Bus', label: 'Bus' },
+  { value: 'Auto', label: 'Auto' },
   { value: 'Scooty', label: 'Scooty' },
   { value: 'Motorcycle', label: 'Motorcycle' },
   { value: 'Tractor', label: 'Tractor' },

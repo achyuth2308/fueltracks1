@@ -381,6 +381,16 @@ const CustomerDashboard = ({ setAppVehicles }) => {
                     </svg>
                   );
                 }
+                if (vType === 'auto') {
+                  return (
+<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke={iconColor} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+  <path d="M4 17v-5c0-4 3-7 8-7h3c3 0 5 4 5 8v4" />
+  <path d="M4 12h8V5" />
+  <circle cx="7" cy="18" r="2" />
+  <circle cx="17" cy="18" r="2" />
+</svg>
+);
+                }
                 if (vType === 'bus') {
                   return <Bus size={13} color={iconColor} />;
                 }
