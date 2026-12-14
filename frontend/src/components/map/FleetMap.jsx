@@ -896,18 +896,58 @@ const VehicleMarker = ({ vehicle, isSelected, onMarkerClick, zIndexOffset = 0, l
   );
 };
 
+// ── Several vehicles at one spot ───────────────────────────────────────
+const VehicleGroupMarker = ({ items, onPick }) => {
+  const lat = items.reduce((sum, r) => sum + r.finalLat, 0) / items.length;
+  const lng = items.reduce((sum, r) => sum + r.finalLng, 0) / items.length;
+  const icon = L.divIcon({
+    html: '<div style="width:38px;height:38px;border-radius:50%;background:#0F172A;border:3px solid #fff;box-shadow:0 2px 8px rgba(0,0,0,0.4);color:#fff;font:800 14px system-ui,sans-serif;display:flex;align-items:center;justify-content:center;cursor:pointer;">' + items.length + '</div>',
+    className: 'vehicle-group-marker',
+    iconSize: [38, 38],
+    iconAnchor: [19, 19],
+    popupAnchor: [0, -20],
+  });
+  return (
+    <Marker position={[lat, lng]} icon={icon} zIndexOffset={500}>
+      <Popup minWidth={240} maxWidth={300}>
+        <div style={{ fontSize: '12px', fontWeight: 800, color: '#0F172A', marginBottom: '6px' }}>{items.length} vehicles here</div>
+        <div style={{ maxHeight: '220px', overflowY: 'auto' }}>
+          {items.map(({ vehicle }) => {
+            const cfg = STATUS_CONFIG[getVehicleStatus(vehicle)] || STATUS_CONFIG.offline;
+            return (
+              <button
+                key={vehicle.id}
+                type="button"
+                onClick={() => onPick(vehicle)}
+                style={{ display: 'flex', alignItems: 'center', gap: '8px', width: '100%', padding: '6px 4px', background: 'none', border: 'none', borderTop: '1px solid #E2E8F0', cursor: 'pointer', textAlign: 'left' }}
+              >
+                <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: cfg.color, flexShrink: 0 }} />
+                <span style={{ flex: 1, fontSize: '11.5px', fontWeight: 700, color: '#0F172A' }}>{vehicle.plate || vehicle.name}</span>
+                <span style={{ fontSize: '10.5px', fontWeight: 600, color: cfg.color }}>{cfg.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </Popup>
+    </Marker>
+  );
+};
+
 // ── Dynamic Vehicle Markers Layer ──────────────────────────────────────
 
 const VehicleMarkersLayer = ({ vehicles, allSelected, onMarkerClick, liveRouteMetrics = {}, isMultiMode = false, suppressPopup = false }) => {
   const map = useMap();
 
-  // Pins that land on top of each other at the current zoom are nudged apart sideways (pin graphic only; the
-  // real position, popup and route are unchanged) so every vehicle stays visible and clickable.
+  // Vehicles that would sit on top of each other at the current zoom are shown as one bubble with a
+  // count; clicking it lists them. Real positions and routes are unchanged.
   const [, setZoomTick] = useState(0);
+  const [openedId, setOpenedId] = useState(null);
   useEffect(() => {
     const bump = () => setZoomTick(t => t + 1);
+    const forget = () => setOpenedId(null);
     map.on('zoomend', bump);
-    return () => { map.off('zoomend', bump); };
+    map.on('click zoomstart', forget);
+    return () => { map.off('zoomend', bump); map.off('click zoomstart', forget); };
   }, [map]);
 
   // Step 1: resolve / validate every vehicle's coordinates
@@ -925,32 +965,39 @@ const VehicleMarkersLayer = ({ vehicles, allSelected, onMarkerClick, liveRouteMe
     return { vehicle, finalLat, finalLng, hasValidCoords };
   }).filter(v => v.hasValidCoords);
 
-  const pxBuckets = new Map();
+  // The one vehicle being looked at always keeps its own pin
+  const focusedId = openedId || (allSelected.length === 1 ? allSelected[0]?.id : null);
+  const groups = [];
+  const singles = [];
   resolved.forEach(r => {
-    let key = null;
-    try {
-      const p = map.project([r.finalLat, r.finalLng], map.getZoom());
-      key = Math.round(p.x / 26) + ':' + Math.round(p.y / 40);
-    } catch (e) { key = null; }
-    if (key) { if (!pxBuckets.has(key)) pxBuckets.set(key, []); pxBuckets.get(key).push(r); }
+    let p = null;
+    try { p = map.project([r.finalLat, r.finalLng], map.getZoom()); } catch (e) { p = null; }
+    if (!p || r.vehicle.id === focusedId) { singles.push(r); return; }
+    const near = groups.find(g => Math.abs(g.p.x - p.x) < 30 && Math.abs(g.p.y - p.y) < 36);
+    if (near) near.items.push(r);
+    else groups.push({ p, items: [r] });
   });
-  pxBuckets.forEach(list => {
-    if (list.length < 2) return;
-    list.forEach((r, i) => { r.pxOffset = Math.round((i - (list.length - 1) / 2) * 24); });
-  });
+  const bubbles = [];
+  groups.forEach(g => (g.items.length > 1 ? bubbles.push(g.items) : singles.push(g.items[0])));
 
   // Step 2: Render individual markers directly without clustering (using LayerGroup for stable context)
   return (
     <LayerGroup>
-      {resolved.map(({ vehicle, finalLat, finalLng, hasValidCoords, pxOffset }) => {
+      {bubbles.map(items => (
+        <VehicleGroupMarker
+          key={'group-' + items[0].vehicle.id}
+          items={items}
+          onPick={(v) => { map.closePopup(); setOpenedId(v.id); if (onMarkerClick) onMarkerClick(v); }}
+        />
+      ))}
+      {singles.map(({ vehicle, finalLat, finalLng, hasValidCoords }) => {
         const safeVehicle = {
           ...vehicle,
-          _pxOffset: pxOffset || 0,
           lat: finalLat,
           lng: finalLng,
           _noGps: !hasValidCoords
         };
-        const isSelected = allSelected.some(sv => sv.id === safeVehicle.id);
+        const isSelected = allSelected.some(sv => sv.id === safeVehicle.id) || safeVehicle.id === openedId;
         const zOffset = isSelected ? 10000 : 0;
 
         return (
