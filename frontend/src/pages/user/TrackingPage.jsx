@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
-import { Search, CreditCard, MapPin, Activity, Compass, User, Phone, Shield, Cpu, RefreshCw, BarChart2, AlertCircle, Calendar, X, ChevronRight, ChevronDown, AlertTriangle, Truck, Power } from 'lucide-react';
+import { Search, CreditCard, MapPin, Activity, Compass, User, Phone, Shield, Cpu, RefreshCw, BarChart2, AlertCircle, Calendar, X, ChevronRight, ChevronDown, AlertTriangle, Truck, Power, Bus } from 'lucide-react';
 import { useAuth } from '../../hooks/useAuth';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useVehicles } from '../../hooks/useVehicles';
@@ -9,7 +9,7 @@ import { formatSpeed, formatFuel, formatVoltage, formatOdometer, formatDirection
 import { getRelativeTime, getVehicleExpiryStatus, formatLocalDate, formatVehicleExpiryAlertMessage } from '../../utils/dateUtils';
 import { getAddressFromCoordinates } from '../../utils/geocodeUtils';
 import { getDistance } from '../../utils/mapUtils';
-import { getVehicleStatus, getNoDataThresholdHours } from '../../utils/markerUtils';
+import { getVehicleType, getVehicleStatus, getNoDataThresholdHours } from '../../utils/markerUtils';
 import { hasVehicleFuelCapability, getFuelDisplayMode } from '../../utils/licenseUtils';
 import { getVehicleTanksInfo } from '../../utils/tankUtils';
 import * as vehicleApi from '../../api/vehicleApi';
@@ -448,6 +448,9 @@ const TrackingPage = ({ setAppVehicles }) => {
                   <circle cx="17" cy="17" r="2"/>
                 </svg>
               );
+            }
+            if (getVehicleType(v) === 'bus') {
+              return <Bus size={17} color={iconColor} />;
             }
             return (
               <Truck size={17} color={iconColor} />

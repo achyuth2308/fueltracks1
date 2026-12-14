@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import {
   Truck, Activity, MapPin, Navigation, RefreshCw, AlertCircle, ChevronRight,
   ChevronDown, ChevronLeft, Users2, X, AlertTriangle, User, Shield,
-  Cpu, Search, Fuel, Key, Battery, History, Info
+  Cpu, Search, Fuel, Key, Battery, History, Info, Bus
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useVehicles } from '../../hooks/useVehicles';
@@ -380,6 +380,9 @@ const CustomerDashboard = ({ setAppVehicles }) => {
                       <circle cx="17" cy="17" r="2" />
                     </svg>
                   );
+                }
+                if (vType === 'bus') {
+                  return <Bus size={13} color={iconColor} />;
                 }
                 return (
                   <Truck size={13} color={iconColor} />
