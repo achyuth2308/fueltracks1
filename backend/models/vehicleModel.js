@@ -599,29 +599,36 @@ const VehicleModel = {
     const imei = oldVeh.imei;
     if (!imei) throw new Error('Source vehicle has no IMEI device assigned.');
 
-    // 2. Unlink IMEI from old vehicle
-    await db.query(
-      `UPDATE vehicles SET imei = NULL, is_active = $1, updated_at = NOW() WHERE id = $2`,
-      [!deactivateOldVehicle, oldVehicleId]
+    // Steps 2-5 run in one transaction so a failure cannot leave the old vehicle without its device
+    const client = await db.getClient();
+    let newVehicle;
+    let finalOrgId;
+    try {
+    await client.query('BEGIN');
+
+    // 2. Unlink IMEI from old vehicle. vehicles.imei is NOT NULL and UNIQUE, so keep a "MOVED-" marker.
+    await client.query(
+      `UPDATE vehicles SET imei = $1, is_active = $2, updated_at = NOW() WHERE id = $3`,
+      [`MOVED-${imei}-${Date.now().toString(36)}`, !deactivateOldVehicle, oldVehicleId]
     );
 
     // 3. Create the brand new vehicle with clean history
-    const finalOrgId = targetOrgId || oldVeh.org_id;
+    finalOrgId = targetOrgId || oldVeh.org_id;
     const finalName = (newName || newPlate).trim();
     const finalPlate = (newPlate || newName).trim();
     const finalModel = model || oldVeh.model || 'truck';
     const finalCategory = category || oldVeh.category || 'General';
 
-    const newVehRes = await db.query(
+    const newVehRes = await client.query(
       `INSERT INTO vehicles (name, plate, imei, org_id, model, category, licence_issued_date, licence_expire_date, is_active, created_at, updated_at)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, TRUE, NOW(), NOW())
        RETURNING *`,
       [finalName, finalPlate, imei, finalOrgId, finalModel, finalCategory, oldVeh.licence_issued_date, oldVeh.licence_expire_date]
     );
-    const newVehicle = newVehRes.rows[0];
+    newVehicle = newVehRes.rows[0];
 
     // 4. Create clean initial state for new vehicle
-    await db.query(
+    await client.query(
       `INSERT INTO vehicle_latest_state (vehicle_id, is_online, speed, odometer, today_distance, last_seen)
        VALUES ($1, FALSE, 0, 0, 0, NULL)
        ON CONFLICT (vehicle_id) DO NOTHING`,
@@ -629,10 +636,18 @@ const VehicleModel = {
     );
 
     // 5. Update devices table to point to new vehicle UUID and new org
-    await db.query(
+    await client.query(
       `UPDATE devices SET vehicle_id = $1, org_id = $2, updated_at = NOW() WHERE device_id = $3`,
       [newVehicle.id, finalOrgId, imei]
     );
+
+    await client.query('COMMIT');
+    } catch (err) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw err;
+    } finally {
+      client.release();
+    }
 
     // 6. Invalidate Redis cache & telemetry states
     try {

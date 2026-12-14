@@ -847,11 +847,8 @@ const VehicleController = {
           deactivateOldVehicle: !!deactivateOldVehicle
         });
 
-        // Clean up old vehicle ID's historical & live data after successful migration
+        // Past trips, points and alerts stay with the old vehicle (archived). Only its live state is cleared.
         try {
-          await db.query('DELETE FROM gps_points WHERE vehicle_id = $1', [id]);
-          await db.query('DELETE FROM trips WHERE vehicle_id = $1', [id]);
-          await db.query('DELETE FROM alerts WHERE vehicle_id = $1', [id]);
           await db.query('DELETE FROM vehicle_latest_state WHERE vehicle_id = $1', [id]);
         } catch (cleanupErr) {
           console.warn('[MIGRATE] Non-fatal old data cleanup warning:', cleanupErr.message);
@@ -860,7 +857,7 @@ const VehicleController = {
         return res.status(200).json({
           success: true,
           data: newVehicle,
-          message: 'Device transferred to new vehicle successfully. Old vehicle data cleaned up.'
+          message: 'Device transferred to new vehicle successfully. Past history stays with the old vehicle.'
         });
       }
 
