@@ -1668,13 +1668,7 @@ function startFmb920Server(port) {
             // LLS Fuel 1: IO 84, BLE Fuel 1: IO 270, Analog Input 1: IO 9 (mV -> V), CAN Fuel: IO 83
             // LLS Fuel 2: IO 85, BLE Fuel 2: IO 271, Analog Input 2: IO 10 (mV -> V)
             // IO 25 = BLE Fuel Sensor Status (32767 / 0x7FFF means sensor disconnected/error)
-            const isBleDisconnected = record.ioMap[25] === 32767 || record.ioMap[25] === 0x7FFF;
-            let rawFuel1 = record.ioMap[84] ?? (record.ioMap[270] !== undefined ? record.ioMap[270] : null) ?? (record.ioMap[9] !== undefined ? (record.ioMap[9] / 1000) : (record.ioMap[83] ?? null));
-            if (isBleDisconnected || (rawFuel1 !== null && rawFuel1 === 0 && (record.ioMap[25] !== undefined || record.ioMap[270] !== undefined))) {
-              rawFuel1 = null; // Do not log 0 ADC as valid fuel when BLE sensor is offline
-            }
-            const fuel1 = rawFuel1;
-            const fuel2 = record.ioMap[85] ?? record.ioMap[273] ?? record.ioMap[271] ?? (record.ioMap[10] !== undefined ? (record.ioMap[10] / 1000) : null);
+            const { fuel: fuel1, fuel2 } = require('./utils/teltonikaFuel').resolveTeltonikaFuel(record.ioMap);
 
             const payload = {
               imei: sessionImei,
