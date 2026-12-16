@@ -1162,7 +1162,7 @@ class ReportRepository {
   async getFuelDailyRowsForVehicle(vehicleId, startDateStr, endDateStr) {
     try {
       const r = await db.reportQuery(`
-        SELECT TO_CHAR(report_date, 'YYYY-MM-DD') AS d, start_fuel, end_fuel, consumption, total_refill, total_theft
+        SELECT TO_CHAR(report_date, 'YYYY-MM-DD') AS d, start_fuel, end_fuel, consumption, total_refill, total_theft, engine_hours
         FROM vehicle_fuel_daily
         WHERE vehicle_id = $1::uuid AND report_date >= $2::date AND report_date <= $3::date;
       `, [vehicleId, startDateStr, endDateStr]);
@@ -1174,6 +1174,7 @@ class ReportRepository {
           consumption: parseFloat(x.consumption) || 0,
           total_refill: parseFloat(x.total_refill) || 0,
           total_theft: parseFloat(x.total_theft) || 0,
+          engine_hours: parseFloat(x.engine_hours) || 0,
           days_covered: 1, refuels: [], thefts: []
         };
       }

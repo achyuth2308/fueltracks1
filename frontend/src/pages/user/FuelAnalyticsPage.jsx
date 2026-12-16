@@ -59,6 +59,7 @@ import axiosInstance from '../../api/axios';
 import { formatLocalTime, formatLocalDate } from '../../utils/dateUtils';
 import { hasVehicleFuelCapability } from '../../utils/licenseUtils';
 import { getVehicleTanksInfo } from '../../utils/tankUtils';
+import { computeFuelGraph } from '../../utils/fuelGraphLogic';
 
 // Helper to format IST strings cleanly
 // Get portal/dealer brand name for PDF headers (white-label support)
@@ -920,475 +921,45 @@ export default function FuelAnalyticsPage() {
 
     const rawFuels = sorted.map(pt => extractPointSensorFuel(pt, activeSensor, tankCapacity));
 
-    // 2. Speed-Adaptive Anti-Slosh Filter: Window 5 Median + Conditional EMA -> "Filtered Fuel Data"
-    // When stationary (speed <= 6 km/h): zero road slosh. Median tracks real refuel/drain immediately without 12-min lag.
-    // When moving (speed > 6 km/h): apply anti-slosh exponential smoothing to reject highway road ripples.
-    const filteredFuels = new Array(sorted.length).fill(null);
-    let lastEma = null;
+    const graph = computeFuelGraph(sorted, rawFuels, { tankCapacity, refuelThreshold, theftThreshold, minCalibratedLtr });
+    const { filteredFuels, normalizedFuels } = graph;
 
-    // Seed lastEma with first valid non-null fuel point in the dataset so an offline sensor doesn't initialize to 0
-    const firstValidRaw = rawFuels.find(f => f != null && f > (minCalibratedLtr || 0));
-    if (firstValidRaw != null) {
-      lastEma = firstValidRaw;
-    }
-    for (let i = 0; i < sorted.length; i++) {
-      const windowVals = [];
-      for (let w = Math.max(0, i - 2); w <= Math.min(sorted.length - 1, i + 2); w++) {
-        if (rawFuels[w] != null) windowVals.push(rawFuels[w]);
-      }
-      if (windowVals.length > 0) {
-        windowVals.sort((a, b) => a - b);
-        const median = windowVals[Math.floor(windowVals.length / 2)];
-        const spd = parseFloat(sorted[i]?.speed) || 0;
-
-        if (lastEma == null) {
-          lastEma = median;
-        } else if (spd <= 6.0) {
-          // Stationary at bunk or parked: no road slosh waves.
-          // Disconnect cliff drop guard:
-          // A stationary vehicle CANNOT drop > 35% of tank capacity in one step straight down to the calibration floor (<= minCalibratedLtr + 5).
-          // If median suddenly collapses while previous fuel was high, it is a disconnected sensor! Hold lastEma!
-          const isSuddenCollapse = (lastEma - median) > (tankCapacity * 0.35) && median <= (minCalibratedLtr + 5);
-
-          // Clamping Spike Guard:
-          // When stationary, an instantaneous 1-sample spike jumping straight to 100% tank capacity
-          // while previous baseline was far lower (< 70% tank capacity) is a sensor error/clamping glitch.
-          // Real refueling takes several minutes and rises progressively. Hold lastEma to reject the square-wave spike!
-          const isGlitchSpike = tankCapacity > 0 && lastEma < (tankCapacity * 0.70) && median >= (tankCapacity * 0.98);
-
-          if (isSuddenCollapse || isGlitchSpike) {
-            // Sensor disconnect or clamp glitch artifact: hold lastEma
-          } else if (Math.abs(median - lastEma) >= 3.0) {
-            lastEma = median;
-          } else {
-            lastEma = (0.5 * median) + (0.5 * lastEma);
-          }
-        } else {
-          // Moving on road: heavy EMA filter rejects highway liquid slosh waves
-          lastEma = (0.25 * median) + (0.75 * lastEma);
-        }
-        filteredFuels[i] = Math.max(0, Math.min(tankCapacity, Math.round(lastEma * 10) / 10));
-      } else {
-        filteredFuels[i] = lastEma;
-      }
-    }
-
-    // 3. Physical Reality Normalization (Consumption-Constrained Monotonic Curve) -> "Normalize"
-    const normalizedFuels = new Array(sorted.length).fill(null);
-    const refuelEvents = [];
-    const dropEvents = [];
     const refuelPointsMap = new Map();
     const dropPointsMap = new Map();
     const refuelIntervalMap = new Map();
     const dropIntervalMap = new Map();
-    
-    // Find initial baseline fuel
-    const firstValidFiltered = filteredFuels.find(f => f != null);
-    let currentNormalized = firstValidFiltered != null ? firstValidFiltered : 0;
-
-    // Helper: Is the vehicle STOPPED (speed=0 or GPS jitter <= 6 km/h)?
-    // Refills happen at speed=0 regardless of ignition (people fill with engine running).
-    const isStopped = (pt) => (parseFloat(pt.speed) || 0) <= 6.0;
-
-    // Helper: Is ignition OFF?
-    const isIgnOff = (pt) => !(pt.ignition === true || pt.ignition === 'true' || pt.ignition === 1);
-
-    // Helper: Is the vehicle moving (speed > 6 km/h)?
-    const isMoving = (pt) => (parseFloat(pt.speed) || 0) > 6.0;
-
-    // Pre-compute ignition-state transition pairs for slant-parking theft detection.
-    // For theft: compare avg fuel in last 5 min before ignition OFF
-    //            vs avg fuel in first 5 min after next ignition ON.
-    //            If drop >= theftThreshold AND fuel stays low after start -> real theft.
-    //            If fuel recovers after vehicle moves -> slant parking -> NOT theft.
-    const PRE_POST_WINDOW = 5 * 60 * 1000; // 5-minute observation window
-
-    const ignOffTransitionFuel = new Map(); // idx -> avg pre-park fuel
-    const ignOnTransitionFuel  = new Map(); // idx -> avg post-start fuel
-
-    for (let i = 1; i < sorted.length; i++) {
-      const prevIgnOn = sorted[i-1].ignition === true || sorted[i-1].ignition === 'true' || sorted[i-1].ignition === 1;
-      const currIgnOn = sorted[i].ignition === true || sorted[i].ignition === 'true' || sorted[i].ignition === 1;
-      const tCurr = new Date(sorted[i].device_time).getTime();
-
-      // Ignition ON -> OFF transition (parking event)
-      if (prevIgnOn && !currIgnOn) {
-        // Collect fuel values from last 5 min before this point (while engine was ON and stopped)
-        const preFuels = [];
-        for (let j = i - 1; j >= 0; j--) {
-          const tJ = new Date(sorted[j].device_time).getTime();
-          if (tCurr - tJ > PRE_POST_WINDOW) break;
-          if (filteredFuels[j] != null) preFuels.push(filteredFuels[j]);
-        }
-        if (preFuels.length > 0) {
-          const avg = preFuels.reduce((s, v) => s + v, 0) / preFuels.length;
-          ignOffTransitionFuel.set(i, avg);
-        }
-      }
-
-      // Ignition OFF -> ON transition (engine start event)
-      if (!prevIgnOn && currIgnOn) {
-        // Collect fuel values from first 5 min after this point
-        const postFuels = [];
-        for (let j = i; j < sorted.length; j++) {
-          const tJ = new Date(sorted[j].device_time).getTime();
-          if (tJ - tCurr > PRE_POST_WINDOW) break;
-          if (filteredFuels[j] != null) postFuels.push(filteredFuels[j]);
-        }
-        if (postFuels.length > 0) {
-          const avg = postFuels.reduce((s, v) => s + v, 0) / postFuels.length;
-          ignOnTransitionFuel.set(i, avg);
-        }
-      }
-    }
-
-    // Build a quick lookup: for each ignition-OFF transition, find the NEXT ignition-ON transition
-    const offToOnPairs = []; // [{offIdx, onIdx, preFuel, postFuel}]
-    const offIdxs = Array.from(ignOffTransitionFuel.keys()).sort((a,b) => a - b);
-    const onIdxs  = Array.from(ignOnTransitionFuel.keys()).sort((a,b) => a - b);
-    for (const offIdx of offIdxs) {
-      const nextOnIdx = onIdxs.find(idx => idx > offIdx);
-      if (nextOnIdx !== undefined) {
-        offToOnPairs.push({
-          offIdx,
-          onIdx: nextOnIdx,
-          preFuel: ignOffTransitionFuel.get(offIdx),
-          postFuel: ignOnTransitionFuel.get(nextOnIdx)
-        });
-      }
-    }
-
-    // Mark theft-confirmed windows: between offIdx and onIdx where drop > theftThreshold
-    // (will be checked later in the main loop)
-    const confirmedTheftWindows = new Set(); // Set of offIdx values that are real thefts
-    for (const pair of offToOnPairs) {
-      const drop = pair.preFuel - pair.postFuel;
-      if (drop >= theftThreshold) {
-        confirmedTheftWindows.add(pair.offIdx);
-      }
-    }
-
-    for (let i = 0; i < sorted.length; i++) {
-      const pt = sorted[i];
-      const rawSpeed = parseFloat(pt.speed) || 0;
-      const ign = pt.ignition === true || pt.ignition === 'true' || pt.ignition === 1;
-      const fVal = filteredFuels[i];
-
-      if (fVal != null) {
-        const diff = fVal - currentNormalized;
-        let rampHandled = false;
-
-        // ================================================================
-        // A. REFUEL DETECTION
-        // Rule: speed must be 0 (stationary, speed <= 6 km/h with GPS jitter).
-        // Ignition state doesn't matter — some drivers fill with engine running.
-        // The fuel must show a sustained RISE >= refuelThreshold.
-        // ================================================================
-        if (rawSpeed <= 6.0 && diff >= 2.0) {
-          const tStart = new Date(pt.device_time).getTime();
-          let maxRampVal = fVal;
-          let maxRampIdx = i;
-          let k = i + 1;
-
-          let firstMoveTime = null;
-
-          while (k < sorted.length) {
-            const nextPt = sorted[k];
-            const nextSpd = parseFloat(nextPt.speed) || 0;
-            const nextTime = new Date(nextPt.device_time).getTime();
-
-            // Time window: 25 minutes max for a refueling stop
-            if ((nextTime - tStart) > 25 * 60 * 1000) break;
-
-            const nextF = filteredFuels[k];
-
-            // Vehicle moved: allow up to 3 minutes of post-departure settling
-            // while the fuel curve is still rising (catches foam/EMA lag after leaving pump).
-            if (nextSpd > 6.0) {
-              if (firstMoveTime === null) firstMoveTime = nextTime;
-              if ((nextTime - firstMoveTime) > 3 * 60 * 1000) break;
-              if (nextF == null || nextF <= maxRampVal) break;
-            }
-
-            if (nextF != null && nextF > maxRampVal) {
-              maxRampVal = nextF;
-              maxRampIdx = k;
-            }
-            k++;
-          }
-
-          const cumRise = maxRampVal - currentNormalized;
-          const tEnd = new Date(sorted[maxRampIdx].device_time).getTime();
-
-          // 4-5 CONSECUTIVE PACKETS VERIFICATION:
-          // Strictly observe 4 to 5 consecutive packets instead of elapsed seconds.
-          // This eliminates discrepancies between raw and downsampled telematics packets.
-          if (cumRise >= refuelThreshold) {
-            let isStable = true;
-            let stableCount = 0;
-            const lookAhead = Math.min(sorted.length, maxRampIdx + 6);
-            for (let s = maxRampIdx + 1; s < lookAhead; s++) {
-              const sf = filteredFuels[s];
-              if (sf == null) continue;
-              if (sf < currentNormalized + (cumRise * 0.5)) {
-                isStable = false;
-                break;
-              }
-              stableCount++;
-            }
-
-            const minRequired = Math.min(4, sorted.length - 1 - maxRampIdx);
-            if (isStable && stableCount >= minRequired) {
-              rampHandled = true;
-              const refuelLiters = Math.round(cumRise * 10) / 10;
-              const durMin = Math.max(1, Math.round((tEnd - tStart) / 60000));
-              const startFuelVal = Math.round(currentNormalized * 10) / 10;
-              const endFuelVal = Math.round(maxRampVal * 10) / 10;
-
-              const startPt = pt;
-              const endPt = sorted[maxRampIdx];
-              const odoVal = endPt.odometer != null ? Math.round(Number(endPt.odometer)) : (startPt.odometer != null ? Math.round(Number(startPt.odometer)) : (selectedVehicle?.odometer ? Math.round(selectedVehicle.odometer) : '—'));
-              const latVal = endPt.lat || startPt.lat || null;
-              const lngVal = endPt.lng || startPt.lng || null;
-              const addressVal = endPt.address || startPt.address || (latVal && lngVal ? `${Number(latVal).toFixed(4)}, ${Number(lngVal).toFixed(4)}` : 'Captured Location');
-
-              const refuelObj = {
-                id: refuelEvents.length + 1,
-                startIdx: i,
-                endIdx: maxRampIdx,
-                startTime: formatIST(pt.device_time),
-                endTime: formatIST(sorted[maxRampIdx].device_time),
-                startTimeStr: formatIST(pt.device_time),
-                endTimeStr: formatIST(sorted[maxRampIdx].device_time),
-                fromTimeFull: formatFullIST(pt.device_time),
-                toTimeFull: formatFullIST(sorted[maxRampIdx].device_time),
-                startDate: formatDateIST(pt.device_time),
-                endDate: formatDateIST(sorted[maxRampIdx].device_time),
-                time: formatIST(sorted[maxRampIdx].device_time),
-                startFuel: startFuelVal,
-                endFuel: endFuelVal,
-                previousFuel: startFuelVal,
-                currentFuel: endFuelVal,
-                consumptionDuringFill: '0.00',
-                liters: refuelLiters,
-                fuelFill: refuelLiters,
-                level: endFuelVal,
-                durationMin: durMin,
-                odo: odoVal,
-                address: addressVal,
-                lat: latVal,
-                lng: lngVal
-              };
-              refuelEvents.push(refuelObj);
-              refuelPointsMap.set(maxRampIdx, refuelObj);
-
-              // Map all points in this refill interval
-              for (let fillIdx = i; fillIdx <= maxRampIdx; fillIdx++) {
-                refuelIntervalMap.set(fillIdx, refuelObj);
-                if (filteredFuels[fillIdx] != null) {
-                  currentNormalized = Math.max(currentNormalized, filteredFuels[fillIdx]);
-                }
-                normalizedFuels[fillIdx] = Math.max(0, Math.min(tankCapacity, Math.round(currentNormalized * 10) / 10));
-              }
-              currentNormalized = maxRampVal;
-              i = maxRampIdx;
-              continue;
-            }
-          }
-        }
-
-        // ================================================================
-        // B. THEFT / SIPHON DETECTION
-        // Uses pre-parking vs post-start fuel comparison to eliminate
-        // slant-parking false positives:
-        //   - Slant: parked on slope → fuel drops → vehicle moves → fuel recovers → NOT theft
-        //   - Theft: parked → fuel drops → vehicle starts → fuel stays low → REAL theft
-        //
-        // Condition: speed==0, ignition OFF, sustained drop >= theftThreshold,
-        //            AND confirmed by the pre/post ign transition pair.
-        // ================================================================
-        if (!rampHandled && rawSpeed <= 6.0 && !ign && diff <= -2.0) {
-          // Check if this point falls in a confirmed theft window
-          // (a pre/post ignition pair where the fuel drop was confirmed)
-          let isConfirmedTheft = false;
-          for (const pair of offToOnPairs) {
-            if (i >= pair.offIdx && i < pair.onIdx) {
-              if (confirmedTheftWindows.has(pair.offIdx)) {
-                isConfirmedTheft = true;
-              }
-              break;
-            }
-          }
-
-          if (isConfirmedTheft) {
-            const tStart = new Date(pt.device_time).getTime();
-            let minRampVal = fVal;
-            let minRampIdx = i;
-            let k = i + 1;
-
-            while (k < sorted.length) {
-              const nextPt = sorted[k];
-              const nextSpd = parseFloat(nextPt.speed) || 0;
-              const nextIgn = nextPt.ignition === true || nextPt.ignition === 'true' || nextPt.ignition === 1;
-              const nextTime = new Date(nextPt.device_time).getTime();
-
-              if ((nextTime - tStart) > 25 * 60 * 1000) break;
-              if (nextSpd > 6.0 || nextIgn) break; // Stop at motion or engine start
-
-              const nextF = filteredFuels[k];
-              if (nextF != null && nextF < minRampVal) {
-                minRampVal = nextF;
-                minRampIdx = k;
-              }
-              k++;
-            }
-
-            const cumDrop = currentNormalized - minRampVal;
-            const tEnd = new Date(sorted[minRampIdx].device_time).getTime();
-
-            // 4-5 CONSECUTIVE PACKETS VERIFICATION FOR THEFT:
-            if (cumDrop >= theftThreshold) {
-              let isStable = true;
-              let stableCount = 0;
-              const lookAhead = Math.min(sorted.length, minRampIdx + 6);
-              for (let s = minRampIdx + 1; s < lookAhead; s++) {
-                const sf = filteredFuels[s];
-                if (sf == null) continue;
-                if (sf > currentNormalized - (cumDrop * 0.5)) {
-                  isStable = false;
-                  break;
-                }
-                stableCount++;
-              }
-
-              const minRequired = Math.min(4, sorted.length - 1 - minRampIdx);
-              if (isStable && stableCount >= minRequired) {
-                rampHandled = true;
-                const dropLiters = Math.round(cumDrop * 10) / 10;
-                const durMin = Math.max(1, Math.round((tEnd - tStart) / 60000));
-                const startFuelVal = Math.round(currentNormalized * 10) / 10;
-                const endFuelVal = Math.round(minRampVal * 10) / 10;
-
-              const startPtTheft = pt;
-              const endPtTheft = sorted[minRampIdx];
-              const odoValTheft = endPtTheft.odometer != null ? Math.round(Number(endPtTheft.odometer)) : (startPtTheft.odometer != null ? Math.round(Number(startPtTheft.odometer)) : (selectedVehicle?.odometer ? Math.round(selectedVehicle.odometer) : '—'));
-              const latValTheft = endPtTheft.lat || startPtTheft.lat || null;
-              const lngValTheft = endPtTheft.lng || startPtTheft.lng || null;
-              const addressValTheft = endPtTheft.address || startPtTheft.address || (latValTheft && lngValTheft ? `${Number(latValTheft).toFixed(4)}, ${Number(lngValTheft).toFixed(4)}` : 'Captured Location');
-
-              const dropObj = {
-                id: dropEvents.length + 1,
-                startIdx: i,
-                endIdx: minRampIdx,
-                startTime: formatIST(pt.device_time),
-                endTime: formatIST(sorted[minRampIdx].device_time),
-                startTimeStr: formatIST(pt.device_time),
-                endTimeStr: formatIST(sorted[minRampIdx].device_time),
-                fromTimeFull: formatFullIST(pt.device_time),
-                toTimeFull: formatFullIST(sorted[minRampIdx].device_time),
-                startDate: formatDateIST(pt.device_time),
-                endDate: formatDateIST(sorted[minRampIdx].device_time),
-                time: formatIST(sorted[minRampIdx].device_time),
-                startFuel: startFuelVal,
-                endFuel: endFuelVal,
-                previousFuel: startFuelVal,
-                currentFuel: endFuelVal,
-                liters: dropLiters,
-                fuelTheft: dropLiters,
-                level: endFuelVal,
-                durationMin: durMin,
-                odo: odoValTheft,
-                address: addressValTheft,
-                lat: latValTheft,
-                lng: lngValTheft
-              };
-              dropEvents.push(dropObj);
-              dropPointsMap.set(minRampIdx, dropObj);
-
-              // Map all points in this theft interval
-              for (let fillIdx = i; fillIdx <= minRampIdx; fillIdx++) {
-                dropIntervalMap.set(fillIdx, dropObj);
-                if (filteredFuels[fillIdx] != null) {
-                  currentNormalized = Math.min(currentNormalized, filteredFuels[fillIdx]);
-                }
-                normalizedFuels[fillIdx] = Math.max(0, Math.min(tankCapacity, Math.round(currentNormalized * 10) / 10));
-              }
-              currentNormalized = minRampVal;
-              i = minRampIdx;
-              continue;
-            }
-          }
-        }
-      }
-
-        // ================================================================
-        // C. STANDARD MOTION & CONSUMPTION RULES
-        // (applied when not a verified refill or theft event)
-        // ================================================================
-        if (!rampHandled) {
-          if (rawSpeed > 6.0) {
-            // C1. VEHICLE MOVING:
-            if (diff >= refuelThreshold) {
-              // LATE CATCH: If vehicle departed bunk or sensor scrutinized data stepped up,
-              // check if the higher fuel reading is sustained over the next 5 packets (~1.5 min).
-              let sustainedCount = 0;
-              let sampleCount = 0;
-              const lookAhead = Math.min(sorted.length, i + 6);
-              for (let j = i + 1; j < lookAhead; j++) {
-                const fj = filteredFuels[j];
-                if (fj != null) {
-                  sampleCount++;
-                  if (fj >= currentNormalized + (refuelThreshold * 0.6)) {
-                    sustainedCount++;
-                  }
-                }
-              }
-              if (sampleCount === 0 || sustainedCount >= Math.ceil(sampleCount * 0.75)) {
-                // Confirmed sustained refuel level on highway -> catch up to filtered fuel
-                currentNormalized = fVal;
-              }
-              // If not sustained (road bump slosh), diff is safely rejected
-            } else if (diff < 0) {
-              // Normal consumption while moving: smooth blend rejects sharp slosh dips
-              currentNormalized = (0.88 * currentNormalized) + (0.12 * fVal);
-            }
-            // diff between 0 and refuelThreshold while moving: road slosh ripple -> silently rejected
-          } else if (ign) {
-            // C2. STOPPED + IGNITION ON (idling, genset, machinery running)
-            if (diff >= refuelThreshold) {
-              // LATE CATCH: If vehicle/machinery refueled with engine running,
-              // check if higher fuel reading is sustained over next 5 packets (~1.5 min).
-              let sustainedCount = 0;
-              let sampleCount = 0;
-              const lookAhead = Math.min(sorted.length, i + 6);
-              for (let j = i + 1; j < lookAhead; j++) {
-                const fj = filteredFuels[j];
-                if (fj != null) {
-                  sampleCount++;
-                  if (fj >= currentNormalized + (refuelThreshold * 0.6)) {
-                    sustainedCount++;
-                  }
-                }
-              }
-              if (sampleCount === 0 || sustainedCount >= Math.ceil(sampleCount * 0.75)) {
-                currentNormalized = fVal;
-              }
-            } else if (diff < 0) {
-              currentNormalized = (0.92 * currentNormalized) + (0.08 * fVal);
-            }
-          } else {
-            // C3. STOPPED + IGNITION OFF (vehicle parked)
-            // Allow gentle sensor settling convergence for small fluctuations or downward burn
-            if (diff < 0 || Math.abs(diff) < refuelThreshold) {
-              currentNormalized = (0.88 * currentNormalized) + (0.12 * fVal);
-            }
-            // diff >= refuelThreshold while parked & not confirmed theft → likely slant → ignore
-          }
-        }
-      }
-
-      normalizedFuels[i] = Math.max(0, Math.min(tankCapacity, Math.round(currentNormalized * 10) / 10));
-    }
+    const describe = (ev) => {
+      const startPt = sorted[ev.startIdx];
+      const endPt = sorted[ev.endIdx];
+      const lat = endPt.lat || startPt.lat || null;
+      const lng = endPt.lng || startPt.lng || null;
+      return {
+        ...ev,
+        startTime: formatIST(startPt.device_time),
+        endTime: formatIST(endPt.device_time),
+        startTimeStr: formatIST(startPt.device_time),
+        endTimeStr: formatIST(endPt.device_time),
+        fromTimeFull: formatFullIST(startPt.device_time),
+        toTimeFull: formatFullIST(endPt.device_time),
+        startDate: formatDateIST(startPt.device_time),
+        endDate: formatDateIST(endPt.device_time),
+        time: formatIST(endPt.device_time),
+        previousFuel: ev.startFuel,
+        currentFuel: ev.endFuel,
+        level: ev.endFuel,
+        odo: endPt.odometer != null ? Math.round(Number(endPt.odometer)) : (startPt.odometer != null ? Math.round(Number(startPt.odometer)) : (selectedVehicle?.odometer ? Math.round(selectedVehicle.odometer) : '—')),
+        address: endPt.address || startPt.address || (lat && lng ? `${Number(lat).toFixed(4)}, ${Number(lng).toFixed(4)}` : 'Captured Location'),
+        lat,
+        lng
+      };
+    };
+    const mapEvent = (ev, pointsMap, intervalMap) => {
+      pointsMap.set(ev.endIdx, ev);
+      for (let k = ev.startIdx; k <= ev.endIdx; k++) intervalMap.set(k, ev);
+      return ev;
+    };
+    const refuelEvents = graph.refuels.map(ev => mapEvent({ ...describe(ev), consumptionDuringFill: '0.00', fuelFill: ev.liters }, refuelPointsMap, refuelIntervalMap));
+    const dropEvents = graph.drops.map(ev => mapEvent({ ...describe(ev), fuelTheft: ev.liters }, dropPointsMap, dropIntervalMap));
 
     let cumulativeDist = 0;
     let maxSpd = 0;

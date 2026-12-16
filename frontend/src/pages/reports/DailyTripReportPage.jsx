@@ -225,7 +225,20 @@ const DailyTripReportPage = () => {
     vehicles
   }), [filters.vehicleId, selectedGroup, selectedGroupObj, selectedVehicle, vehicles]);
 
+  // Fuel columns appear only when at least one vehicle in the result has a fuel sensor
+  const showFuel = data.some(r => r.has_fuel);
+  const fuelCols = showFuel ? 4 : 0;
+  const fv = (v, d = 1) => (v === null || v === undefined || Number.isNaN(Number(v)) ? '-' : Number(v).toFixed(d));
+
   const columns = ['Vehicle Name', 'Date', 'Departure Time', 'Departure Lat/Lng', 'Final Arrival Time', 'Arrival Lat/Lng', 'Total Distance (km)', 'Driving Time', 'Stoppage Time', 'Total Span', 'Stops Count'];
+
+  // Must equal the keys in getExportData(): exportToPDF matches columns to row keys by name
+  const pdfColumns = [
+    ...(scopeSummary.isMulti ? ['Vehicle Name'] : []),
+    'Date', 'Departure Time', 'Final Arrival Time', 'Total Distance (km)',
+    'Driving Time (HH:MM:SS)', 'Stoppage Time (HH:MM:SS)', 'Total Span (HH:MM:SS)', 'Number of Stops',
+    ...(showFuel ? ['Start Fuel (L)', 'End Fuel (L)', 'Refill (L)', 'Theft/Drop (L)', 'Consumed (L)', 'KMPL', 'LPH'] : [])
+  ];
 
   const getExportData = () => {
     return data.map(row => ({
@@ -241,7 +254,16 @@ const DailyTripReportPage = () => {
       'Total Span (HH:MM:SS)': formatDuration(row.total_span_seconds),
       'Number of Stops': row.stops_count || 0,
       'Max Speed (km/h)': row.max_speed || 0,
-      'Avg Speed (km/h)': row.avg_speed || 0
+      'Avg Speed (km/h)': row.avg_speed || 0,
+      ...(showFuel ? {
+        'Start Fuel (L)': row.fuel ? fv(row.fuel.start_fuel) : '',
+        'End Fuel (L)': row.fuel ? fv(row.fuel.end_fuel) : '',
+        'Refill (L)': row.fuel ? fv(row.fuel.total_refill) : '',
+        'Theft/Drop (L)': row.fuel ? fv(row.fuel.total_theft) : '',
+        'Consumed (L)': row.fuel ? fv(row.fuel.consumption, 2) : '',
+        'KMPL': row.fuel ? fv(row.fuel.kmpl, 2) : '',
+        'LPH': row.fuel ? fv(row.fuel.lph, 2) : ''
+      } : {})
     }));
   };
 
@@ -385,7 +407,7 @@ const DailyTripReportPage = () => {
             </button>
 
             <button
-              onClick={() => exportToPDF(scopeSummary.isMulti ? ['Vehicle Name', 'Date', 'Departure Time', 'Final Arrival Time', 'Total Distance (km)', 'Driving Time', 'Stoppage Time', 'Total Span', 'Stops Count'] : ['Date', 'Departure Time', 'Final Arrival Time', 'Total Distance (km)', 'Driving Time', 'Stoppage Time', 'Total Span', 'Stops Count'], getExportData(), 'Day Report', 'Day_Report')}
+              onClick={() => exportToPDF(pdfColumns, getExportData(), 'Day Report', 'Day_Report')}
               disabled={data.length === 0}
               title="Download PDF Report"
               style={{
@@ -555,13 +577,16 @@ const DailyTripReportPage = () => {
                 <th style={{ padding: '8px 8px', fontWeight: 800, color: '#FFFFFF', textTransform: 'uppercase', fontSize: '11px', letterSpacing: '0.04em', textAlign: 'center', borderRight: '1px solid rgba(255,255,255,0.15)', borderTop: 'none' }}>Total Span</th>
                 <th style={{ padding: '8px 8px', fontWeight: 800, color: '#FFFFFF', textTransform: 'uppercase', fontSize: '11px', letterSpacing: '0.04em', textAlign: 'center', borderRight: '1px solid rgba(255,255,255,0.15)', borderTop: 'none' }}>Stops</th>
                 <th style={{ padding: '8px 8px', fontWeight: 800, color: '#FFFFFF', textTransform: 'uppercase', fontSize: '11px', letterSpacing: '0.04em', textAlign: 'center', borderRight: '1px solid rgba(255,255,255,0.15)', borderTop: 'none' }}>Max/Avg</th>
+                {showFuel && ['Fuel Start / End (L)', 'Refill / Theft (L)', 'Consumed (L)', 'KMPL / LPH'].map(h => (
+                  <th key={h} style={{ padding: '8px 8px', fontWeight: 800, color: '#FFFFFF', textTransform: 'uppercase', fontSize: '11px', letterSpacing: '0.04em', textAlign: 'center', borderRight: '1px solid rgba(255,255,255,0.15)', borderTop: 'none' }}>{h}</th>
+                ))}
                 <th style={{ padding: '8px 8px', fontWeight: 800, color: '#FFFFFF', textTransform: 'uppercase', fontSize: '11px', letterSpacing: '0.04em', textAlign: 'center', borderTop: 'none' }}>Breakdown</th>
               </tr>
             </thead>
             <tbody>
               {loading ? (
                 <tr>
-                  <td colSpan={scopeSummary.isMulti ? 12 : 11} style={{ padding: '30px', textAlign: 'center', color: '#64748B' }}>
+                  <td colSpan={(scopeSummary.isMulti ? 12 : 11) + fuelCols} style={{ padding: '30px', textAlign: 'center', color: '#64748B' }}>
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}>
                       <Loader2 size={16} className="animate-spin" color="#059669" />
                       <span style={{ fontSize: '12px', fontWeight: 600 }}>Analyzing daily consolidated trip records...</span>
@@ -570,7 +595,7 @@ const DailyTripReportPage = () => {
                 </tr>
               ) : data.length === 0 ? (
                 <tr>
-                  <td colSpan={scopeSummary.isMulti ? 12 : 11} style={{ padding: '30px 10px', textAlign: 'center', color: '#94A3B8' }}>
+                  <td colSpan={(scopeSummary.isMulti ? 12 : 11) + fuelCols} style={{ padding: '30px 10px', textAlign: 'center', color: '#94A3B8' }}>
                     <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '4px' }}>
                       <span style={{ fontSize: '12px', fontWeight: 600, color: '#475569' }}>No trips recorded for the selected vehicle and date range.</span>
                       <button
@@ -672,6 +697,20 @@ const DailyTripReportPage = () => {
                           <span style={{ color: '#94A3B8' }}> / </span>
                           <span style={{ fontWeight: 600, color: '#475569' }}>{row.avg_speed || 0}</span>
                         </td>
+                        {showFuel && (row.fuel ? (
+                          <>
+                            <td style={{ padding: '4px 8px', textAlign: 'center', borderRight: '1px solid #E2E8F0', whiteSpace: 'nowrap', fontSize: '11px' }}>{fv(row.fuel.start_fuel)} / {fv(row.fuel.end_fuel)}</td>
+                            <td style={{ padding: '4px 8px', textAlign: 'center', borderRight: '1px solid #E2E8F0', whiteSpace: 'nowrap', fontSize: '11px' }}>
+                              <span style={{ color: '#047857', fontWeight: 700 }}>+{fv(row.fuel.total_refill)}</span>
+                              <span style={{ color: '#94A3B8' }}> / </span>
+                              <span style={{ color: '#DC2626', fontWeight: 700 }}>-{fv(row.fuel.total_theft)}</span>
+                            </td>
+                            <td style={{ padding: '4px 8px', textAlign: 'center', borderRight: '1px solid #E2E8F0', whiteSpace: 'nowrap', fontSize: '11px' }}><strong>{fv(row.fuel.consumption, 2)}</strong></td>
+                            <td style={{ padding: '4px 8px', textAlign: 'center', borderRight: '1px solid #E2E8F0', whiteSpace: 'nowrap', fontSize: '11px' }}>{fv(row.fuel.kmpl, 2)} / {fv(row.fuel.lph, 2)}</td>
+                          </>
+                        ) : (
+                          [0, 1, 2, 3].map(k => <td key={k} style={{ padding: '4px 8px', textAlign: 'center', borderRight: '1px solid #E2E8F0', whiteSpace: 'nowrap', fontSize: '11px' }}>-</td>)
+                        ))}
                         <td style={{ padding: '4px 6px', textAlign: 'center', whiteSpace: 'nowrap' }}>
                           <button
                             onClick={() => toggleRow(rowKey)}
@@ -699,7 +738,7 @@ const DailyTripReportPage = () => {
                       {/* Expanded Drawer: Clean Excel-format Intermediate Timeline */}
                       {isExpanded && row.timeline && (
                         <tr>
-                          <td colSpan="11" style={{ padding: '8px 14px', background: '#F8FAFC', borderBottom: '1px solid #CBD5E1' }}>
+                          <td colSpan={11 + fuelCols} style={{ padding: '8px 14px', background: '#F8FAFC', borderBottom: '1px solid #CBD5E1' }}>
                             <div style={{ fontSize: '11px', fontWeight: 800, color: '#0F172A', marginBottom: '6px', display: 'flex', alignItems: 'center', gap: '6px' }}>
                               <Activity size={13} color="#10B981" />
                               <span>Intermediate Stops & Stoppages for {formatLocalDate(row.date)} ({row.vehicle_name})</span>

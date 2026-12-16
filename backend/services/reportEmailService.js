@@ -1,6 +1,7 @@
 'use strict';
 
 const nodemailer = require('nodemailer');
+const PDFDocument = require('pdfkit');
 const env = require('../config/env');
 
 let transporter = null;
@@ -22,85 +23,110 @@ function getTransporter() {
   return transporter;
 }
 
-function escapeCsv(val) {
-  if (val === null || val === undefined) return '';
-  const str = String(val);
-  if (str.includes(',') || str.includes('"') || str.includes('\n')) {
-    return `"${str.replace(/"/g, '""')}"`;
-  }
-  return str;
-}
-
 function formatDuration(seconds) {
   const sec = Math.max(0, parseInt(seconds, 10) || 0);
   const h = Math.floor(sec / 3600);
   const m = Math.floor((sec % 3600) / 60);
   return `${h}h ${m}m`;
 }
+// Day Consolidated PDF (read-only, unlike CSV), drawn as a bordered table.
+// One row per vehicle; fuel columns (incl. KMPL / LPH) filled only for vehicles with a fuel sensor.
+// stopsByVehicle: Map(vehicle_id -> [{ start_time, end_time, duration_seconds, address }]) feeds the stoppage table.
+function buildDayConsolidatedPdf({ rows, fuelRows, orgName, displayDate, stopsByVehicle = new Map() }) {
+  const fuelIds = new Set(fuelRows);
+  const anyFuel = fuelRows.length > 0;
+  const num = (v) => (v !== null && v !== undefined && Number.isFinite(parseFloat(v)) ? parseFloat(v).toFixed(2) : '');
+  const fmtTime = (t) => new Date(t).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false });
 
-function buildVehicleConsolidatedCsv(rows) {
-  const headers = [
-    'Vehicle Number',
-    'Distance (km)',
-    'Running Time',
-    'Idle Time',
-    'Stoppage Time',
-    'Max Speed (km/h)',
-  ];
-  const lines = [headers.join(',')];
+  const summaryHeaders = ['Vehicle', 'Distance (km)', 'Running', 'Idle', 'Stoppage', 'Max Speed', 'Stops'];
+  if (anyFuel) summaryHeaders.push('Start Fuel (L)', 'End Fuel (L)', 'Refill (L)', 'Theft/Drop (L)', 'Consumed (L)', 'KMPL', 'LPH');
+  const summaryRows = rows.map((r) => {
+    const line = [
+      r.vehicle_number || r.registration_number || r.imei || r.vehicle_id,
+      Number(r.distance_travelled || 0).toFixed(2),
+      formatDuration(r.running_seconds || r.moving_seconds || 0),
+      formatDuration(r.idle_seconds || 0),
+      formatDuration(r.stoppage_seconds || r.stopped_seconds || 0),
+      r.max_speed || 0,
+      (stopsByVehicle.get(r.vehicle_id) || []).length,
+    ];
+    if (anyFuel) {
+      line.push(...(fuelIds.has(r)
+        ? [num(r.start_fuel), num(r.end_fuel), num(r.total_refill || 0), num(r.total_theft || 0), num(r.consumption || 0), num(r.kmpl), num(r.lph)]
+        : ['', '', '', '', '', '', '']));
+    }
+    return line.map(String);
+  });
 
-  for (const r of rows) {
-    lines.push([
-      escapeCsv(r.vehicle_number || r.registration_number || r.imei || r.vehicle_id),
-      escapeCsv(Number(r.distance_travelled || 0).toFixed(2)),
-      escapeCsv(formatDuration(r.running_seconds || r.moving_seconds || 0)),
-      escapeCsv(formatDuration(r.idle_seconds || 0)),
-      escapeCsv(formatDuration(r.stoppage_seconds || r.stopped_seconds || 0)),
-      escapeCsv(r.max_speed || 0),
-    ].join(','));
-  }
+  // Each vehicle's stops sit right under its row as full-width, indented sub-rows (a PDF cannot have a real dropdown)
+  const tableBody = [];
+  rows.forEach((r, idx) => {
+    tableBody.push(summaryRows[idx]);
+    (stopsByVehicle.get(r.vehicle_id) || []).forEach((s, i) => tableBody.push({
+      full: `Stop ${i + 1}:  ${fmtTime(s.start_time)} to ${fmtTime(s.end_time)}  (${formatDuration(s.duration_seconds)})  -  ${s.address || ''}`,
+    }));
+  });
 
-  return lines.join('\n');
-}
+  return new Promise((resolve, reject) => {
+    const doc = new PDFDocument({ size: 'A4', layout: 'landscape', margin: 30 });
+    const chunks = [];
+    doc.on('data', (c) => chunks.push(c));
+    doc.on('end', () => resolve(Buffer.concat(chunks)));
+    doc.on('error', reject);
 
-function buildFuelConsolidatedCsv(rows) {
-  const headers = [
-    'Vehicle Number',
-    'Start Fuel (L)',
-    'End Fuel (L)',
-    'Total Refill (L)',
-    'Total Theft/Drop (L)',
-    'Fuel Consumed (L)',
-    'Distance (km)',
-  ];
-  const lines = [headers.join(',')];
+    const left = doc.page.margins.left;
+    const width = doc.page.width - left - doc.page.margins.right;
+    const bottom = doc.page.height - doc.page.margins.bottom;
+    const pad = 3;
+    let y = 30;
 
-  for (const r of rows) {
-    const startF = parseFloat(r.start_fuel);
-    const endF = parseFloat(r.end_fuel);
-    const refill = parseFloat(r.total_refill) || 0;
-    const theft = parseFloat(r.total_theft) || 0;
-    const consumed = Number(r.consumption || 0).toFixed(2); // same figure the app's report shows
+    const title = (text, size) => {
+      doc.font('Helvetica-Bold').fontSize(size).fillColor('#0f172a').text(text, left, y, { lineBreak: false });
+      y += size + 8;
+    };
 
-    lines.push([
-      escapeCsv(r.vehicle_number || r.registration_number || r.imei || r.vehicle_id),
-      escapeCsv(isNaN(startF) ? '0.00' : startF.toFixed(2)),
-      escapeCsv(isNaN(endF) ? '0.00' : endF.toFixed(2)),
-      escapeCsv(refill.toFixed(2)),
-      escapeCsv(theft.toFixed(2)),
-      escapeCsv(consumed),
-      escapeCsv(Number(r.distance_travelled || 0).toFixed(2)),
-    ].join(','));
-  }
+    // Draws a table with a border around every cell; the header row repeats on each new page.
+    const drawTable = (headers, body, widthShares) => {
+      const total = widthShares.reduce((a, b) => a + b, 0);
+      const widths = widthShares.map((w) => (w / total) * width);
+      const xs = widths.map((_, i) => left + widths.slice(0, i).reduce((a, b) => a + b, 0));
+      const drawRow = (cells, bold) => {
+        doc.font(bold ? 'Helvetica-Bold' : 'Helvetica').fontSize(7.5);
+        if (!Array.isArray(cells)) { // stop sub-row: one indented cell across the whole table
+          const indent = 14;
+          const fh = doc.heightOfString(cells.full, { width: width - indent - pad * 2 }) + pad * 2;
+          if (y + fh > bottom) { doc.addPage(); y = 30; drawRow(headers, true); }
+          doc.rect(left, y, width, fh).fill('#f1f5f9');
+          doc.lineWidth(0.5).strokeColor('#64748b').rect(left, y, width, fh).stroke();
+          doc.fillColor('#334155').text(cells.full, left + indent, y + pad, { width: width - indent - pad * 2 });
+          y += fh;
+          return;
+        }
+        const h = Math.max(...cells.map((c, i) => doc.heightOfString(c, { width: widths[i] - pad * 2 }))) + pad * 2;
+        if (y + h > bottom) { doc.addPage(); y = 30; if (!bold) drawRow(headers, true); }
+        cells.forEach((c, i) => {
+          if (bold) doc.rect(xs[i], y, widths[i], h).fill('#e2e8f0');
+          doc.lineWidth(0.5).strokeColor('#64748b').rect(xs[i], y, widths[i], h).stroke();
+          doc.fillColor('#0f172a').text(c, xs[i] + pad, y + pad, { width: widths[i] - pad * 2 });
+        });
+        y += h;
+      };
+      drawRow(headers, true);
+      body.forEach((r) => drawRow(r, false));
+    };
 
-  return lines.join('\n');
+    title(`Day Consolidated Report - ${orgName}`, 14);
+    doc.font('Helvetica').fontSize(10).fillColor('#475569').text(displayDate, left, y - 2, { lineBreak: false });
+    y += 16;
+    drawTable(summaryHeaders, tableBody, anyFuel ? [2.2, 1.1, 1, 1, 1, 1, 0.8, 1.1, 1.1, 1, 1.2, 1.1, 0.9, 0.9] : [3, 1.3, 1.2, 1.2, 1.2, 1.2, 1]);
+    doc.end();
+  });
 }
 
 const ReportEmailService = {
   /**
    * Send daily consolidated report email to a customer.
-   * Always attaches Vehicle Consolidated Report.
-   * If hasFuelSensor is true, also attaches Fuel Consolidated Report.
+   * Attaches one Day Consolidated Report: vehicle columns, plus fuel columns when any vehicle has a fuel sensor.
    */
   async sendConsolidatedReportEmail({
     toEmails,
@@ -109,6 +135,7 @@ const ReportEmailService = {
     displayDate,
     vehicleRows = [],
     fuelRows = [],
+    stopsByVehicle = new Map(),
     hasFuelSensor = false,
   }) {
     if (!env.SMTP_USER || !env.SMTP_PASS) {
@@ -124,23 +151,13 @@ const ReportEmailService = {
     const totalDistance = vehicleRows.reduce((sum, r) => sum + (parseFloat(r.distance_travelled) || 0), 0);
     const attachments = [
       {
-        filename: `Vehicle_Consolidated_Report_${dateKey}.csv`,
-        content: buildVehicleConsolidatedCsv(vehicleRows),
-        contentType: 'text/csv',
+        filename: `Day_Consolidated_Report_${dateKey}.pdf`,
+        content: await buildDayConsolidatedPdf({ rows: vehicleRows, fuelRows, orgName, displayDate, stopsByVehicle }),
+        contentType: 'application/pdf',
       },
     ];
 
-    if (hasFuelSensor && fuelRows.length > 0) {
-      attachments.push({
-        filename: `Fuel_Consolidated_Report_${dateKey}.csv`,
-        content: buildFuelConsolidatedCsv(fuelRows),
-        contentType: 'text/csv',
-      });
-    }
-
-    const reportListHtml = hasFuelSensor && fuelRows.length > 0
-      ? '<li><strong>Vehicle Consolidated Report</strong> (CSV)</li><li><strong>Fuel Consolidated Report</strong> (CSV)</li>'
-      : '<li><strong>Vehicle Consolidated Report</strong> (CSV)</li>';
+    const reportListHtml = '<li><strong>Day Consolidated Report</strong> (PDF)</li>';
 
     const html = `
 <!DOCTYPE html>
@@ -183,9 +200,7 @@ const ReportEmailService = {
 </body>
 </html>`;
 
-    const subject = hasFuelSensor && fuelRows.length > 0
-      ? `FuelTracks Daily Report (${displayDate}) - Vehicle & Fuel Consolidated | ${orgName}`
-      : `FuelTracks Daily Report (${displayDate}) - Vehicle Consolidated | ${orgName}`;
+    const subject = `FuelTracks Day Consolidated Report (${displayDate}) | ${orgName}`;
 
     const info = await getTransporter().sendMail({
       from: env.REPORT_EMAIL_FROM || env.SMTP_USER,
@@ -200,4 +215,5 @@ const ReportEmailService = {
   },
 };
 
+ReportEmailService.buildDayConsolidatedPdf = buildDayConsolidatedPdf; // exposed for tests
 module.exports = ReportEmailService;

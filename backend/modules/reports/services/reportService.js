@@ -95,7 +95,7 @@ class ReportService {
     const placeholders = vehicleIds.map((_, i) => `$${i + 1}`).join(',');
     const query = `
       SELECT v.id, v.name, v.plate, o.name as org_name,
-             v.driver_name, v.driver_phone,
+             v.driver_name, v.driver_phone, v.model, v.metadata,
              v.metadata->>'odometerReading' as baseline,
              v.metadata->>'odometerSnapshot' as snapshot
       FROM vehicles v
@@ -133,13 +133,38 @@ class ReportService {
     const allDailyTrips = await this._batchVehicles(vehicleIds, 6, async (vId) => {
       const dailyTrips = await reportRepository.getDailyTrips(vId, startDate, endDate);
       const vInfo = vehicleDetails[vId] || {};
-      return dailyTrips.map(dt => ({
-        ...dt,
-        vehicle_id: vId,
-        vehicle_name: vInfo.name,
-        plate: vInfo.plate,
-        org_name: vInfo.org_name
-      }));
+
+      // Fuel columns only for vehicles with a fuel sensor; the Day Report lists closed days only,
+      // so the stored per-day fuel rows (same numbers as the consolidated report) are enough.
+      const hasFuel = fuelFilterEngine.hasFuelCapability(vInfo);
+      let fuelByDate = {};
+      if (hasFuel && dailyTrips.length > 0) {
+        const dates = dailyTrips.map(d => d.date).sort();
+        fuelByDate = await reportRepository.getFuelDailyRowsForVehicle(vId, dates[0], dates[dates.length - 1]);
+      }
+      const r2 = (n) => Math.round(n * 100) / 100;
+
+      return dailyTrips.map(dt => {
+        const f = fuelByDate[dt.date];
+        const fuel = hasFuel && f ? {
+          start_fuel: f.start_fuel,
+          end_fuel: f.end_fuel,
+          total_refill: f.total_refill,
+          total_theft: f.total_theft,
+          consumption: f.consumption,
+          kmpl: f.consumption > 0 && dt.total_distance > 0 ? r2(dt.total_distance / f.consumption) : null,
+          lph: f.consumption > 0 && f.engine_hours > 0 ? r2(f.consumption / f.engine_hours) : null,
+        } : null;
+        return {
+          ...dt,
+          vehicle_id: vId,
+          vehicle_name: vInfo.name,
+          plate: vInfo.plate,
+          org_name: vInfo.org_name,
+          has_fuel: hasFuel,
+          fuel
+        };
+      });
     });
     return allDailyTrips.sort((a, b) => new Date(b.date) - new Date(a.date));
   }

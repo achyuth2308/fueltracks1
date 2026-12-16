@@ -162,7 +162,20 @@ const AdminController = {
   async updateOrg(req, res, next) {
     try {
       const { id } = req.params;
-      const { name, type, parentId, address, phone, isActive, contactPerson, email, assignedUserIds, settings } = req.body;
+      const { name, type, parentId, address, phone, isActive, contactPerson, email, assignedUserIds, settings, shiftStart, shiftEnd, emailReportsEnabled } = req.body;
+
+      // Report shift: both times as HH:MM, or both empty (= default full day)
+      if (shiftStart !== undefined || shiftEnd !== undefined) {
+        const hhmm = /^([01]\d|2[0-3]):[0-5]\d$/;
+        const valid = (!shiftStart && !shiftEnd) || (hhmm.test(shiftStart || '') && hhmm.test(shiftEnd || ''));
+        if (!valid) {
+          return res.status(400).json({
+            success: false,
+            error: 'Shift start and end must both be set as HH:MM, or both left empty.',
+            code: 'INVALID_SHIFT'
+          });
+        }
+      }
 
       // Fetch old org
       const oldOrg = await OrgModel.findById(id);
@@ -219,7 +232,10 @@ const AdminController = {
         isActive,
         contactPerson,
         email,
-        settings
+        settings,
+        shiftStart,
+        shiftEnd,
+        emailReportsEnabled
       });
 
       if (redis) {

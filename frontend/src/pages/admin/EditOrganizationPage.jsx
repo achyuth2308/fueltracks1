@@ -283,6 +283,9 @@ const EditOrganizationPage = () => {
 
   // Shift Timing Configuration
   const [shiftDetails, setShiftDetails] = useState('NO');
+  const [shiftStart, setShiftStart] = useState('');
+  const [shiftEnd, setShiftEnd] = useState('');
+  const [emailReports, setEmailReports] = useState('NO');
 
   // Reports Timing Configuration
   const [reportsDetails, setReportsDetails] = useState('NO');
@@ -383,6 +386,9 @@ const EditOrganizationPage = () => {
 
           // Shift Timing Configuration
           setShiftDetails(s.shift_details || 'NO');
+          setShiftStart(org.shift_start ? String(org.shift_start).slice(0, 5) : '');
+          setShiftEnd(org.shift_end ? String(org.shift_end).slice(0, 5) : '');
+          setEmailReports(org.email_reports_enabled ? 'YES' : 'NO');
 
           // Reports Timing Configuration
           setReportsDetails(s.reports_details || 'NO');
@@ -427,6 +433,9 @@ const EditOrganizationPage = () => {
       email: email.trim(),
       phone: phone.trim(),
       address: description.trim(),
+      shiftStart,
+      shiftEnd,
+      emailReportsEnabled: emailReports === 'YES',
       settings: {
         description: description.trim(),
         fleetos_email: fleetosEmail.trim(),
@@ -1149,6 +1158,27 @@ const EditOrganizationPage = () => {
             active={shiftDetails}
             onChange={setShiftDetails}
           />
+          <PillToggle
+            label="Daily Email Report"
+            tooltip="Email the Day Consolidated report after each shift (or each day if no shift is set)"
+            active={emailReports}
+            onChange={setEmailReports}
+          />
+          <InputField
+            label="Shift Start (IST)"
+            type="time"
+            value={shiftStart}
+            onChange={e => setShiftStart(e.target.value)}
+          />
+          <InputField
+            label="Shift End (IST)"
+            type="time"
+            value={shiftEnd}
+            onChange={e => setShiftEnd(e.target.value)}
+          />
+          <div style={{ gridColumn: '1 / -1', fontSize: '12px', color: '#64748b' }}>
+            Leave both empty for the default report: previous day, 12:00 AM to 12:00 AM. An end time earlier than the start means the shift crosses midnight.
+          </div>
         </div>
 
         {/* ============================================================ */}

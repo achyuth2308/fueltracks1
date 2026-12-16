@@ -195,7 +195,7 @@ const OrgModel = {
   /**
    * Update organization
    */
-  async update(orgId, { name, type, parentId, address, phone, isActive, contactPerson, email, settings }) {
+  async update(orgId, { name, type, parentId, address, phone, isActive, contactPerson, email, settings, shiftStart, shiftEnd, emailReportsEnabled }) {
     const fields = [];
     const values = [];
     let paramIndex = 1;
@@ -208,6 +208,9 @@ const OrgModel = {
     if (contactPerson !== undefined) { fields.push(`contact_person = $${paramIndex++}`); values.push(contactPerson || null); }
     if (email !== undefined) { fields.push(`email = $${paramIndex++}`); values.push(email || null); }
     if (isActive !== undefined) { fields.push(`is_active = $${paramIndex++}`); values.push(isActive); }
+    if (shiftStart !== undefined) { fields.push(`shift_start = $${paramIndex++}`); values.push(shiftStart || null); }
+    if (shiftEnd !== undefined) { fields.push(`shift_end = $${paramIndex++}`); values.push(shiftEnd || null); }
+    if (emailReportsEnabled !== undefined) { fields.push(`email_reports_enabled = $${paramIndex++}`); values.push(!!emailReportsEnabled); }
     if (settings !== undefined) { fields.push(`settings = $${paramIndex++}`); values.push(typeof settings === 'string' ? settings : JSON.stringify(settings)); }
 
     if (fields.length === 0) return null;
