@@ -373,7 +373,13 @@ const OverspeedingReportPage = () => {
             </button>
 
             <button
-              onClick={() => exportToPDF(columns, getExportData(), 'Overspeeding Report', 'overspeeding_report')}
+              onClick={() => exportToPDF(columns, getExportData(), 'Overspeeding Report', 'overspeeding_report', [
+                { label: 'Vehicle Name', value: scopeSummary.nameLabel },
+                { label: 'Total Overspeed Events', value: `${data.length} violations (Limit: ${speedLimit} km/h)` },
+                { label: 'From Date', value: startDate },
+                { label: 'To Date', value: endDate },
+                { label: 'Vehicle Id', value: scopeSummary.idLabel },
+              ])}
               disabled={data.length === 0}
               title="Download PDF Report"
               style={{
@@ -470,35 +476,20 @@ const OverspeedingReportPage = () => {
               {/* Row 1 */}
               <tr style={{ borderBottom: '1px solid #CBD5E1' }}>
                 <td style={{ width: '14%', padding: '5px 8px', fontWeight: 800, color: '#F8FAFC', background: '#1E293B', borderRight: '1px solid #334155', textTransform: 'uppercase', fontSize: '10.5px', letterSpacing: '0.03em' }}>
-                  Vehicle Group
-                </td>
-                <td style={{ width: '36%', padding: '5px 8px', fontWeight: 700, color: '#0F172A', borderRight: '1px solid #CBD5E1' }}>
-                  {scopeSummary.groupLabel}
-                </td>
-                <td style={{ width: '14%', padding: '5px 8px', fontWeight: 800, color: '#F8FAFC', background: '#1E293B', borderRight: '1px solid #334155', textTransform: 'uppercase', fontSize: '10.5px', letterSpacing: '0.03em' }}>
                   Vehicle Name
                 </td>
-                <td style={{ width: '36%', padding: '5px 8px', fontWeight: 700, color: '#0F172A' }}>
+                <td style={{ width: '36%', padding: '5px 8px', fontWeight: 700, color: '#0F172A', borderRight: '1px solid #CBD5E1' }}>
                   {scopeSummary.nameLabel}
+                </td>
+                <td style={{ width: '14%', padding: '5px 8px', fontWeight: 800, color: '#F8FAFC', background: '#1E293B', borderRight: '1px solid #334155', textTransform: 'uppercase', fontSize: '10.5px', letterSpacing: '0.03em' }}>
+                  Total Overspeed Events
+                </td>
+                <td style={{ width: '36%', padding: '5px 8px', fontWeight: 800, color: data.length > 0 ? '#DC2626' : '#059669' }}>
+                  {data.length} violations (Limit: {speedLimit} km/h)
                 </td>
               </tr>
               {/* Row 2 */}
               <tr style={{ borderBottom: '1px solid #CBD5E1' }}>
-                <td style={{ padding: '5px 8px', fontWeight: 800, color: '#F8FAFC', background: '#1E293B', borderRight: '1px solid #334155', textTransform: 'uppercase', fontSize: '10.5px', letterSpacing: '0.03em' }}>
-                  Vehicle Id
-                </td>
-                <td style={{ padding: '5px 8px', fontWeight: 700, color: '#0F172A', borderRight: '1px solid #CBD5E1', fontFamily: 'monospace' }}>
-                  {scopeSummary.idLabel}
-                </td>
-                <td style={{ padding: '5px 8px', fontWeight: 800, color: '#F8FAFC', background: '#1E293B', borderRight: '1px solid #334155', textTransform: 'uppercase', fontSize: '10.5px', letterSpacing: '0.03em' }}>
-                  Total Overspeed Events
-                </td>
-                <td style={{ padding: '5px 8px', fontWeight: 800, color: data.length > 0 ? '#DC2626' : '#059669' }}>
-                  {data.length} violations (Limit: {speedLimit} km/h)
-                </td>
-              </tr>
-              {/* Row 3 */}
-              <tr>
                 <td style={{ padding: '5px 8px', fontWeight: 800, color: '#F8FAFC', background: '#1E293B', borderRight: '1px solid #334155', textTransform: 'uppercase', fontSize: '10.5px', letterSpacing: '0.03em' }}>
                   From Date
                 </td>
@@ -510,6 +501,15 @@ const OverspeedingReportPage = () => {
                 </td>
                 <td style={{ padding: '5px 8px', color: '#0F172A', fontWeight: 600 }}>
                   {endDate}
+                </td>
+              </tr>
+              {/* Row 3 */}
+              <tr>
+                <td style={{ padding: '5px 8px', fontWeight: 800, color: '#F8FAFC', background: '#1E293B', borderRight: '1px solid #334155', textTransform: 'uppercase', fontSize: '10.5px', letterSpacing: '0.03em' }}>
+                  Vehicle Id
+                </td>
+                <td colSpan={3} style={{ padding: '5px 8px', fontWeight: 700, color: '#0F172A', fontFamily: 'monospace' }}>
+                  {scopeSummary.idLabel}
                 </td>
               </tr>
             </tbody>

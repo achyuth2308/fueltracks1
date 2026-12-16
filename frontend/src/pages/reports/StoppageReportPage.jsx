@@ -389,7 +389,13 @@ const StoppageReportPage = () => {
             </button>
 
             <button
-              onClick={() => exportToPDF(columns, getExportData(), 'Stoppage Report', 'stoppage_report')}
+              onClick={() => exportToPDF(columns, getExportData(), 'Stoppage Report', 'stoppage_report', [
+                { label: 'Vehicle Name', value: scopeSummary.nameLabel },
+                { label: 'Total Idle / Stoppage', value: `Idle: ${summaryMetrics.idleFormatted} (~${summaryMetrics.idleFuelWasted} L) | Parked: ${summaryMetrics.parkedFormatted}` },
+                { label: 'From Date', value: startDate },
+                { label: 'To Date', value: endDate },
+                { label: 'Vehicle Id', value: scopeSummary.idLabel },
+              ])}
               disabled={filteredData.length === 0}
               title="Download PDF Report"
               style={{
@@ -484,35 +490,20 @@ const StoppageReportPage = () => {
               {/* Row 1 */}
               <tr style={{ borderBottom: '1px solid #E2E8F0' }}>
                 <td style={{ width: '14%', padding: '5px 8px', fontWeight: 800, color: '#064E3B', background: '#ECFDF5', borderRight: '1px solid #E2E8F0', textTransform: 'uppercase', fontSize: '10.5px', letterSpacing: '0.03em' }}>
-                  Vehicle Group
-                </td>
-                <td style={{ width: '36%', padding: '5px 8px', fontWeight: 700, color: '#0F172A', borderRight: '1px solid #E2E8F0' }}>
-                  {scopeSummary.groupLabel}
-                </td>
-                <td style={{ width: '14%', padding: '5px 8px', fontWeight: 800, color: '#064E3B', background: '#ECFDF5', borderRight: '1px solid #E2E8F0', textTransform: 'uppercase', fontSize: '10.5px', letterSpacing: '0.03em' }}>
                   Vehicle Name
                 </td>
-                <td style={{ width: '36%', padding: '5px 8px', fontWeight: 700, color: '#0F172A' }}>
+                <td style={{ width: '36%', padding: '5px 8px', fontWeight: 700, color: '#0F172A', borderRight: '1px solid #E2E8F0' }}>
                   {scopeSummary.nameLabel}
+                </td>
+                <td style={{ width: '14%', padding: '5px 8px', fontWeight: 800, color: '#064E3B', background: '#ECFDF5', borderRight: '1px solid #E2E8F0', textTransform: 'uppercase', fontSize: '10.5px', letterSpacing: '0.03em' }}>
+                  Total Idle / Stoppage
+                </td>
+                <td style={{ width: '36%', padding: '5px 8px', fontWeight: 700, color: '#059669' }}>
+                  Idle: {summaryMetrics.idleFormatted} (~{summaryMetrics.idleFuelWasted} L) | Parked: {summaryMetrics.parkedFormatted}
                 </td>
               </tr>
               {/* Row 2 */}
               <tr style={{ borderBottom: '1px solid #E2E8F0' }}>
-                <td style={{ padding: '5px 8px', fontWeight: 800, color: '#064E3B', background: '#ECFDF5', borderRight: '1px solid #E2E8F0', textTransform: 'uppercase', fontSize: '10.5px', letterSpacing: '0.03em' }}>
-                  Vehicle Id
-                </td>
-                <td style={{ padding: '5px 8px', fontWeight: 700, color: '#0F172A', borderRight: '1px solid #E2E8F0', fontFamily: 'monospace' }}>
-                  {scopeSummary.idLabel}
-                </td>
-                <td style={{ padding: '5px 8px', fontWeight: 800, color: '#064E3B', background: '#ECFDF5', borderRight: '1px solid #E2E8F0', textTransform: 'uppercase', fontSize: '10.5px', letterSpacing: '0.03em' }}>
-                  Total Idle / Stoppage
-                </td>
-                <td style={{ padding: '5px 8px', fontWeight: 700, color: '#059669' }}>
-                  Idle: {summaryMetrics.idleFormatted} (~{summaryMetrics.idleFuelWasted} L) | Parked: {summaryMetrics.parkedFormatted}
-                </td>
-              </tr>
-              {/* Row 3 */}
-              <tr>
                 <td style={{ padding: '5px 8px', fontWeight: 800, color: '#064E3B', background: '#ECFDF5', borderRight: '1px solid #E2E8F0', textTransform: 'uppercase', fontSize: '10.5px', letterSpacing: '0.03em' }}>
                   From Date
                 </td>
@@ -524,6 +515,15 @@ const StoppageReportPage = () => {
                 </td>
                 <td style={{ padding: '5px 8px', color: '#0F172A', fontWeight: 600 }}>
                   {endDate}
+                </td>
+              </tr>
+              {/* Row 3 */}
+              <tr>
+                <td style={{ padding: '5px 8px', fontWeight: 800, color: '#064E3B', background: '#ECFDF5', borderRight: '1px solid #E2E8F0', textTransform: 'uppercase', fontSize: '10.5px', letterSpacing: '0.03em' }}>
+                  Vehicle Id
+                </td>
+                <td colSpan={3} style={{ padding: '5px 8px', fontWeight: 700, color: '#0F172A', fontFamily: 'monospace' }}>
+                  {scopeSummary.idLabel}
                 </td>
               </tr>
             </tbody>

@@ -51,7 +51,8 @@ const Sidebar = ({ isOpen, toggleMobileSidebar, vehicles = [] }) => {
   const isCustomer = user?.role === 'customer';
   const isSuperAdminOrDealer = user?.role === 'superadmin' || user?.role === 'dealer';
 
-  const collapsed = !isOpen;
+  const [isHovered, setIsHovered] = useState(false);
+  const collapsed = !isOpen && !isHovered;
 
   const [brandProfile, setBrandProfile] = useState(null);
   const [activeFlyoutItem, setActiveFlyoutItem] = useState(null);
@@ -438,6 +439,8 @@ const Sidebar = ({ isOpen, toggleMobileSidebar, vehicles = [] }) => {
       )}
 
       <aside
+        onMouseEnter={() => setIsHovered(true)}
+        onMouseLeave={() => setIsHovered(false)}
         style={isCustomer ? {
           background: '#F8FAFC',
           borderRight: '1px solid #E2E8F0',
