@@ -16,7 +16,7 @@ const AddressCell = ({ lat, lng }) => {
   }, [lat, lng]);
   return <span>{addr}</span>;
 };
-import { Search, Loader2, Calendar, FileSpreadsheet, FileText, Download, Play } from 'lucide-react';
+import { Search, X, ChevronDown, Loader2, Calendar, FileSpreadsheet, FileText, Download, Play } from 'lucide-react';
 import axiosInstance from '../../api/axios';
 import { exportToExcel, exportToPDF, exportToCSV } from '../../utils/exportUtils';
 import * as vehicleApi from '../../api/vehicleApi';
@@ -205,9 +205,11 @@ const DailyDistanceReportPage = () => {
     return data.reduce((acc, row) => acc + (Number(row.distance_travelled) || 0), 0);
   }, [data]);
 
-  const columns = ['#', 'Vehicle Name', 'Org', 'Date', 'Start Odometer', 'End Odometer', 'Distance (km)', 'Points Logged'];
+  const columns = ['#', 'Date', 'Vehicle Name', 'Start Odometer', 'End Odometer', 'Distance Travelled (km)', 'Start Location', 'End Location', 'Link'];
 
   // ── Single day: one row per vehicle. Date range: ONE combined row per vehicle (expandable to its days). ──
+  const [vehicleSearch, setVehicleSearch] = useState('');
+  const [showVehicleDropdown, setShowVehicleDropdown] = useState(false);
   const isRange = !!startDate && !!endDate && startDate !== endDate;
   const [expandedKeys, setExpandedKeys] = useState(() => new Set());
   const toggleExpanded = (key) => setExpandedKeys(prev => {
@@ -260,32 +262,47 @@ const DailyDistanceReportPage = () => {
         rows: [...asc].reverse(), // newest day first, like the single-day view
       });
     });
-    return out.sort((a, b) => String(a.vehicle_name || '').localeCompare(String(b.vehicle_name || '')));
-  }, [data, isRange]);
+    const q = vehicleSearch.trim().toLowerCase();
+    return out
+      .filter(g => !q || String(g.vehicle_name || '').toLowerCase().includes(q))
+      .sort((a, b) => String(a.vehicle_name || '').localeCompare(String(b.vehicle_name || '')));
+  }, [data, isRange, vehicleSearch]);
 
-  const getExportData = () => {
-    if (isRange) {
-      return groupedRows.map((g, idx) => ({
-        '#': idx + 1,
-        'Vehicle Name': g.vehicle_name || selectedVehicle?.name || '-',
-        'Org': g.org_name || selectedVehicle?.group_name || '-',
-        'Date': `${formatLocalDate(g.fromDate)} to ${formatLocalDate(g.toDate)} (${g.days} day${g.days === 1 ? '' : 's'})`,
-        'Start Odometer': g.start_odometer || 0,
-        'End Odometer': g.end_odometer || 0,
-        'Distance (km)': g.distance || 0,
-        'Points Logged': g.point_count || 0
-      }));
+  const resolveExportAddress = async (lat, lng) => {
+    if (lat == null || lng == null) return '-';
+    try {
+      const addr = await getAddressFromCoordinates(lat, lng);
+      return addr || `${Number(lat).toFixed(4)}, ${Number(lng).toFixed(4)}`;
+    } catch {
+      return `${Number(lat).toFixed(4)}, ${Number(lng).toFixed(4)}`;
     }
-    return data.map((row, idx) => ({
+  };
+
+  const buildMapLink = (row) => {
+    const lat = row.end_lat ?? row.start_lat;
+    const lng = row.end_lng ?? row.start_lng;
+    return lat != null && lng != null ? `https://www.google.com/maps?q=${lat},${lng}` : '-';
+  };
+
+  const getExportSummary = () => [
+    { label: 'Vehicle Name', value: scopeSummary.nameLabel },
+    { label: 'Total Distance', value: `${totalDistance.toFixed(2)} km (${data.length} record${data.length === 1 ? '' : 's'})` },
+    { label: 'From Date', value: startDate },
+    { label: 'To Date', value: endDate },
+  ];
+
+  const getExportData = async () => {
+    return Promise.all(data.map(async (row, idx) => ({
       '#': idx + 1,
-      'Vehicle Name': row.vehicle_name || selectedVehicle?.name || '-',
-      'Org': row.org_name || selectedVehicle?.group_name || '-',
       'Date': formatLocalDate(row.date),
+      'Vehicle Name': row.vehicle_name || selectedVehicle?.name || '-',
       'Start Odometer': row.start_odometer || 0,
       'End Odometer': row.end_odometer || 0,
-      'Distance (km)': row.distance_travelled || 0,
-      'Points Logged': row.point_count || 0
-    }));
+      'Distance Travelled (km)': Number(rowDistance(row) || 0).toFixed(2),
+      'Start Location': await resolveExportAddress(row.start_lat, row.start_lng),
+      'End Location': await resolveExportAddress(row.end_lat, row.end_lng),
+      'Link': buildMapLink(row),
+    })));
   };
 
   const renderDataRow = (row, rowKey, idx, numLabel, indented) => {
@@ -452,7 +469,7 @@ const DailyDistanceReportPage = () => {
           {/* Export Icons */}
           <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
             <button
-              onClick={() => exportToExcel(getExportData(), 'daily_distance_report')}
+              onClick={async () => exportToExcel(await getExportData(), 'daily_distance_report')}
               disabled={data.length === 0}
               title="Download Excel Report"
               style={{
@@ -472,7 +489,7 @@ const DailyDistanceReportPage = () => {
             </button>
 
             <button
-              onClick={() => exportToPDF(columns, getExportData(), 'Daily Distance Report', 'daily_distance_report')}
+              onClick={async () => exportToPDF(columns, await getExportData(), 'Daily Distance Report', 'daily_distance_report', getExportSummary())}
               disabled={data.length === 0}
               title="Download PDF Report"
               style={{
@@ -492,7 +509,7 @@ const DailyDistanceReportPage = () => {
             </button>
 
             <button
-              onClick={() => exportToCSV(getExportData(), 'daily_distance_report')}
+              onClick={async () => exportToCSV(await getExportData(), 'daily_distance_report')}
               disabled={data.length === 0}
               title="Download CSV"
               style={{
@@ -513,19 +530,114 @@ const DailyDistanceReportPage = () => {
           </div>
         </div>
 
-        {/* ── 2. Segmented Quick Date Pill Bar ── */}
+        {/* ── 2. Segmented Quick Date Pill Bar + Vehicle Search ── */}
         <div style={{
           display: 'flex',
-          justifyContent: 'center',
+          justifyContent: 'space-between',
           alignItems: 'center',
-          gap: '6px',
-          padding: '2px',
-          background: 'transparent',
-          borderRadius: '999px',
-          width: 'fit-content',
-          margin: '0 auto',
+          gap: '8px',
+          width: '100%',
           flexShrink: 0
         }}>
+          <div style={{ position: 'relative', width: '260px' }}>
+            <div style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '8px',
+              padding: '6px 12px',
+              borderRadius: '999px',
+              border: '1.5px solid #064E3B',
+              background: '#FFFFFF',
+              boxShadow: showVehicleDropdown ? '0 0 0 3px rgba(6, 78, 59, 0.12)' : '0 1px 2px rgba(15, 23, 42, 0.05)',
+              transition: 'box-shadow 0.15s ease'
+            }}>
+              <Search size={14} color="#064E3B" style={{ flexShrink: 0 }} />
+              <input
+                type="text"
+                value={vehicleSearch}
+                onFocus={() => setShowVehicleDropdown(true)}
+                onBlur={() => setTimeout(() => setShowVehicleDropdown(false), 150)}
+                onChange={(e) => {
+                  setVehicleSearch(e.target.value);
+                  setShowVehicleDropdown(true);
+                }}
+                placeholder="Search vehicle..."
+                style={{
+                  border: 'none',
+                  outline: 'none',
+                  background: 'transparent',
+                  fontSize: '12.5px',
+                  fontWeight: 600,
+                  color: '#0F172A',
+                  width: '100%',
+                }}
+              />
+              {vehicleSearch ? (
+                <button
+                  type="button"
+                  onClick={() => setVehicleSearch('')}
+                  style={{ border: 'none', background: 'transparent', padding: 0, cursor: 'pointer', display: 'flex', color: '#64748B' }}
+                  title="Clear search"
+                >
+                  <X size={14} />
+                </button>
+              ) : (
+                <ChevronDown size={14} color="#64748B" style={{ flexShrink: 0, pointerEvents: 'none' }} />
+              )}
+            </div>
+            {showVehicleDropdown && (
+              <div style={{
+                position: 'absolute',
+                top: 'calc(100% + 4px)',
+                left: 0,
+                width: '100%',
+                maxHeight: '220px',
+                overflowY: 'auto',
+                background: '#FFFFFF',
+                border: '1px solid #CBD5E1',
+                borderRadius: '10px',
+                boxShadow: '0 8px 24px rgba(15, 23, 42, 0.12)',
+                zIndex: 50,
+                padding: '4px',
+              }}>
+                {Array.from(new Set((vehicles || []).map(v => v.name).filter(Boolean)))
+                  .filter(name => !vehicleSearch.trim() || name.toLowerCase().includes(vehicleSearch.trim().toLowerCase()))
+                  .map(name => (
+                    <div
+                      key={name}
+                      onMouseDown={() => {
+                        setVehicleSearch(name);
+                        setShowVehicleDropdown(false);
+                      }}
+                      style={{
+                        padding: '7px 10px',
+                        borderRadius: '6px',
+                        fontSize: '12px',
+                        fontWeight: 600,
+                        color: '#0F172A',
+                        cursor: 'pointer',
+                      }}
+                      onMouseEnter={(e) => { e.currentTarget.style.background = '#ECFDF5'; e.currentTarget.style.color = '#064E3B'; }}
+                      onMouseLeave={(e) => { e.currentTarget.style.background = 'transparent'; e.currentTarget.style.color = '#0F172A'; }}
+                    >
+                      {name}
+                    </div>
+                  ))}
+              </div>
+            )}
+          </div>
+          <div style={{
+            display: 'flex',
+            justifyContent: 'center',
+            alignItems: 'center',
+            gap: '6px',
+            padding: '2px',
+            background: 'transparent',
+            borderRadius: '999px',
+            width: 'fit-content',
+            margin: '0 auto',
+            flexShrink: 0
+          }}>
           {[
             { id: 'today', label: 'Today' },
             { id: 'yesterday', label: 'Yesterday' },
@@ -557,6 +669,7 @@ const DailyDistanceReportPage = () => {
               </button>
             );
           })}
+          </div>
         </div>
 
         {/* ── 3. Executive Metadata Banner (Excel Sheet Format) ── */}
@@ -572,34 +685,19 @@ const DailyDistanceReportPage = () => {
               {/* Row 1 */}
               <tr style={{ borderBottom: '1px solid #E2E8F0' }}>
                 <td style={{ width: '14%', padding: '6px 10px', fontWeight: 800, color: '#064E3B', background: '#ECFDF5', borderRight: '1px solid #E2E8F0', textTransform: 'uppercase', fontSize: '10.5px', letterSpacing: '0.03em' }}>
-                  Vehicle Group :
-                </td>
-                <td style={{ width: '36%', padding: '6px 10px', fontWeight: 700, color: '#0F172A', borderRight: '1px solid #E2E8F0' }}>
-                  {scopeSummary.groupLabel}
-                </td>
-                <td style={{ width: '14%', padding: '6px 10px', fontWeight: 800, color: '#064E3B', background: '#ECFDF5', borderRight: '1px solid #E2E8F0', textTransform: 'uppercase', fontSize: '10.5px', letterSpacing: '0.03em' }}>
                   Vehicle Name :
                 </td>
-                <td style={{ width: '36%', padding: '6px 10px', fontWeight: 700, color: '#0F172A' }}>
+                <td style={{ width: '36%', padding: '6px 10px', fontWeight: 700, color: '#0F172A', borderRight: '1px solid #E2E8F0' }}>
                   {scopeSummary.nameLabel}
+                </td>
+                <td style={{ width: '14%', padding: '6px 10px', fontWeight: 800, color: '#064E3B', background: '#ECFDF5', borderRight: '1px solid #E2E8F0', textTransform: 'uppercase', fontSize: '10.5px', letterSpacing: '0.03em' }}>
+                  Total Distance :
+                </td>
+                <td style={{ width: '36%', padding: '6px 10px', fontWeight: 800, color: '#059669' }}>
+                  {totalDistance.toFixed(2)} km ({data.length} record{data.length === 1 ? '' : 's'})
                 </td>
               </tr>
               {/* Row 2 */}
-              <tr style={{ borderBottom: '1px solid #E2E8F0' }}>
-                <td style={{ padding: '6px 10px', fontWeight: 800, color: '#064E3B', background: '#ECFDF5', borderRight: '1px solid #E2E8F0', textTransform: 'uppercase', fontSize: '10.5px', letterSpacing: '0.03em' }}>
-                  Vehicle Id :
-                </td>
-                <td style={{ padding: '6px 10px', fontWeight: 700, color: '#0F172A', borderRight: '1px solid #E2E8F0', fontFamily: 'monospace' }}>
-                  {scopeSummary.idLabel}
-                </td>
-                <td style={{ padding: '6px 10px', fontWeight: 800, color: '#064E3B', background: '#ECFDF5', borderRight: '1px solid #E2E8F0', textTransform: 'uppercase', fontSize: '10.5px', letterSpacing: '0.03em' }}>
-                  Total Distance :
-                </td>
-                <td style={{ padding: '6px 10px', fontWeight: 800, color: '#059669' }}>
-                  {totalDistance.toFixed(2)} km ({data.length} records)
-                </td>
-              </tr>
-              {/* Row 3 */}
               <tr>
                 <td style={{ padding: '6px 10px', fontWeight: 800, color: '#064E3B', background: '#ECFDF5', borderRight: '1px solid #E2E8F0', textTransform: 'uppercase', fontSize: '10.5px', letterSpacing: '0.03em' }}>
                   From Date :

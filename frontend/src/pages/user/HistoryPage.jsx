@@ -149,7 +149,7 @@ const HistoryPage = ({ setAppVehicles }) => {
   const [geofenceTargetStop, setGeofenceTargetStop] = useState(null);
   const [geofenceSuccessMsg, setGeofenceSuccessMsg] = useState('');
   const [selectedStoppage, setSelectedStoppage] = useState(null);
-  const tabs = ['All', 'Movement', 'OverSpeed', 'Parked', 'Idle', 'Ignition', 'Stoppage'];
+  const tabs = ['All', 'Movement', 'OverSpeed', 'Idle', 'Ignition', 'Parked', 'Stoppage'];
 
   // Calculate filtered points for the table based on active tab
   // NOTE: All tabs (including 'All') exclude ignition OFF records to reduce noise.
@@ -860,7 +860,7 @@ const HistoryPage = ({ setAppVehicles }) => {
         <button
           onClick={() => setIsRightPanelOpen(!isRightPanelOpen)}
           style={{
-            position: 'absolute', top: '16px', right: isRightPanelOpen ? '620px' : '0px', zIndex: 1001,
+            position: 'absolute', top: '16px', right: isRightPanelOpen ? '580px' : '0px', zIndex: 1001,
             width: '26px', height: '52px', borderRadius: '10px 0 0 10px',
             background: '#0F172A', border: '1px solid #1E293B', borderRight: 'none',
             boxShadow: '-3px 2px 12px rgba(15, 23, 42, 0.25)',
@@ -904,8 +904,8 @@ const HistoryPage = ({ setAppVehicles }) => {
       {/* ═══════════ RIGHT PANEL: CONTROLS & TABLE ═══════════ */}
       <div style={{
         position: 'absolute', right: 0, top: 0, zIndex: 1000,
-        height: '80%',
-        width: isRightPanelOpen ? '620px' : '0px',
+        height: '72%',
+        width: isRightPanelOpen ? '580px' : '0px',
         transition: 'width 0.3s cubic-bezier(0.4, 0, 0.2, 1)',
         background: '#FFFFFF',
         borderLeft: isRightPanelOpen ? '1px solid #D1D5DB' : 'none',
@@ -915,7 +915,7 @@ const HistoryPage = ({ setAppVehicles }) => {
         boxShadow: isRightPanelOpen ? '-2px 2px 10px rgba(0,0,0,0.1)' : 'none',
         overflow: 'hidden'
       }}>
-        <div style={{ width: '620px', display: 'flex', flexDirection: 'column', height: '100%' }}>
+        <div style={{ width: '580px', display: 'flex', flexDirection: 'column', height: '100%' }}>
 
           {/* Top Header Row */}
           <div style={{ padding: '6px 10px', borderBottom: '1px solid #E2E8F0', display: 'flex', alignItems: 'center', justifyContent: 'space-between', background: '#F8FAFC' }}>
@@ -929,8 +929,8 @@ const HistoryPage = ({ setAppVehicles }) => {
                   placeholder="All Groups"
                   searchPlaceholder="Search group..."
                   usePortal={true}
-                  style={{ width: '175px' }}
-                  triggerStyle={{ padding: '7px 12px', fontSize: '12.5px', borderRadius: '8px', minHeight: '36px' }}
+                  style={{ width: '140px' }}
+                  triggerStyle={{ padding: '5px 10px', fontSize: '11.5px', borderRadius: '8px', minHeight: '30px' }}
                 />
               </div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
@@ -947,8 +947,8 @@ const HistoryPage = ({ setAppVehicles }) => {
                   searchPlaceholder="Search vehicle..."
                   emptyMessage="No vehicles in this group"
                   usePortal={true}
-                  style={{ width: '190px' }}
-                  triggerStyle={{ padding: '7px 12px', fontSize: '12.5px', borderRadius: '8px', minHeight: '36px' }}
+                  style={{ width: '155px' }}
+                  triggerStyle={{ padding: '5px 10px', fontSize: '11.5px', borderRadius: '8px', minHeight: '30px' }}
                 />
               </div>
             </div>
@@ -959,10 +959,10 @@ const HistoryPage = ({ setAppVehicles }) => {
           </div>
 
           {/* Date & Range Controls */}
-          <div style={{ padding: '10px 12px', borderBottom: '1px solid #E2E8F0', background: '#FFFFFF' }}>
-            <div style={{ display: 'flex', flexWrap: 'nowrap', gap: '4px', alignItems: 'center', marginBottom: '8px' }}>
-              <CustomDatePicker showTime value={startDate} onChange={e => setStartDate(e.target.value)} style={{ flex: 1, minWidth: 0, padding: '4px 6px', border: '1px solid #E2E8F0', borderRadius: '6px', fontSize: '10.5px', color: '#0F172A', background: '#F8FAFC' }} />
-              <CustomDatePicker showTime value={endDate} onChange={e => setEndDate(e.target.value)} style={{ flex: 1, minWidth: 0, padding: '4px 6px', border: '1px solid #E2E8F0', borderRadius: '6px', fontSize: '10.5px', color: '#0F172A', background: '#F8FAFC' }} />
+          <div style={{ padding: '7px 10px', borderBottom: '1px solid #E2E8F0', background: '#FFFFFF' }}>
+            <div style={{ display: 'flex', flexWrap: 'nowrap', gap: '3px', alignItems: 'center', marginBottom: '6px' }}>
+              <CustomDatePicker showTime value={startDate} onChange={e => setStartDate(e.target.value)} style={{ flex: 1, minWidth: 0, padding: '3px 5px', border: '1px solid #E2E8F0', borderRadius: '6px', fontSize: '10px', color: '#0F172A', background: '#F8FAFC' }} />
+              <CustomDatePicker showTime value={endDate} onChange={e => setEndDate(e.target.value)} style={{ flex: 1, minWidth: 0, padding: '3px 5px', border: '1px solid #E2E8F0', borderRadius: '6px', fontSize: '10px', color: '#0F172A', background: '#F8FAFC' }} />
               <button onClick={() => fetchRouteHistory()} disabled={loading} style={{ background: '#2563EB', color: '#fff', border: 'none', padding: '5px 10px', borderRadius: '6px', fontWeight: 700, fontSize: '10.5px', cursor: 'pointer', flexShrink: 0, boxShadow: '0 1px 3px rgba(37, 99, 235, 0.25)' }}>Plot</button>
               <button style={{ background: '#F8FAFC', border: '1px solid #E2E8F0', padding: '5px', borderRadius: '6px', cursor: 'pointer', color: '#64748B', display: 'flex', flexShrink: 0 }}><Info size={12} /></button>
             </div>
@@ -1113,21 +1113,20 @@ const HistoryPage = ({ setAppVehicles }) => {
             <table className="history-data-table" style={{ width: '100%', tableLayout: 'fixed', borderCollapse: 'collapse', textAlign: 'center', fontSize: '9.5px' }}>
               <thead style={{ position: 'sticky', top: 0, zIndex: 10 }}>
                 <tr>
-                  <th style={{ width: '14%' }}>Date &<br />Time</th>
-                  <th style={{ width: '8%' }}>Max<br />(Kmph)</th>
-                  <th style={{ width: '21%' }}>Address</th>
-                  <th style={{ width: '7%' }}>Dir</th>
-                  <th style={{ width: '8%' }}>G-<br />Map</th>
+                  <th style={{ width: '15%' }}>Date &<br />Time</th>
+                  <th style={{ width: '9%' }}>KMPH</th>
                   <th style={{ width: '10%' }}>C-Dist<br />(Kms)</th>
-                  <th style={{ width: '11%' }}>Odo<br />(Kms)</th>
                   {showFuel && <th style={{ width: '10%' }}>Fuel<br />(Ltrs)</th>}
-                  <th style={{ width: '11%' }}>Ignition<br />Status</th>
+                  <th style={{ width: '11%', padding: '6px 6px' }}>Ignition</th>
+                  <th style={{ width: '11%', padding: '6px 6px' }}>Direction</th>
+                  <th style={{ width: '24%' }}>Address</th>
+                  <th style={{ width: '10%' }}>Link</th>
                 </tr>
               </thead>
               <tbody>
                 {tableFilteredPoints.length === 0 ? (
                   <tr>
-                    <td colSpan={showFuel ? 9 : 8} style={{ padding: '40px', textAlign: 'center', color: '#9CA3AF' }}>No data available for this period.</td>
+                    <td colSpan={showFuel ? 8 : 7} style={{ padding: '40px', textAlign: 'center', color: '#9CA3AF' }}>No data available for this period.</td>
                   </tr>
                 ) : (
                   currentRows.map((p, index) => {
@@ -1155,18 +1154,15 @@ const HistoryPage = ({ setAppVehicles }) => {
                           <div style={{ fontSize: '8.5px', color: '#64748B' }}>{formatLocalDate(p.device_time)}</div>
                         </td>
                         <td style={{ padding: '4px', borderRight: '1px solid #E5E7EB', color: '#000000' }}>{Math.round(p.speed || 0)}</td>
-                        <AddressCell lat={p.lat} lng={p.lng} />
-                        <td style={{ padding: '4px', borderRight: '1px solid #E5E7EB', color: '#000000' }}>{direction}</td>
-                        <td style={{ padding: '4px', borderRight: '1px solid #E5E7EB' }}>
-                          <a href={`https://www.google.com/maps?q=${p.lat},${p.lng}`} target="_blank" rel="noreferrer" style={{ color: '#3B82F6', textDecoration: 'none', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '2px' }}><LinkIcon size={10} /> Link</a>
-                        </td>
                         <td style={{ padding: '4px', borderRight: '1px solid #E5E7EB', color: '#000000' }}>{p.cDist !== undefined ? p.cDist.toFixed(2) : '0.00'}</td>
-                        <td style={{ padding: '4px', borderRight: '1px solid #E5E7EB', color: '#000000' }}>
-                          {(() => { const srv = p.odometer != null ? Number(p.odometer) : null; if (srv != null && !isNaN(srv)) return srv >= 100 ? srv.toFixed(1) : srv.toFixed(2); const base = parseFloat(vehicle?.metadata?.odometerReading) || (points[0]?.odometer ? Number(points[0].odometer) : 0); const val = base + (p.cDist || 0); return val >= 100 ? val.toFixed(1) : val.toFixed(2); })()}
-                        </td>
                         {showFuel && <td style={{ padding: '4px', borderRight: '1px solid #E5E7EB', color: '#000000' }}>{p.fuel !== undefined && p.fuel !== null ? Number(p.fuel).toFixed(2) : '-'}</td>}
-                        <td style={{ padding: '4px' }}>
+                        <td style={{ padding: '4px', borderRight: '1px solid #E5E7EB' }}>
                           <span style={{ color: p.ignition ? '#10B981' : '#9CA3AF', fontWeight: 700 }}>{p.ignition ? 'ON' : 'OFF'}</span>
+                        </td>
+                        <td style={{ padding: '4px', borderRight: '1px solid #E5E7EB', color: '#000000' }}>{direction}</td>
+                        <AddressCell lat={p.lat} lng={p.lng} />
+                        <td style={{ padding: '4px' }}>
+                          <a href={`https://www.google.com/maps?q=${p.lat},${p.lng}`} target="_blank" rel="noreferrer" style={{ color: '#3B82F6', textDecoration: 'none', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '2px' }}><LinkIcon size={10} /> Link</a>
                         </td>
                       </tr>
                     );

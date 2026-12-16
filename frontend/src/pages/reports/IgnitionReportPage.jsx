@@ -374,7 +374,13 @@ const IgnitionReportPage = () => {
             <button title="Export to CSV" onClick={() => exportToCSV(getExportData(), 'Engine_ON_Report')} disabled={!reportData.events?.length} style={{ padding: '5px 12px', borderRadius: '4px', background: '#10B981', color: '#FFF', border: 'none', cursor: reportData.events?.length ? 'pointer' : 'not-allowed', display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', fontWeight: 700, opacity: reportData.events?.length ? 1 : 0.5 }}>
               <FileText size={15} /> CSV
             </button>
-            <button title="Export to PDF" onClick={() => exportToPDF(scopeSummary.isMulti ? ['Vehicle Name', 'Date & Time', 'Engine Status', 'Duration', 'Address', 'G-Map'] : ['Date & Time', 'Engine Status', 'Duration', 'Address', 'G-Map'], getExportData(), 'Engine ON Report', 'Engine_ON_Report')} disabled={!reportData.events?.length} style={{ padding: '5px 12px', borderRadius: '4px', background: '#EF4444', color: '#FFF', border: 'none', cursor: reportData.events?.length ? 'pointer' : 'not-allowed', display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', fontWeight: 700, opacity: reportData.events?.length ? 1 : 0.5 }}>
+            <button title="Export to PDF" onClick={() => exportToPDF(scopeSummary.isMulti ? ['Vehicle Name', 'Date & Time', 'Engine Status', 'Duration', 'Address', 'G-Map'] : ['Date & Time', 'Engine Status', 'Duration', 'Address', 'G-Map'], getExportData(), 'Engine ON Report', 'Engine_ON_Report', [
+              { label: 'Vehicle Name / Id', value: scopeSummary.isMulti ? `${scopeSummary.nameLabel} / ${scopeSummary.idLabel}` : `${selectedVehicleObj?.name} / ${selectedVehicleObj?.name}` },
+              { label: 'Total Duration', value: formatDuration(reportData.summary?.totalRunningMs) || '00:00:00' },
+              { label: 'From Date & Time', value: formatHeaderTime12(filters.startDate, filters.startTime) },
+              { label: 'To Date & Time', value: formatHeaderTime12(filters.endDate, filters.endTime) },
+              { label: 'Engine ON', value: reportData.vehicleInfo?.engineOnDetection || 'Voltage + Ignition ( 26.0 )' },
+            ])} disabled={!reportData.events?.length} style={{ padding: '5px 12px', borderRadius: '4px', background: '#EF4444', color: '#FFF', border: 'none', cursor: reportData.events?.length ? 'pointer' : 'not-allowed', display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', fontWeight: 700, opacity: reportData.events?.length ? 1 : 0.5 }}>
               <Download size={15} /> PDF
             </button>
           </div>
@@ -384,22 +390,20 @@ const IgnitionReportPage = () => {
             <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px' }}>
               <tbody>
                 <tr style={{ borderBottom: '1px solid #E0F2FE' }}>
-                  <td style={{ background: '#E0F2FE', padding: '8px 12px', width: '20%', fontWeight: 700, color: '#0F172A', borderRight: '1px solid #BAE6FD' }}>Vehicle Group</td>
-                  <td style={{ padding: '8px 12px', width: '30%', fontWeight: 700, color: '#334155', borderRight: '1px solid #BAE6FD' }}>{scopeSummary.isMulti ? scopeSummary.groupLabel : (reportData.vehicleInfo?.vehicleGroup || selectedVehicleObj?.org_name || 'Fleet Group')}</td>
                   <td style={{ background: '#E0F2FE', padding: '8px 12px', width: '20%', fontWeight: 700, color: '#0F172A', borderRight: '1px solid #BAE6FD' }}>Vehicle Name / Id</td>
-                  <td style={{ padding: '8px 12px', width: '30%', fontWeight: 700, color: '#334155' }}>{scopeSummary.isMulti ? `${scopeSummary.nameLabel} / ${scopeSummary.idLabel}` : `${selectedVehicleObj?.name} / ${selectedVehicleObj?.name}`}</td>
+                  <td style={{ padding: '8px 12px', width: '30%', fontWeight: 700, color: '#334155', borderRight: '1px solid #BAE6FD' }}>{scopeSummary.isMulti ? `${scopeSummary.nameLabel} / ${scopeSummary.idLabel}` : `${selectedVehicleObj?.name} / ${selectedVehicleObj?.name}`}</td>
+                  <td style={{ background: '#E0F2FE', padding: '8px 12px', width: '20%', fontWeight: 700, color: '#0F172A', borderRight: '1px solid #BAE6FD' }}>Total Duration</td>
+                  <td style={{ padding: '8px 12px', width: '30%', fontWeight: 700, color: '#0F172A' }}>{formatDuration(reportData.summary?.totalRunningMs) || '00:00:00'}</td>
                 </tr>
                 <tr style={{ borderBottom: '1px solid #E0F2FE' }}>
-                  <td style={{ background: '#E0F2FE', padding: '8px 12px', fontWeight: 700, color: '#0F172A', borderRight: '1px solid #BAE6FD' }}>Engine ON</td>
-                  <td style={{ padding: '8px 12px', color: '#334155', borderRight: '1px solid #BAE6FD' }}>{reportData.vehicleInfo?.engineOnDetection || 'Voltage + Ignition ( 26.0 )'}</td>
-                  <td style={{ background: '#E0F2FE', padding: '8px 12px', fontWeight: 700, color: '#0F172A', borderRight: '1px solid #BAE6FD' }}>Total Duration</td>
-                  <td style={{ padding: '8px 12px', fontWeight: 700, color: '#0F172A' }}>{formatDuration(reportData.summary?.totalRunningMs) || '00:00:00'}</td>
-                </tr>
-                <tr>
                   <td style={{ background: '#E0F2FE', padding: '8px 12px', fontWeight: 700, color: '#0F172A', borderRight: '1px solid #BAE6FD' }}>From Date & Time</td>
                   <td style={{ padding: '8px 12px', color: '#334155', borderRight: '1px solid #BAE6FD' }}>{formatHeaderTime12(filters.startDate, filters.startTime)}</td>
                   <td style={{ background: '#E0F2FE', padding: '8px 12px', fontWeight: 700, color: '#0F172A', borderRight: '1px solid #BAE6FD' }}>To Date & Time</td>
                   <td style={{ padding: '8px 12px', color: '#334155' }}>{formatHeaderTime12(filters.endDate, filters.endTime)}</td>
+                </tr>
+                <tr>
+                  <td style={{ background: '#E0F2FE', padding: '8px 12px', fontWeight: 700, color: '#0F172A', borderRight: '1px solid #BAE6FD' }}>Engine ON</td>
+                  <td colSpan={3} style={{ padding: '8px 12px', color: '#334155' }}>{reportData.vehicleInfo?.engineOnDetection || 'Voltage + Ignition ( 26.0 )'}</td>
                 </tr>
               </tbody>
             </table>

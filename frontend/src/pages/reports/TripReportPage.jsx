@@ -440,7 +440,13 @@ const TripReportPage = () => {
             </button>
 
             <button
-              onClick={() => exportToPDF(columns, getExportData(), 'Automated Trips Report', 'automated_trips_report')}
+              onClick={() => exportToPDF(columns, getExportData(), 'Automated Trips Report', 'automated_trips_report', [
+                { label: 'Vehicle Name', value: scopeSummary.nameLabel },
+                { label: 'Total Distance', value: `${totals.distance} Kms (${totals.duration} driving, ${totals.count} trips)` },
+                { label: 'From Date & Time', value: `${startTime} ${formatLocalDate(startDate)}` },
+                { label: 'To Date & Time', value: `${endTime} ${formatLocalDate(endDate)}` },
+                { label: 'Vehicle Id', value: scopeSummary.idLabel },
+              ])}
               disabled={data.length === 0}
               title="Download PDF Report"
               style={{
@@ -540,25 +546,10 @@ const TripReportPage = () => {
               {/* Row 1 */}
               <tr style={{ borderBottom: '1px solid #E2E8F0' }}>
                 <td style={{ width: '14%', padding: '6px 10px', fontWeight: 800, color: '#064E3B', background: '#ECFDF5', borderRight: '1px solid #E2E8F0', textTransform: 'uppercase', fontSize: '10.5px', letterSpacing: '0.03em' }}>
-                  Vehicle Group :
-                </td>
-                <td style={{ width: '36%', padding: '6px 10px', fontWeight: 700, color: '#0F172A', borderRight: '1px solid #E2E8F0' }}>
-                  {scopeSummary.groupLabel}
-                </td>
-                <td style={{ width: '14%', padding: '6px 10px', fontWeight: 800, color: '#064E3B', background: '#ECFDF5', borderRight: '1px solid #E2E8F0', textTransform: 'uppercase', fontSize: '10.5px', letterSpacing: '0.03em' }}>
                   Vehicle Name :
                 </td>
-                <td style={{ width: '36%', padding: '6px 10px', fontWeight: 700, color: '#0F172A' }}>
-                  {scopeSummary.nameLabel}
-                </td>
-              </tr>
-              {/* Row 2 */}
-              <tr style={{ borderBottom: '1px solid #E2E8F0' }}>
-                <td style={{ width: '14%', padding: '6px 10px', fontWeight: 800, color: '#064E3B', background: '#ECFDF5', borderRight: '1px solid #E2E8F0', textTransform: 'uppercase', fontSize: '10.5px', letterSpacing: '0.03em' }}>
-                  Vehicle Id :
-                </td>
                 <td style={{ width: '36%', padding: '6px 10px', fontWeight: 700, color: '#0F172A', borderRight: '1px solid #E2E8F0' }}>
-                  {scopeSummary.idLabel}
+                  {scopeSummary.nameLabel}
                 </td>
                 <td style={{ width: '14%', padding: '6px 10px', fontWeight: 800, color: '#064E3B', background: '#ECFDF5', borderRight: '1px solid #E2E8F0', textTransform: 'uppercase', fontSize: '10.5px', letterSpacing: '0.03em' }}>
                   Total Distance :
@@ -567,8 +558,8 @@ const TripReportPage = () => {
                   {totals.distance} Kms <span style={{ fontSize: '10.5px', color: '#64748B', fontWeight: 600 }}>({totals.duration} driving • {totals.count} trips)</span>
                 </td>
               </tr>
-              {/* Row 3 */}
-              <tr>
+              {/* Row 2 */}
+              <tr style={{ borderBottom: '1px solid #E2E8F0' }}>
                 <td style={{ width: '14%', padding: '6px 10px', fontWeight: 800, color: '#064E3B', background: '#ECFDF5', borderRight: '1px solid #E2E8F0', textTransform: 'uppercase', fontSize: '10.5px', letterSpacing: '0.03em' }}>
                   From Date & Time :
                 </td>
@@ -580,6 +571,15 @@ const TripReportPage = () => {
                 </td>
                 <td style={{ width: '36%', padding: '6px 10px', fontWeight: 600, color: '#0F172A' }}>
                   {endTime} {formatLocalDate(endDate)}
+                </td>
+              </tr>
+              {/* Row 3 */}
+              <tr>
+                <td style={{ width: '14%', padding: '6px 10px', fontWeight: 800, color: '#064E3B', background: '#ECFDF5', borderRight: '1px solid #E2E8F0', textTransform: 'uppercase', fontSize: '10.5px', letterSpacing: '0.03em' }}>
+                  Vehicle Id :
+                </td>
+                <td colSpan={3} style={{ padding: '6px 10px', fontWeight: 700, color: '#0F172A' }}>
+                  {scopeSummary.idLabel}
                 </td>
               </tr>
             </tbody>
