@@ -595,7 +595,7 @@ const ReportsAdminPage = () => {
               <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '11.5px' }}>
                 <thead style={{ position: 'sticky', top: 0, zIndex: 10 }}>
                   <tr style={{ background: '#0F172A', borderBottom: '1px solid #1E293B' }}>
-                    <th style={{ background: '#0F172A', color: '#FFFFFF', fontWeight: 800, fontSize: '11px', letterSpacing: '0.04em', textTransform: 'uppercase', padding: '9px 8px', borderRight: '1px solid rgba(255,255,255,0.08)', textAlign: 'left' }}>Vehicle Name</th>
+                    <th style={{ background: '#0F172A', color: '#FFFFFF', fontWeight: 800, fontSize: '11px', letterSpacing: '0.04em', textTransform: 'uppercase', padding: '9px 8px', borderRight: '1px solid rgba(255,255,255,0.08)', textAlign: 'left', minWidth: '150px' }}>Vehicle Name</th>
                     <th style={{ background: '#0F172A', color: '#FFFFFF', fontWeight: 800, fontSize: '11px', letterSpacing: '0.04em', textTransform: 'uppercase', padding: '9px 8px', borderRight: '1px solid rgba(255,255,255,0.08)', textAlign: 'center', width: '90px' }}>Reg No</th>
                     <th style={{ background: '#0F172A', color: '#FFFFFF', fontWeight: 800, fontSize: '11px', letterSpacing: '0.04em', textTransform: 'uppercase', padding: '9px 8px', borderRight: '1px solid rgba(255,255,255,0.08)', textAlign: 'center', width: '85px' }}>Last Seen</th>
                     <th style={{ background: '#0F172A', color: '#FFFFFF', fontWeight: 800, fontSize: '11px', letterSpacing: '0.04em', textTransform: 'uppercase', padding: '9px 8px', borderRight: '1px solid rgba(255,255,255,0.08)', textAlign: 'center', width: '85px' }}>Last Comm</th>
@@ -611,7 +611,7 @@ const ReportsAdminPage = () => {
                       <th style={{ background: '#0F172A', color: '#FFFFFF', fontWeight: 800, fontSize: '11px', letterSpacing: '0.04em', textTransform: 'uppercase', padding: '9px 8px', borderRight: '1px solid rgba(255,255,255,0.08)', textAlign: 'right', width: '70px' }}>Fuel (Ltrs)</th>
                     )}
                     <th style={{ background: '#0F172A', color: '#FFFFFF', fontWeight: 800, fontSize: '11px', letterSpacing: '0.04em', textTransform: 'uppercase', padding: '9px 8px', borderRight: '1px solid rgba(255,255,255,0.08)', textAlign: 'center', width: '55px' }}>Celsius</th>
-                    <th style={{ background: '#0F172A', color: '#FFFFFF', fontWeight: 800, fontSize: '11px', letterSpacing: '0.04em', textTransform: 'uppercase', padding: '9px 8px', borderRight: '1px solid rgba(255,255,255,0.08)', textAlign: 'left' }}>Location</th>
+                    <th style={{ background: '#0F172A', color: '#FFFFFF', fontWeight: 800, fontSize: '11px', letterSpacing: '0.04em', textTransform: 'uppercase', padding: '9px 8px', borderRight: '1px solid rgba(255,255,255,0.08)', textAlign: 'left', minWidth: '220px' }}>Location</th>
                     <th style={{ background: '#0F172A', color: '#FFFFFF', fontWeight: 800, fontSize: '11px', letterSpacing: '0.04em', textTransform: 'uppercase', padding: '9px 8px', textAlign: 'center', width: '55px' }}>G-Map</th>
                   </tr>
                 </thead>
@@ -648,7 +648,7 @@ const ReportsAdminPage = () => {
                           onMouseEnter={e => e.currentTarget.style.background = '#FFF7ED'}
                           onMouseLeave={e => e.currentTarget.style.background = bg}
                         >
-                          <td style={{ padding: '6px 8px', borderBottom: '1px solid #E2E8F0', borderRight: '1px solid #F1F5F9', color: '#0284C7', fontWeight: 700, fontSize: '12px', whiteSpace: 'nowrap', cursor: 'pointer' }} onClick={() => navigate(`/vehicles/${v.id}`)}>
+                          <td style={{ padding: '6px 8px', borderBottom: '1px solid #E2E8F0', borderRight: '1px solid #F1F5F9', color: '#0284C7', fontWeight: 700, fontSize: '12px', whiteSpace: 'normal', wordBreak: 'break-word', minWidth: '150px', cursor: 'pointer' }} onClick={() => navigate(`/vehicles/${v.id}`)}>
                             <div style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
                               <Truck size={13} color="#0284C7" />
                               <span style={{ textDecoration: 'none' }} onMouseEnter={e => e.currentTarget.style.textDecoration = 'underline'} onMouseLeave={e => e.currentTarget.style.textDecoration = 'none'}>{v.name || '—'}</span>
@@ -708,8 +708,10 @@ const ReportsAdminPage = () => {
                           <td style={{ padding: '6px 8px', borderBottom: '1px solid #E2E8F0', borderRight: '1px solid #F1F5F9', color: '#334155', fontSize: '11px', textAlign: 'center', whiteSpace: 'nowrap' }}>
                             {v.temperature !== undefined ? `${v.temperature}` : '0'}
                           </td>
-                          <td style={{ padding: '6px 8px', borderBottom: '1px solid #E2E8F0', borderRight: '1px solid #F1F5F9', color: '#1E293B', fontSize: '11px', textAlign: 'left', whiteSpace: 'normal', wordBreak: 'break-word', lineHeight: 1.25 }}>
-                            {v.address ? v.address : ((v.lat && v.lng) ? <AddressText lat={v.lat} lng={v.lng} /> : <span style={{ color: '#94A3B8' }}>Location unavailable</span>)}
+                          <td style={{ padding: '6px 8px', borderBottom: '1px solid #E2E8F0', borderRight: '1px solid #F1F5F9', color: '#1E293B', fontSize: '11px', textAlign: 'left', minWidth: '220px', maxWidth: '280px', lineHeight: 1.3 }} title={v.address || ''}>
+                            <div style={{ display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>
+                              {v.address ? v.address : ((v.lat && v.lng) ? <AddressText lat={v.lat} lng={v.lng} /> : <span style={{ color: '#94A3B8' }}>Location unavailable</span>)}
+                            </div>
                           </td>
                           <td style={{ padding: '6px 8px', borderBottom: '1px solid #E2E8F0', textAlign: 'center', whiteSpace: 'nowrap' }}>
                             {(v.lat && v.lng) ? (
