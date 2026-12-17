@@ -31,6 +31,7 @@ import axiosInstance from '../../api/axios';
 import { useSocket } from '../../hooks/useSocket';
 import { parseObdPacket } from '../../utils/obdPacketParser';
 import { copyToClipboard } from '../../utils/clipboard';
+import ObdFuelPanel from '../../components/obd/ObdFuelPanel';
 
 function getTodayString() {
   const d = new Date();
@@ -825,6 +826,8 @@ export default function ObdTerminalPage() {
           </div>
         </div>
       )}
+
+      {selectedVehicle?.id && <ObdFuelPanel vehicleId={selectedVehicle.id} />}
 
       {/* ── 6 CATEGORY DIAGNOSTIC CARDS (COMPACT COCKPIT GRID) ───────── */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5 mb-6">

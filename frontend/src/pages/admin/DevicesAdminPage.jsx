@@ -591,7 +591,28 @@ const DevicesAdminPage = () => {
                             <Edit2 size={13} />
                           </button>
                         ) : (
-                          <span style={{ fontSize: '11px', color: '#94A3B8' }}>—</span>
+                          <button
+                            onClick={async () => {
+                              await handleCopyImei(d.imei);
+                              navigate('/onBoardDevice');
+                            }}
+                            title="Assign to vehicle (IMEI is copied; paste it on the onboarding page)"
+                            style={{
+                              padding: '4px 8px',
+                              borderRadius: '6px',
+                              border: '1px solid #E2E8F0',
+                              background: '#FFFFFF',
+                              cursor: 'pointer',
+                              color: '#475569',
+                              fontSize: '11px',
+                              fontWeight: 600,
+                              display: 'flex',
+                              alignItems: 'center',
+                              gap: '4px'
+                            }}
+                          >
+                            <Plus size={12} /> Assign
+                          </button>
                         )}
                       </div>
                     </td>
