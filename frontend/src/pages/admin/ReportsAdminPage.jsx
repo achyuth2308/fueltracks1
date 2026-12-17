@@ -250,9 +250,9 @@ const ReportsAdminPage = () => {
   }, [isFuelTab]);
 
   const exportColumns = useMemo(() => {
-    const cols = ['Vehicle Name', 'Reg No', 'Last Seen', 'Last Comm', 'Driver', 'Driver Mobile', 'Kms', 'Speed', 'Status', 'Duration', 'Veh Battery', 'A/C'];
+    const cols = ['Vehicle Name', 'Reg No', 'Last Seen', 'Last Comm', 'Kms', 'Speed', 'Status', 'Duration', 'Veh Battery', 'A/C'];
     if (hasFuelFeature) cols.push('Fuel (Ltrs)');
-    cols.push('Celsius', 'Location');
+    cols.push('Celsius', 'Location', 'Driver', 'Driver Mobile');
     return cols;
   }, [hasFuelFeature]);
 
@@ -599,8 +599,6 @@ const ReportsAdminPage = () => {
                     <th style={{ background: '#0F172A', color: '#FFFFFF', fontWeight: 800, fontSize: '11px', letterSpacing: '0.04em', textTransform: 'uppercase', padding: '9px 8px', borderRight: '1px solid rgba(255,255,255,0.08)', textAlign: 'center', width: '90px' }}>Reg No</th>
                     <th style={{ background: '#0F172A', color: '#FFFFFF', fontWeight: 800, fontSize: '11px', letterSpacing: '0.04em', textTransform: 'uppercase', padding: '9px 8px', borderRight: '1px solid rgba(255,255,255,0.08)', textAlign: 'center', width: '85px' }}>Last Seen</th>
                     <th style={{ background: '#0F172A', color: '#FFFFFF', fontWeight: 800, fontSize: '11px', letterSpacing: '0.04em', textTransform: 'uppercase', padding: '9px 8px', borderRight: '1px solid rgba(255,255,255,0.08)', textAlign: 'center', width: '85px' }}>Last Comm</th>
-                    <th style={{ background: '#0F172A', color: '#FFFFFF', fontWeight: 800, fontSize: '11px', letterSpacing: '0.04em', textTransform: 'uppercase', padding: '9px 8px', borderRight: '1px solid rgba(255,255,255,0.08)', textAlign: 'center', width: '85px' }}>Driver</th>
-                    <th style={{ background: '#0F172A', color: '#FFFFFF', fontWeight: 800, fontSize: '11px', letterSpacing: '0.04em', textTransform: 'uppercase', padding: '9px 8px', borderRight: '1px solid rgba(255,255,255,0.08)', textAlign: 'center', width: '95px' }}>Driver Mobile</th>
                     <th style={{ background: '#0F172A', color: '#FFFFFF', fontWeight: 800, fontSize: '11px', letterSpacing: '0.04em', textTransform: 'uppercase', padding: '9px 8px', borderRight: '1px solid rgba(255,255,255,0.08)', textAlign: 'right', width: '65px' }}>Kms</th>
                     <th style={{ background: '#0F172A', color: '#FFFFFF', fontWeight: 800, fontSize: '11px', letterSpacing: '0.04em', textTransform: 'uppercase', padding: '9px 8px', borderRight: '1px solid rgba(255,255,255,0.08)', textAlign: 'center', width: '55px' }}>Speed</th>
                     <th style={{ background: '#0F172A', color: '#FFFFFF', fontWeight: 800, fontSize: '11px', letterSpacing: '0.04em', textTransform: 'uppercase', padding: '9px 8px', borderRight: '1px solid rgba(255,255,255,0.08)', textAlign: 'center', width: '60px' }}>Position</th>
@@ -612,7 +610,9 @@ const ReportsAdminPage = () => {
                     )}
                     <th style={{ background: '#0F172A', color: '#FFFFFF', fontWeight: 800, fontSize: '11px', letterSpacing: '0.04em', textTransform: 'uppercase', padding: '9px 8px', borderRight: '1px solid rgba(255,255,255,0.08)', textAlign: 'center', width: '55px' }}>Celsius</th>
                     <th style={{ background: '#0F172A', color: '#FFFFFF', fontWeight: 800, fontSize: '11px', letterSpacing: '0.04em', textTransform: 'uppercase', padding: '9px 8px', borderRight: '1px solid rgba(255,255,255,0.08)', textAlign: 'left', minWidth: '220px' }}>Location</th>
-                    <th style={{ background: '#0F172A', color: '#FFFFFF', fontWeight: 800, fontSize: '11px', letterSpacing: '0.04em', textTransform: 'uppercase', padding: '9px 8px', textAlign: 'center', width: '55px' }}>G-Map</th>
+                    <th style={{ background: '#0F172A', color: '#FFFFFF', fontWeight: 800, fontSize: '11px', letterSpacing: '0.04em', textTransform: 'uppercase', padding: '9px 8px', borderRight: '1px solid rgba(255,255,255,0.08)', textAlign: 'center', width: '55px' }}>G-Map</th>
+                    <th style={{ background: '#0F172A', color: '#FFFFFF', fontWeight: 800, fontSize: '11px', letterSpacing: '0.04em', textTransform: 'uppercase', padding: '9px 8px', borderRight: '1px solid rgba(255,255,255,0.08)', textAlign: 'center', width: '85px' }}>Driver</th>
+                    <th style={{ background: '#0F172A', color: '#FFFFFF', fontWeight: 800, fontSize: '11px', letterSpacing: '0.04em', textTransform: 'uppercase', padding: '9px 8px', textAlign: 'center', width: '95px' }}>Driver Mobile</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -665,12 +665,6 @@ const ReportsAdminPage = () => {
                             <div style={{ fontSize: '11px', color: '#0F172A', fontWeight: 600 }}>{comm.time}</div>
                             <div style={{ fontSize: '10px', color: '#64748B' }}>{comm.date}</div>
                           </td>
-                          <td style={{ padding: '6px 8px', borderBottom: '1px solid #E2E8F0', borderRight: '1px solid #F1F5F9', color: '#334155', fontSize: '11px', textAlign: 'center', whiteSpace: 'nowrap' }}>
-                            {v.driver_name || <span style={{ color: '#94A3B8' }}>—</span>}
-                          </td>
-                          <td style={{ padding: '6px 8px', borderBottom: '1px solid #E2E8F0', borderRight: '1px solid #F1F5F9', color: '#334155', fontSize: '11px', textAlign: 'center', whiteSpace: 'nowrap' }}>
-                            {v.driver_phone || v.driver_mobile || <span style={{ color: '#94A3B8' }}>—</span>}
-                          </td>
                           <td style={{ padding: '6px 8px', borderBottom: '1px solid #E2E8F0', borderRight: '1px solid #F1F5F9', color: '#0F172A', fontWeight: 600, fontSize: '11px', textAlign: 'right', whiteSpace: 'nowrap' }}>
                             {v.distance_today !== undefined ? Number(v.distance_today).toFixed(2) : (v.today_kms !== undefined ? Number(v.today_kms).toFixed(2) : (v.current_odometer ? (Number(v.current_odometer) % 1000).toFixed(2) : '0.00'))}
                           </td>
@@ -713,7 +707,7 @@ const ReportsAdminPage = () => {
                               {v.address ? v.address : ((v.lat && v.lng) ? <AddressText lat={v.lat} lng={v.lng} /> : <span style={{ color: '#94A3B8' }}>Location unavailable</span>)}
                             </div>
                           </td>
-                          <td style={{ padding: '6px 8px', borderBottom: '1px solid #E2E8F0', textAlign: 'center', whiteSpace: 'nowrap' }}>
+                          <td style={{ padding: '6px 8px', borderBottom: '1px solid #E2E8F0', borderRight: '1px solid #F1F5F9', textAlign: 'center', whiteSpace: 'nowrap' }}>
                             {(v.lat && v.lng) ? (
                               <a
                                 href={`https://maps.google.com/?q=${v.lat},${v.lng}`}
@@ -726,6 +720,12 @@ const ReportsAdminPage = () => {
                                 View
                               </a>
                             ) : <span style={{ color: '#94A3B8' }}>—</span>}
+                          </td>
+                          <td style={{ padding: '6px 8px', borderBottom: '1px solid #E2E8F0', borderRight: '1px solid #F1F5F9', color: '#334155', fontSize: '11px', textAlign: 'center', whiteSpace: 'nowrap' }}>
+                            {v.driver_name || <span style={{ color: '#94A3B8' }}>—</span>}
+                          </td>
+                          <td style={{ padding: '6px 8px', borderBottom: '1px solid #E2E8F0', color: '#334155', fontSize: '11px', textAlign: 'center', whiteSpace: 'nowrap' }}>
+                            {v.driver_phone || v.driver_mobile || <span style={{ color: '#94A3B8' }}>—</span>}
                           </td>
                         </tr>
                       );
