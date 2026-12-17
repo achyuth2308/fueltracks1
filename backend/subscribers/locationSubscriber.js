@@ -11,6 +11,7 @@ const GpsModel = require('../models/gpsModel');
 const liveFuelGuard = require('../utils/liveFuelGuard');
 const ingestStream = require('../utils/ingestStream');
 const odoRebase = require('../utils/odoRebase');
+const obdFuelService = require('../modules/obdFuel/obdFuelService');
 let stopIngest = null;
 const GeofenceModel = require('../models/geofenceModel');
 const RouteModel = require('../models/routeModel');
@@ -1372,6 +1373,12 @@ async function start(io) {
           queueDistanceRecompute(vehicleId, imei);
         }
       }
+
+      // OBD Fuel module (isolated): only runs for vehicles set up in obd_fuel_configs. Not awaited,
+      // and wrapped so a failure here can never affect packet processing.
+      try {
+        if (data.obd && obdFuelService.isEnabled(vehicleId)) obdFuelService.onPacket(vehicleId, data.obd, deviceTime);
+      } catch (_obdFuelErr) { /* never block packet processing */ }
 
       // 5b. Distance Accumulation & Manual Fuel Consumption Deduction
       if (isLive && lat && lng && prevState && prevState.lat && prevState.lng) {

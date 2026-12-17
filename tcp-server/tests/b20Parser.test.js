@@ -109,4 +109,16 @@ assert.strictEqual(ts07Parsed.obd.fuelLevelPercent, undefined);
 assert.strictEqual(ts07Parsed.fuel ?? null, null);
 console.log('✅ Test 6: TS07FL4958 real live packet decoding passed.');
 
+// ── Test 7: Real Live OBD_PENVER_AUTO Packet (0x000E=193 rejected, 0x0052=152 not dtcCount) ──
+const penverHex = '7E020000E9015222900361007C00000000000C000000D65D4704C2D6760020000001062612141840540104000031A7020200002504000000002A0200002B0400000000300111310119E306006405000000F3A3000202000000030200000004023207000504000031A70006020000000702000000080100000902007C000B020064000C020062000D020000000E01C1000F01000100020000010104000031A701020200000103040000000001040203E7010D020190010E020858010F02007C01100237CE0112020000011302000001160200000050114D42314142343245395452485A3131343000510000520400000098010C0200007A7E';
+const penverParsed = parseB20Frame(Buffer.from(penverHex, 'hex'));
+assert(penverParsed !== null, 'Live OBD_PENVER_AUTO packet must parse');
+assert.strictEqual(penverParsed.vin, 'MB1AB42E9TRHZ1140');
+assert.strictEqual(penverParsed.obd.calculatedEngineLoadPct, undefined, 'Must reject >100% engine load sentinel (193)');
+assert.strictEqual(penverParsed.obd.dtcCount, 0, 'Must not treat 0x0052=152 as active DTC count');
+assert.strictEqual(penverParsed.obd.coolantTempCelsius, 84);
+assert.strictEqual(penverParsed.obd.totalOdometerKm, 1271.1);
+assert.strictEqual(penverParsed.powerCutAlert, false);
+console.log('✅ Test 7: OBD_PENVER_AUTO real live packet decoding passed.');
+
 console.log('\n🎉 ALL B20 PARSER UNIT TESTS PASSED WITH 100% SUCCESS!');

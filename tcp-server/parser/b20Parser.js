@@ -284,6 +284,7 @@ function parseB20Frame(frame) {
       parsed.deviceTime = deviceTime;
 
       // Alarm definitions from Table 1
+      parsed.powerCutAlert = !!(alarmFlag & 0x0080);
       if (alarmFlag & 0x0002) parsed.alertType = 'overspeed';
       else if (alarmFlag & 0x0004) parsed.alertType = 'fatigue_driving';
       else if (alarmFlag & 0x0080) parsed.alertType = 'low_power';
@@ -387,10 +388,10 @@ function parseB20Frame(frame) {
             else if (subTag === 0x000D && subLen >= 2) {
               obd.massAirFlowGps = Number((subVal.readUInt16BE(0) / 100).toFixed(2));
             }
-            // Sub-tag 0x000E: Engine Load (%) — NOT fuel tank level (correlates with throttle/MAP load)
+            // Sub-tag 0x000E: Engine Load (%) — 0..100 valid; reject >100 sentinel values (e.g. 192/193 when parked)
             else if (subTag === 0x000E && subLen >= 1) {
               const loadPct = subVal[0];
-              if (loadPct > 0) obd.calculatedEngineLoadPct = loadPct;
+              if (loadPct <= 100) obd.calculatedEngineLoadPct = loadPct;
             }
             // Sub-tag 0x0100: Current Trip Distance (0.1 km)
             else if (subTag === 0x0100 && subLen >= 2) {
@@ -423,9 +424,29 @@ function parseB20Frame(frame) {
             else if (subTag === 0x0116 && subLen >= 2) {
               obd.harshCornering = subVal.readUInt16BE(0);
             }
-            // Sub-tag 0x0052: MIL DTC Status
+            // Sub-tag 0x0050: VIN Number (17 bytes)
+            else if (subTag === 0x0050 && subLen > 0) {
+              const vinStr = subVal.toString('ascii').replace(/\0/g, '').trim();
+              if (vinStr.length > 5 && !parsed.vin) {
+                parsed.vin = vinStr;
+                obd.vin = vinStr;
+              }
+            }
+            // Sub-tag 0x0051: Active DTC Fault Code List (empty when 0 faults)
+            else if (subTag === 0x0051) {
+              const dtcStr = subVal.toString('ascii').replace(/\0/g, '').trim();
+              if (!dtcStr) {
+                obd.dtcCount = 0;
+              } else {
+                const codes = dtcStr.split(/[,;\s]+/).filter(Boolean);
+                obd.dtcCodes = codes;
+                obd.dtcCount = codes.length;
+              }
+            }
+            // Sub-tag 0x0052: Vendor OBD Status Word (NOT literal active DTC count)
             else if (subTag === 0x0052 && subLen >= 4) {
-              obd.dtcCount = subVal.readUInt32BE(0) & 0xFF;
+              obd.milStatusRaw = subVal.readUInt32BE(0);
+              if (obd.dtcCount == null) obd.dtcCount = 0;
             }
           }
         }
@@ -447,17 +468,19 @@ function parseB20Frame(frame) {
           const tripKm = Number((val.readUInt16BE(12) / 100).toFixed(2));
           const totalMileageKm = Number((val.readUInt32BE(14) / 100).toFixed(2));
           const tripFuelL = Number((val.readUInt16BE(18) / 100).toFixed(2));
-          const totalFuelL = Number((val.readUInt32BE(20) / 100).toFixed(2));
+          const totalFuelL = Number((val.readUInt16BE(20) / 100).toFixed(2));
           const dtcCount = val[22];
           const rapidAcc = val[23];
           const rapidDec = val[24];
           const runTimeSec = val.readUInt16BE(25);
           const idleTimeSec = val.readUInt16BE(27);
-          const maf = Number((val.readUInt16BE(29) / 100).toFixed(2));
+          const advanceAngleDeg = val[29];
+          const maf = Number((val.readUInt16BE(30) / 100).toFixed(2));
+          const intakeTempC = val[32] - 40;
+          const mapKpa = val[33];
 
           if (!parsed.voltage || parsed.voltage === 0) parsed.voltage = battV;
           if (!parsed.odometer || parsed.odometer === 0) parsed.odometer = totalMileageKm;
-          if (parsed.fuel == null && totalFuelL > 0) parsed.fuel = totalFuelL;
 
           obd.batteryVoltage = battV;
           obd.engineRpm = engineRpm;
@@ -476,7 +499,15 @@ function parseB20Frame(frame) {
           obd.rapidDecelerations = rapidDec;
           obd.engineRunTimeSeconds = runTimeSec;
           obd.idleTimeSeconds = idleTimeSec;
+          obd.advanceAngleDeg = advanceAngleDeg;
           obd.maf = maf;
+          obd.intakeAirTempCelsius = intakeTempC;
+          obd.manifoldPressureKpa = mapKpa;
+        }
+        // Tag 0x95: Error Code String (variable length)
+        else if (tag === 0x95 && len > 0) {
+          const errStr = val.toString('ascii').replace(/\0/g, '').trim();
+          if (errStr) obd.errorCode = errStr;
         }
       }
 
