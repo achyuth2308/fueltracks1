@@ -742,19 +742,19 @@ const VehicleMarker = ({ vehicle, isSelected, onMarkerClick, zIndexOffset = 0, l
                         <tr>
                           <td style={{ color: '#4b5563', fontWeight: 600, padding: '2px 0' }}>Fuel (Total)</td>
                           <td style={{ color: '#0284c7', fontWeight: 700, padding: '2px 0' }}>
-                            - {Number(tanksInfo.totalFuel || 0).toFixed(2)} L {tanksInfo.totalCapacity ? `(${tanksInfo.totalPercentage}%)` : ''}
+                            {Number(tanksInfo.totalFuel || 0).toFixed(2)} L {tanksInfo.totalCapacity ? `(${tanksInfo.totalPercentage}%)` : ''}
                           </td>
                         </tr>
                         <tr>
                           <td style={{ color: '#4b5563', fontWeight: 600, padding: '2px 0' }}>{tanksInfo.tank1.name} Fuel</td>
                           <td style={{ color: '#0284c7', fontWeight: 700, padding: '2px 0' }}>
-                            - {Number(tanksInfo.tank1.litres || 0).toFixed(2)} L {tanksInfo.tank1.capacity ? `(${tanksInfo.tank1.percentage}%)` : ''}
+                            {Number(tanksInfo.tank1.litres || 0).toFixed(2)} L {tanksInfo.tank1.capacity ? `(${tanksInfo.tank1.percentage}%)` : ''}
                           </td>
                         </tr>
                         <tr>
                           <td style={{ color: '#4b5563', fontWeight: 600, padding: '2px 0' }}>{tanksInfo.tank2.name} Fuel</td>
                           <td style={{ color: '#0284c7', fontWeight: 700, padding: '2px 0' }}>
-                            - {Number(tanksInfo.tank2.litres || 0).toFixed(2)} L {tanksInfo.tank2.capacity ? `(${tanksInfo.tank2.percentage}%)` : ''}
+                            {Number(tanksInfo.tank2.litres || 0).toFixed(2)} L {tanksInfo.tank2.capacity ? `(${tanksInfo.tank2.percentage}%)` : ''}
                           </td>
                         </tr>
                       </>
@@ -766,7 +766,7 @@ const VehicleMarker = ({ vehicle, isSelected, onMarkerClick, zIndexOffset = 0, l
                     <tr>
                       <td style={{ color: '#4b5563', fontWeight: 600, padding: '2px 0' }}>Fuel</td>
                       <td style={{ color: '#0284c7', fontWeight: 700, padding: '2px 0' }}>
-                        - {Number(vehicle.current_fuel || 0).toFixed(2)} L {vehicle.tank_capacity ? `(${Math.min(100, Math.round((Number(vehicle.current_fuel) / Number(vehicle.tank_capacity)) * 100))}%)` : ''}
+                        {Number(vehicle.current_fuel || 0).toFixed(2)} L {vehicle.tank_capacity ? `(${Math.min(100, Math.round((Number(vehicle.current_fuel) / Number(vehicle.tank_capacity)) * 100))}%)` : ''}
                       </td>
                     </tr>
                   );
@@ -786,19 +786,19 @@ const VehicleMarker = ({ vehicle, isSelected, onMarkerClick, zIndexOffset = 0, l
                     <tr>
                       <td style={{ color: '#4b5563', fontWeight: 600, padding: '2px 0' }}>Non-Sensor Fuel</td>
                       <td style={{ color: '#0284c7', fontWeight: 700, padding: '2px 0' }}>
-                        - {Number(vehicle.current_fuel || 0).toFixed(2)} L {vehicle.tank_capacity ? `(${Math.min(100, Math.round((Number(vehicle.current_fuel) / Number(vehicle.tank_capacity)) * 100))}%)` : ''}
+                        {Number(vehicle.current_fuel || 0).toFixed(2)} L {vehicle.tank_capacity ? `(${Math.min(100, Math.round((Number(vehicle.current_fuel) / Number(vehicle.tank_capacity)) * 100))}%)` : ''}
                       </td>
                     </tr>
                     <tr>
                       <td style={{ color: '#4b5563', fontWeight: 600, padding: '2px 0' }}>Fuel Used</td>
                       <td style={{ color: '#ea580c', fontWeight: 700, padding: '2px 0' }}>
-                        - {fuelUsed.toFixed(1)} L
+                        {fuelUsed.toFixed(1)} L
                       </td>
                     </tr>
                     <tr>
                       <td style={{ color: '#4b5563', fontWeight: 600, padding: '2px 0' }}>Range</td>
                       <td style={{ color: '#16a34a', fontWeight: 700, padding: '2px 0' }}>
-                        - {Math.round(estRange)} kms
+                        {Math.round(estRange)} kms
                       </td>
                     </tr>
                   </>
@@ -808,45 +808,45 @@ const VehicleMarker = ({ vehicle, isSelected, onMarkerClick, zIndexOffset = 0, l
                 <>
                   <tr>
                     <td style={{ color: '#4b5563', fontWeight: 600, padding: '2px 0' }}>No Data</td>
-                    <td style={{ color: '#ef4444', fontWeight: 700, padding: '2px 0' }}>- {getNoDataDuration(vehicle.last_seen)}</td>
+                    <td style={{ color: '#ef4444', fontWeight: 700, padding: '2px 0' }}>{getNoDataDuration(vehicle.last_seen)}</td>
                   </tr>
                   <tr>
                     <td style={{ color: '#4b5563', fontWeight: 600, padding: '2px 0' }}>Reason</td>
-                    <td style={{ color: '#ef4444', fontWeight: 700, padding: '2px 0' }}>- No Data Received</td>
+                    <td style={{ color: '#ef4444', fontWeight: 700, padding: '2px 0' }}>No Data Received</td>
                   </tr>
                 </>
               ) : (!vehicle.last_seen || status === 'unreachable' || status === 'unavailable') ? (
                 <>
                   <tr>
                     <td style={{ color: '#4b5563', fontWeight: 600, padding: '2px 0' }}>Status</td>
-                    <td style={{ color: '#94a3b8', fontWeight: 700, padding: '2px 0' }}>- Unreachable</td>
+                    <td style={{ color: '#94a3b8', fontWeight: 700, padding: '2px 0' }}>Unreachable</td>
                   </tr>
                   <tr>
                     <td style={{ color: '#4b5563', fontWeight: 600, padding: '2px 0' }}>Reason</td>
-                    <td style={{ color: '#94a3b8', fontWeight: 700, padding: '2px 0' }}>- Never Communicated</td>
+                    <td style={{ color: '#94a3b8', fontWeight: 700, padding: '2px 0' }}>Never Communicated</td>
                   </tr>
                 </>
               ) : (
                 <tr>
                   <td style={{ color: '#4b5563', fontWeight: 600, padding: '2px 0' }}>Moving</td>
                   <td style={{ color: status === 'running' ? '#10b981' : status === 'idle' ? '#f59e0b' : '#64748b', fontWeight: 700, padding: '2px 0' }}>
-                    - {status === 'running' ? 'Running' : status === 'idle' ? 'Idle' : 'Parked'}
+                    {status === 'running' ? 'Running' : status === 'idle' ? 'Idle' : 'Parked'}
                   </td>
                 </tr>
               )}
               <tr>
                 <td style={{ color: '#4b5563', fontWeight: 600, padding: '2px 0' }}>ACC Status</td>
                 <td style={{ color: vehicle.current_ignition ? '#16a34a' : '#ef4444', fontWeight: 700, padding: '2px 0' }}>
-                  - {vehicle.current_ignition ? 'ON' : 'OFF'}
+                  {vehicle.current_ignition ? 'ON' : 'OFF'}
                 </td>
               </tr>
               <tr>
                 <td style={{ color: '#4b5563', fontWeight: 600, padding: '2px 0' }}>Loc Time</td>
-                <td style={{ color: '#111827', fontWeight: 700, padding: '2px 0' }}>- {formatCardDateTime(vehicle.last_seen)}</td>
+                <td style={{ color: '#111827', fontWeight: 700, padding: '2px 0' }}>{formatCardDateTime(vehicle.last_seen)}</td>
               </tr>
               <tr>
                 <td style={{ color: '#4b5563', fontWeight: 600, padding: '2px 0' }}>Comm Time</td>
-                <td style={{ color: '#111827', fontWeight: 700, padding: '2px 0' }}>- {formatCardDateTime(vehicle.last_seen)}</td>
+                <td style={{ color: '#111827', fontWeight: 700, padding: '2px 0' }}>{formatCardDateTime(vehicle.last_seen)}</td>
               </tr>
             </tbody>
           </table>
