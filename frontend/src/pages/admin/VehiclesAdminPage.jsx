@@ -517,7 +517,7 @@ const VehiclesAdminPage = () => {
         padding: '12px', marginBottom: '12px', display: 'flex', flexDirection: 'column', gap: '10px'
       }}>
         <style>{`
-          .vehicles-search-input::placeholder { color: #000000; opacity: 1; font-weight: 700; }
+          .vehicles-search-input::placeholder { color: #94a3b8; opacity: 1; font-weight: 400; }
           .vehicles-filters-row > div button,
           .vehicles-filters-row > div span,
           .vehicles-filters-row > div input { font-weight: 700 !important; font-size: 14px !important; color: #000000 !important; }
@@ -658,9 +658,9 @@ const VehiclesAdminPage = () => {
           )}
         </div>
 
-        {/* Full-width prominent Search Bar (Below Filters) */}
+        {/* Search Bar */}
         <div style={{ position: 'relative', width: '100%', maxWidth: '420px', marginLeft: 'auto' }}>
-          <Search size={16} color="#000000" style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)' }} />
+          <Search size={16} color="#94a3b8" style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', pointerEvents: 'none' }} />
           <input
             type="text"
             className="vehicles-search-input"
@@ -670,14 +670,15 @@ const VehiclesAdminPage = () => {
             style={{
               width: '100%',
               height: '36px',
-              padding: searchQuery ? '0 44px 0 48px' : '0 16px 0 48px',
-              borderRadius: '10px',
-              border: '2px solid #000000',
-              fontSize: '17px',
-              fontWeight: 700,
+              padding: searchQuery ? '0 36px 0 38px' : '0 14px 0 38px',
+              borderRadius: '8px',
+              border: '1px solid #cbd5e1',
+              fontSize: '14px',
+              fontWeight: 400,
               outline: 'none',
               background: '#FFFFFF',
-              color: '#000000',
+              color: '#0f172a',
+              transition: 'border-color 0.15s ease, box-shadow 0.15s ease',
               boxSizing: 'border-box',
               transition: 'all 0.15s ease'
             }}

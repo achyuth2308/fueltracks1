@@ -758,11 +758,17 @@ const CustomerDashboard = ({ setAppVehicles }) => {
             <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
               <AlertTriangle size={18} color={isExp ? '#DC2626' : '#D97706'} style={{ flexShrink: 0 }} />
               <span style={{ fontSize: '13px', fontWeight: 700, color: isExp ? '#991B1B' : '#B45309' }}>
-                {isExp
-                  ? `Your licence for "${expiringAlertVehicle.name}" (${expiringAlertVehicle.plate || expiringAlertVehicle.imei}) has expired!`
-                  : w.diffDays === 0
-                    ? `Your licence for "${expiringAlertVehicle.name}" (${expiringAlertVehicle.plate || expiringAlertVehicle.imei}) expires today!`
-                    : `Your licence for "${expiringAlertVehicle.name}" (${expiringAlertVehicle.plate || expiringAlertVehicle.imei}) is expiring within ${w.diffDays} day${w.diffDays === 1 ? '' : 's'}!`}
+                {(() => {
+                  const id = expiringAlertVehicle.plate || expiringAlertVehicle.imei;
+                  const label = id && id !== expiringAlertVehicle.name
+                    ? `"${expiringAlertVehicle.name}" (${id})`
+                    : `"${expiringAlertVehicle.name}"`;
+                  return isExp
+                    ? `Your license for ${label} has expired!`
+                    : w.diffDays === 0
+                      ? `Your license for ${label} expires today!`
+                      : `Your license for ${label} is expiring within ${w.diffDays} day${w.diffDays === 1 ? '' : 's'}!`;
+                })()}
               </span>
               {hasDiscount && (
                 <span style={{ fontSize: '12px', fontWeight: 800, color: '#047857', background: '#D1FAE5', border: '1px solid #A7F3D0', padding: '2px 8px', borderRadius: '4px' }}>
@@ -1311,10 +1317,9 @@ const CustomerDashboard = ({ setAppVehicles }) => {
             showRoute={!!currentSelected}
             liveRouteMetrics={liveRouteMetrics}
             gaugesStyle={{
-              left: '50%',
+              left: '16px',
               right: 'auto',
               bottom: '0px',
-              transform: 'translateX(-50%)',
               maxWidth: 'calc(100% - 24px)',
               borderRadius: '14px 14px 0 0',
               borderBottom: 'none'
