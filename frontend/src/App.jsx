@@ -200,6 +200,7 @@ function App() {
                     <Route path="fuel-consumption" element={<FuelConsumptionReportPage />} />
                     <Route path="fuel-theft" element={<FuelTheftReportPage />} />
                     <Route path="fuel-consolidated" element={<FuelReportsPage type="consolidated" />} />
+                    <Route path="fuel-graph" element={<div className="flex-1 min-h-0 overflow-y-auto"><FuelAnalyticsPage /></div>} />
                     <Route path="kmpl-mileage" element={<KmplMileageReportPage />} />
                     <Route path="lph-burn-rate" element={<Navigate to="/admin/reports/kmpl-mileage" replace />} />
                     <Route path="individual" element={<IndividualReportPage />} />

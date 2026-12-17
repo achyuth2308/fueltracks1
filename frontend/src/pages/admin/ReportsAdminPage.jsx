@@ -238,6 +238,7 @@ const ReportsAdminPage = () => {
     { path: '/admin/reports/fuel-consumption', label: 'Fuel Consumption', isFuel: true },
     { path: '/admin/reports/kmpl-mileage', label: 'Mileage Report', isFuel: true },
     { path: '/admin/reports/fuel-theft', label: 'Fuel Theft Report', isFuel: true },
+    { path: '/admin/reports/fuel-graph', label: 'Fuel Graph', isFuel: true },
     { path: '/admin/reports/fuel-consolidated', label: 'Fuel Consolidated', isFuel: true }
   ];
 

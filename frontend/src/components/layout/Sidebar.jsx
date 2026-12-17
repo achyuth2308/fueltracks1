@@ -340,6 +340,7 @@ const Sidebar = ({ isOpen, toggleMobileSidebar, vehicles = [] }) => {
           { name: 'Fuel Consumption', path: '/admin/reports/fuel-consumption' },
           { name: 'Mileage Report', path: '/admin/reports/kmpl-mileage' },
           { name: 'Fuel Theft Report', path: '/admin/reports/fuel-theft' },
+          { name: 'Fuel Graph', path: '/admin/reports/fuel-graph' },
           { name: 'Fuel Consolidated', path: '/admin/reports/fuel-consolidated' }
         ]
       }] : []),
