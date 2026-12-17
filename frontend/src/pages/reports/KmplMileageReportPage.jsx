@@ -59,13 +59,14 @@ const KmplMileageReportPage = () => {
       'Running Time': formatHMS(r.running_seconds),
       'Fuel Consumed (L)': r.consumption != null ? Number(r.consumption).toFixed(1) : '0.0',
       'Actual Mileage (km/L)': r.kmpl != null ? Number(r.kmpl).toFixed(2) : '0.00',
+      'LPH (L/hr)': r.lph != null ? Number(r.lph).toFixed(2) : '0.00',
       'Avg Speed (km/h)': r.avg_speed != null ? Number(r.avg_speed).toFixed(1) : '0.0',
       'Status': (parseFloat(r.distance_travelled) || 0) > 0 ? 'Active' : 'No Data',
     }));
 
-  const handleExportExcel = () => exportToExcel(buildExportRows(), `KMPL_Mileage_Report_${startDate}_to_${endDate}`);
-  const handleExportCSV = () => exportToCSV(buildExportRows(), `KMPL_Mileage_Report_${startDate}_to_${endDate}`);
-  const handleExportPDF = () => exportToPDF(buildExportRows(), `KMPL Mileage Report (${startDate} to ${endDate})`, `KMPL_Mileage_Report_${startDate}_to_${endDate}`);
+  const handleExportExcel = () => exportToExcel(buildExportRows(), `Mileage_Report_${startDate}_to_${endDate}`);
+  const handleExportCSV = () => exportToCSV(buildExportRows(), `Mileage_Report_${startDate}_to_${endDate}`);
+  const handleExportPDF = () => exportToPDF(buildExportRows(), `Mileage Report (${startDate} to ${endDate})`, `Mileage_Report_${startDate}_to_${endDate}`);
 
   return (
     <div className="flex h-full overflow-hidden bg-slate-50">
@@ -82,7 +83,7 @@ const KmplMileageReportPage = () => {
           <div>
             <h1 className="text-lg font-bold text-slate-900 flex items-center gap-2">
               <TrendingUp className="w-5 h-5 text-blue-600" />
-              KMPL Mileage Report
+              Mileage Report
             </h1>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -180,6 +181,7 @@ const KmplMileageReportPage = () => {
                   <th className="py-2.5 px-3 text-center">Running Time</th>
                   <th className="py-2.5 px-3 text-right">Fuel Consumed</th>
                   <th className="py-2.5 px-3 text-right">Actual Mileage</th>
+                  <th className="py-2.5 px-3 text-right">LPH</th>
                   <th className="py-2.5 px-3 text-right">Avg Speed</th>
                   <th className="py-2.5 px-3 text-center">Details</th>
                 </tr>
@@ -187,14 +189,14 @@ const KmplMileageReportPage = () => {
               <tbody className="divide-y divide-slate-200 text-xs">
                 {loading ? (
                   <tr>
-                    <td colSpan={8} className="py-10 text-center text-black">
+                    <td colSpan={9} className="py-10 text-center text-black">
                       <Loader2 className="w-5 h-5 animate-spin mx-auto mb-2 text-blue-600" />
                       Loading KMPL mileage...
                     </td>
                   </tr>
                 ) : rows.length === 0 ? (
                   <tr>
-                    <td colSpan={8} className="py-10 text-center text-black">No KMPL mileage data found for the selected filters.</td>
+                    <td colSpan={9} className="py-10 text-center text-black">No KMPL mileage data found for the selected filters.</td>
                   </tr>
                 ) : (
                   rows.map((r, idx) => {
@@ -223,6 +225,7 @@ const KmplMileageReportPage = () => {
                           <td className="py-2.5 px-3 text-center font-mono text-black whitespace-nowrap">{formatHMS(r.running_seconds)}</td>
                           <td className="py-2.5 px-3 text-right font-mono text-amber-600 font-semibold whitespace-nowrap">{r.consumption != null ? `${Number(r.consumption).toFixed(1)} L` : '0.0 L'}</td>
                           <td className="py-2.5 px-3 text-right font-mono font-bold text-blue-600 whitespace-nowrap">{r.kmpl != null ? `${Number(r.kmpl).toFixed(2)} km/L` : '0.00 km/L'}</td>
+                          <td className="py-2.5 px-3 text-right font-mono font-bold text-amber-600 whitespace-nowrap">{r.lph != null ? `${Number(r.lph).toFixed(2)} L/hr` : '0.00 L/hr'}</td>
                           <td className="py-2.5 px-3 text-right font-mono text-black whitespace-nowrap">{r.avg_speed != null ? `${Number(r.avg_speed).toFixed(1)} km/h` : '0.0 km/h'}</td>
                           <td className="py-2.5 px-3 text-center whitespace-nowrap">
                             {selectedVehicle === 'ALL' ? (
@@ -237,14 +240,14 @@ const KmplMileageReportPage = () => {
                         {isExpanded && (
                           isLoadingDays ? (
                             <tr>
-                              <td colSpan={8} className="py-4 px-6 text-center text-slate-600 bg-white">
+                              <td colSpan={9} className="py-4 px-6 text-center text-slate-600 bg-white">
                                 <Loader2 className="w-4 h-4 animate-spin inline mr-2 text-blue-600" />
                                 Loading date-wise breakdown...
                               </td>
                             </tr>
                           ) : dayRows.length === 0 ? (
                             <tr>
-                              <td colSpan={8} className="py-3 px-6 text-center text-slate-500 bg-white">
+                              <td colSpan={9} className="py-3 px-6 text-center text-slate-500 bg-white">
                                 No daily records found for this date range.
                               </td>
                             </tr>
@@ -261,6 +264,7 @@ const KmplMileageReportPage = () => {
                                   <td className="py-2 px-3 text-center font-mono text-black whitespace-nowrap">{formatHMS(dRow.running_seconds)}</td>
                                   <td className="py-2 px-3 text-right font-mono text-amber-600 font-semibold whitespace-nowrap">{dRow.consumption != null ? `${Number(dRow.consumption).toFixed(1)} L` : '0.0 L'}</td>
                                   <td className="py-2 px-3 text-right font-mono font-bold text-blue-600 whitespace-nowrap">{dRow.kmpl != null ? `${Number(dRow.kmpl).toFixed(2)} km/L` : '0.00 km/L'}</td>
+                                  <td className="py-2 px-3 text-right font-mono font-bold text-amber-600 whitespace-nowrap">{dRow.lph != null ? `${Number(dRow.lph).toFixed(2)} L/hr` : '0.00 L/hr'}</td>
                                   <td className="py-2 px-3 text-right font-mono text-black whitespace-nowrap">{dRow.avg_speed != null ? `${Number(dRow.avg_speed).toFixed(1)} km/h` : '0.0 km/h'}</td>
                                   <td className="py-2 px-3 text-center whitespace-nowrap">
                                     <span className={`inline-flex px-2 py-0.5 rounded-full text-[11px] font-semibold ${dActive ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-black'}`}>

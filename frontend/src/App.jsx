@@ -54,7 +54,6 @@ const FuelRefillReportPage = lazy(() => import('./pages/reports/FuelRefillReport
 const FuelTheftReportPage = lazy(() => import('./pages/reports/FuelTheftReportPage'));
 const FuelConsumptionReportPage = lazy(() => import('./pages/reports/FuelConsumptionReportPage'));
 const KmplMileageReportPage = lazy(() => import('./pages/reports/KmplMileageReportPage'));
-const LphBurnRateReportPage = lazy(() => import('./pages/reports/LphBurnRateReportPage'));
 const IndividualReportPage = lazy(() => import('./pages/reports/IndividualReportPage'));
 const ManualTripsReportPage = lazy(() => import('./pages/reports/ManualTripsReportPage'));
 const IgnitionReportPage = lazy(() => import('./pages/reports/IgnitionReportPage'));
@@ -202,7 +201,7 @@ function App() {
                     <Route path="fuel-theft" element={<FuelTheftReportPage />} />
                     <Route path="fuel-consolidated" element={<FuelReportsPage type="consolidated" />} />
                     <Route path="kmpl-mileage" element={<KmplMileageReportPage />} />
-                    <Route path="lph-burn-rate" element={<LphBurnRateReportPage />} />
+                    <Route path="lph-burn-rate" element={<Navigate to="/admin/reports/kmpl-mileage" replace />} />
                     <Route path="individual" element={<IndividualReportPage />} />
                     <Route path="manual-trips" element={<ManualTripsReportPage />} />
                     <Route path="non-sensor-fuel" element={<NonSensorFuelReportPage />} />

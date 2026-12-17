@@ -236,8 +236,7 @@ const ReportsAdminPage = () => {
   const FUEL_REPORT_TABS = [
     { path: '/admin/reports/fuel-refill', label: 'Fuel Refill Report', isFuel: true },
     { path: '/admin/reports/fuel-consumption', label: 'Fuel Consumption', isFuel: true },
-    { path: '/admin/reports/kmpl-mileage', label: 'KMPL Mileage Report', isFuel: true },
-    { path: '/admin/reports/lph-burn-rate', label: 'LPH Engine Burn Rate', isFuel: true },
+    { path: '/admin/reports/kmpl-mileage', label: 'Mileage Report', isFuel: true },
     { path: '/admin/reports/fuel-theft', label: 'Fuel Theft Report', isFuel: true },
     { path: '/admin/reports/fuel-consolidated', label: 'Fuel Consolidated', isFuel: true }
   ];
