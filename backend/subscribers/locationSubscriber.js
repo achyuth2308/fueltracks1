@@ -893,7 +893,7 @@ async function start(io) {
             // Multi-sensor for this tank (e.g. 2 sensors in 1 large tank)
             let s1Raw = tankIndex === 1 ? fuel : (data[`fuel${tankIndex}`] ?? data[`fuel_${tankIndex}`] ?? fuel);
             const isS1Analog = (configuredSensors[1]?.fuelType === 'Analog' || configuredSensors[1]?.sensorType === 'Analog' || tankCfg?.fuelType === 'Analog' || vehicle.metadata?.fuelType === 'Analog');
-            if ((s1Raw == null || parseFloat(s1Raw) === 0) && isS1Analog && data.ain != null && parseFloat(data.ain) > 0) {
+            if ((tankIndex === 1 || s1Raw == null || parseFloat(s1Raw) === 0) && isS1Analog && data.ain != null && parseFloat(data.ain) > 0) {
               s1Raw = parseFloat(data.ain);
             }
             const s2Raw = data.fuel2 ?? data.fuel_2 ?? data.ble_fuel_2 ?? data.lls2 ?? (data.obd?.auxFuelL ?? null);
@@ -923,7 +923,7 @@ async function start(io) {
             let raw = tankIndex === 1 ? fuel : (data[`fuel${tankIndex}`] ?? data[`fuel_${tankIndex}`] ?? data.fuel2 ?? data.fuel_2 ?? data.lls2 ?? fuel);
             const activeSensorCfg = configuredSensors[1] || tankCfg;
             const isAnalogSensor = (activeSensorCfg?.fuelType === 'Analog' || activeSensorCfg?.sensorType === 'Analog' || tankCfg?.fuelType === 'Analog' || vehicle.metadata?.fuelType === 'Analog');
-            if ((raw == null || parseFloat(raw) === 0) && isAnalogSensor && data.ain != null && parseFloat(data.ain) > 0) {
+            if ((tankIndex === 1 || raw == null || parseFloat(raw) === 0) && isAnalogSensor && data.ain != null && parseFloat(data.ain) > 0) {
               raw = parseFloat(data.ain);
             }
 
