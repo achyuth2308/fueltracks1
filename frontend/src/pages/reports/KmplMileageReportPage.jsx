@@ -58,7 +58,7 @@ const KmplMileageReportPage = () => {
       'Distance (km)': r.distance_travelled != null ? Number(r.distance_travelled).toFixed(1) : '0.0',
       'Running Time': formatHMS(r.running_seconds),
       'Fuel Consumed (L)': r.consumption != null ? Number(r.consumption).toFixed(1) : '0.0',
-      'Actual Mileage (km/L)': r.kmpl != null ? Number(r.kmpl).toFixed(2) : '0.00',
+      'Mileage (KMPL)': r.kmpl != null ? Number(r.kmpl).toFixed(2) : '0.00',
       'LPH (L/hr)': r.lph != null ? Number(r.lph).toFixed(2) : '0.00',
       'Avg Speed (km/h)': r.avg_speed != null ? Number(r.avg_speed).toFixed(1) : '0.0',
       'Status': (parseFloat(r.distance_travelled) || 0) > 0 ? 'Active' : 'No Data',
@@ -180,7 +180,7 @@ const KmplMileageReportPage = () => {
                   <th className="py-2.5 px-3 text-right">Distance</th>
                   <th className="py-2.5 px-3 text-center">Running Time</th>
                   <th className="py-2.5 px-3 text-right">Fuel Consumed</th>
-                  <th className="py-2.5 px-3 text-right">Actual Mileage</th>
+                  <th className="py-2.5 px-3 text-right">Mileage KMPL</th>
                   <th className="py-2.5 px-3 text-right">LPH</th>
                   <th className="py-2.5 px-3 text-right">Avg Speed</th>
                   <th className="py-2.5 px-3 text-center">Details</th>
