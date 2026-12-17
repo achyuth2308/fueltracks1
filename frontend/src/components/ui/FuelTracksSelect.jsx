@@ -115,9 +115,8 @@ export default function FuelTracksSelect({
         }}
         style={{
           width: '100%',
-          height: typeof height === 'number' ? `${height}px` : height,
           minHeight: typeof height === 'number' ? `${height}px` : height,
-          padding: '0 14px',
+          padding: '4px 14px',
           borderRadius: '8px',
           border: isOpen ? '1.5px solid #f97316' : '1px solid #cbd5e1',
           background: disabled ? '#f8fafc' : '#ffffff',
@@ -138,9 +137,7 @@ export default function FuelTracksSelect({
       >
         <span
           style={{
-            overflow: 'hidden',
-            textOverflow: 'ellipsis',
-            whiteSpace: 'nowrap',
+            whiteSpace: 'normal', overflowWrap: 'anywhere', minWidth: 0,
             flex: 1,
             textAlign: 'left'
           }}
@@ -334,7 +331,7 @@ export default function FuelTracksSelect({
                       }
                     }}
                   >
-                    <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    <span style={{ whiteSpace: 'normal', overflowWrap: 'anywhere', minWidth: 0 }}>
                       {opt.label}
                     </span>
                     {isSelected && <Check size={14} color="#ffffff" style={{ flexShrink: 0 }} />}

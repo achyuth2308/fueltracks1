@@ -967,7 +967,7 @@ const OrgsAdminPage = () => {
                                             <div key={v.id} style={{ background: '#FFFFFF', padding: '6px 8px', borderRadius: '6px', border: '1px solid #CBD5E1', fontSize: '11px', display: 'flex', alignItems: 'center', gap: '6px' }}>
                                               <Truck size={14} color="#f97316" style={{ shrink: 0 }} />
                                               <div style={{ overflow: 'hidden' }}>
-                                                <div style={{ fontWeight: 700, color: '#0F172A', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{v.name}</div>
+                                                <div style={{ fontWeight: 700, color: '#0F172A', whiteSpace: 'normal', overflowWrap: 'anywhere', minWidth: 0 }}>{v.name}</div>
                                                 <div style={{ color: '#64748B', fontSize: '10px' }}>IMEI: {v.imei}</div>
                                               </div>
                                             </div>

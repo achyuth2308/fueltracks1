@@ -922,7 +922,7 @@ const VehicleGroupMarker = ({ items, onPick }) => {
                 style={{ display: 'flex', alignItems: 'center', gap: '8px', width: '100%', padding: '6px 4px', background: 'none', border: 'none', borderTop: '1px solid #E2E8F0', cursor: 'pointer', textAlign: 'left' }}
               >
                 <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: cfg.color, flexShrink: 0 }} />
-                <span style={{ flex: 1, fontSize: '11.5px', fontWeight: 700, color: '#0F172A' }}>{vehicle.plate || vehicle.name}</span>
+                <span style={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere', fontSize: '11.5px', fontWeight: 700, color: '#0F172A' }}>{vehicle.plate || vehicle.name}</span>
                 <span style={{ fontSize: '10.5px', fontWeight: 600, color: cfg.color }}>{cfg.label}</span>
               </button>
             );

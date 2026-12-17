@@ -310,10 +310,10 @@ export default function DeviceDataPage() {
                   }`}
                 >
                   <Truck className={`w-3.5 h-3.5 flex-shrink-0 ${isSelected ? 'text-cyan-600' : 'text-slate-400'}`} />
-                  <div className="truncate flex-1">
-                    <div className="truncate">{v.plate || v.name || 'Unnamed'}</div>
+                  <div className="min-w-0 [overflow-wrap:anywhere] flex-1">
+                    <div className="min-w-0 [overflow-wrap:anywhere]">{v.plate || v.name || 'Unnamed'}</div>
                     {v.name && v.plate && v.name !== v.plate && (
-                      <div className="text-[10px] text-slate-400 dark:text-slate-500 truncate">{v.name}</div>
+                      <div className="text-[10px] text-slate-400 dark:text-slate-500 min-w-0 [overflow-wrap:anywhere]">{v.name}</div>
                     )}
                   </div>
                   <span className={`w-2 h-2 rounded-full flex-shrink-0 ${

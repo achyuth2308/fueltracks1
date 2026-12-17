@@ -1747,21 +1747,21 @@ export default function FuelAnalyticsPage() {
             </div>
 
             {/* Custom Searchable Vehicle Dropdown */}
-            <div className="relative min-w-[145px] sm:min-w-[170px] shrink-0" ref={dropdownRef}>
+            <div className="relative min-w-[145px] sm:min-w-[170px] max-w-[280px] shrink-0" ref={dropdownRef}>
               <button
                 type="button"
                 onClick={() => setIsDropdownOpen(!isDropdownOpen)}
-                className="w-full h-[30px] flex items-center justify-between gap-1.5 px-2 bg-slate-100 dark:bg-slate-800/90 border border-slate-200 dark:border-slate-700/80 rounded-lg text-left text-[11px] font-medium hover:border-emerald-500 dark:hover:border-emerald-500 transition-all shadow-xs"
+                className="w-full min-h-[30px] py-1 flex items-center justify-between gap-1.5 px-2 bg-slate-100 dark:bg-slate-800/90 border border-slate-200 dark:border-slate-700/80 rounded-lg text-left text-[11px] font-medium hover:border-emerald-500 dark:hover:border-emerald-500 transition-all shadow-xs"
               >
-                <div className="flex items-center gap-1.5 truncate">
+                <div className="flex items-center gap-1.5 min-w-0 [overflow-wrap:anywhere]">
                   <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${
                     selectedVehicle?.is_online ? 'bg-emerald-500 ring-2 ring-emerald-500/20' : 'bg-slate-400'
                   }`} />
-                  <span className="font-semibold truncate text-slate-800 dark:text-slate-100 text-[11px]">
+                  <span className="font-semibold min-w-0 [overflow-wrap:anywhere] text-slate-800 dark:text-slate-100 text-[11px]">
                     {selectedVehicle ? (selectedVehicle.name || selectedVehicle.plate || selectedVehicle.imei) : 'Select Vehicle...'}
                   </span>
                   {selectedVehicle?.name && selectedVehicle?.plate && (
-                    <span className="text-[10px] text-slate-400 truncate hidden xl:inline">
+                    <span className="text-[10px] text-slate-400 min-w-0 [overflow-wrap:anywhere] hidden xl:inline">
                       ({selectedVehicle.plate})
                     </span>
                   )}
@@ -1836,13 +1836,13 @@ export default function FuelAnalyticsPage() {
                                   : 'hover:bg-slate-100 dark:hover:bg-slate-800/60 text-slate-700 dark:text-slate-300'
                               }`}
                             >
-                              <div className="flex items-center gap-2 truncate">
+                              <div className="flex items-center gap-2 min-w-0 [overflow-wrap:anywhere]">
                                 <span className="font-mono text-[10px] text-slate-400 w-5 shrink-0 text-right">
                                   {index + 1}.
                                 </span>
                                 <span className={`w-2 h-2 rounded-full shrink-0 ${v.is_online ? 'bg-emerald-500 ring-2 ring-emerald-500/20' : 'bg-slate-400'}`} />
-                                <div className="truncate">
-                                  <div className="font-semibold text-slate-900 dark:text-white truncate">
+                                <div className="min-w-0 [overflow-wrap:anywhere]">
+                                  <div className="font-semibold text-slate-900 dark:text-white min-w-0 [overflow-wrap:anywhere]">
                                     {v.name || v.plate || v.imei}
                                   </div>
                                   <div className="text-[10px] text-slate-400 flex items-center gap-2 mt-0.5">

@@ -1313,7 +1313,7 @@ const RouteMap = ({ points = [], activePoint = null, vehicle = null, vehicleName
             }}
           >
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', borderBottom: '1px solid #E2E8F0', paddingBottom: '4px', marginBottom: '6px' }}>
-              <span style={{ fontWeight: 800, color: '#0F172A', fontSize: '12px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+              <span style={{ fontWeight: 800, color: '#0F172A', fontSize: '12px', whiteSpace: 'normal', overflowWrap: 'anywhere', minWidth: 0 }}>
                 {vehicle?.name || vehicleName || 'Vehicle'}
               </span>
               <span style={{ fontWeight: 700, color: '#2563EB', fontSize: '10.5px', whiteSpace: 'nowrap', flexShrink: 0 }}>

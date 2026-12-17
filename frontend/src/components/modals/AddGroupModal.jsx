@@ -401,9 +401,7 @@ const AddGroupModal = ({ isOpen, onClose, onSave, orgs = [], editingGroup = null
                             <span
                               title={label}
                               style={{
-                                whiteSpace: 'nowrap',
-                                overflow: 'hidden',
-                                textOverflow: 'ellipsis',
+                                whiteSpace: 'normal', overflowWrap: 'anywhere', minWidth: 0,
                                 color: '#9A3412',
                                 fontWeight: 700
                               }}
@@ -495,9 +493,7 @@ const AddGroupModal = ({ isOpen, onClose, onSave, orgs = [], editingGroup = null
                             <span
                               title={label}
                               style={{
-                                whiteSpace: 'nowrap',
-                                overflow: 'hidden',
-                                textOverflow: 'ellipsis',
+                                whiteSpace: 'normal', overflowWrap: 'anywhere', minWidth: 0,
                                 color: '#1E293B',
                                 fontWeight: 600
                               }}

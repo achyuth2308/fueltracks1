@@ -139,9 +139,7 @@ const SearchableSelect = ({
       >
         <span
           style={{
-            overflow: 'hidden',
-            textOverflow: 'ellipsis',
-            whiteSpace: 'nowrap',
+            whiteSpace: 'normal', overflowWrap: 'anywhere', minWidth: 0,
             fontWeight: selectedOption ? 500 : 400
           }}
         >
@@ -290,7 +288,7 @@ const SearchableSelect = ({
                       }}
                     >
                       <div style={{ display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
-                        <span style={{ textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap' }}>
+                        <span style={{ whiteSpace: 'normal', overflowWrap: 'anywhere', minWidth: 0 }}>
                           {opt.label}
                         </span>
                         {opt.sublabel && (

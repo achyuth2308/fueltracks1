@@ -826,7 +826,6 @@ export default function TripManagerPage() {
                 color: '#1E293B',
                 background: '#F8FAFC',
                 outline: 'none',
-                maxWidth: '160px',
                 cursor: 'pointer',
               }}
             >

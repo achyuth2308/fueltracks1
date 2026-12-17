@@ -474,9 +474,7 @@ const TrackingPage = ({ setAppVehicles }) => {
             fontSize: '11.5px',
             fontWeight: 700,
             color: isExpired ? '#B91C1C' : (isSelected ? '#065F46' : '#0F172A'),
-            whiteSpace: 'nowrap',
-            overflow: 'hidden',
-            textOverflow: 'ellipsis',
+            whiteSpace: 'normal', overflowWrap: 'anywhere', minWidth: 0,
             lineHeight: 1.2
           }}>
             {v.plate || v.name}
@@ -718,7 +716,7 @@ const TrackingPage = ({ setAppVehicles }) => {
             fontWeight: 600
           }}>
             <span style={{ whiteSpace: 'nowrap', flexShrink: 0 }}>{formatCardTimestamp(hoveredVehicle.last_seen)}</span>
-            <span style={{ color: '#0f172a', fontWeight: 800, textAlign: 'right', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{hoveredVehicle.name}</span>
+            <span style={{ color: '#0f172a', fontWeight: 800, textAlign: 'right', whiteSpace: 'normal', overflowWrap: 'anywhere', minWidth: 0 }}>{hoveredVehicle.name}</span>
           </div>
 
           {/* Expiry Warning if applicable */}

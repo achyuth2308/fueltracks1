@@ -495,9 +495,7 @@ const ReportGroupVehicleSidebar = ({
                                   fontSize: '11px',
                                   fontWeight: isSelected ? 700 : 500,
                                   color: isSelected ? '#B91C1C' : '#334155',
-                                  whiteSpace: 'nowrap',
-                                  overflow: 'hidden',
-                                  textOverflow: 'ellipsis'
+                                  whiteSpace: 'normal', overflowWrap: 'anywhere', minWidth: 0,
                                 }}
                               >
                                 {v.name || v.plate}

@@ -406,9 +406,7 @@ const CustomerDashboard = ({ setAppVehicles }) => {
                 fontSize: '11.5px',
                 fontWeight: 800,
                 color: isExpired ? '#B91C1C' : (isSelected ? '#065F46' : '#0F172A'),
-                whiteSpace: 'nowrap',
-                overflow: 'hidden',
-                textOverflow: 'ellipsis',
+                whiteSpace: 'normal', overflowWrap: 'anywhere', minWidth: 0,
                 lineHeight: 1.15
               }}>
                 {v.plate || v.name}
@@ -418,9 +416,7 @@ const CustomerDashboard = ({ setAppVehicles }) => {
                   fontSize: '9.5px',
                   fontWeight: 500,
                   color: isExpired ? '#DC2626' : '#64748B',
-                  whiteSpace: 'nowrap',
-                  overflow: 'hidden',
-                  textOverflow: 'ellipsis',
+                  whiteSpace: 'normal', overflowWrap: 'anywhere', minWidth: 0,
                   marginTop: '1px'
                 }}>
                   {v.name}
@@ -892,7 +888,7 @@ const CustomerDashboard = ({ setAppVehicles }) => {
               fontSize: '10.5px',
               fontWeight: 600
             }}>
-              <span style={{ color: '#0F172A', fontWeight: 800, fontSize: '12px', letterSpacing: '0.01em', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{hoveredVehicle.name}</span>
+              <span style={{ color: '#0F172A', fontWeight: 800, fontSize: '12px', letterSpacing: '0.01em', whiteSpace: 'normal', overflowWrap: 'anywhere', minWidth: 0 }}>{hoveredVehicle.name}</span>
               <span style={{ whiteSpace: 'nowrap', flexShrink: 0, color: '#64748B', background: '#F8FAFC', padding: '1px 6px', borderRadius: '5px', fontSize: '10px', border: '1px solid #E2E8F0' }}>{formatCardTimestamp(hoveredVehicle.last_seen)}</span>
             </div>
 

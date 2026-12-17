@@ -80,7 +80,7 @@ const VehicleCard = ({ vehicle, isActive, onClick, onDetailsClick }) => {
       {/* Header row */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '8px', paddingLeft: isActive ? '6px' : 0 }}>
         <div style={{ minWidth: 0, flex: 1 }}>
-          <div style={{ fontSize: '13px', fontWeight: 700, color: '#111827', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', letterSpacing: '-0.01em' }}>
+          <div style={{ fontSize: '13px', fontWeight: 700, color: '#111827', whiteSpace: 'normal', overflowWrap: 'anywhere', minWidth: 0, letterSpacing: '-0.01em' }}>
             {vehicle.name || 'Unnamed'}
           </div>
           <div style={{ fontSize: '10px', color: '#6b7280', fontFamily: 'JetBrains Mono, monospace', marginTop: '1px', letterSpacing: '0.02em' }}>

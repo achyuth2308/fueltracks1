@@ -870,13 +870,13 @@ export default function FuelRawDataPage() {
               onClick={() => setIsDropdownOpen(!isDropdownOpen)}
               className="w-full flex items-center justify-between px-3.5 py-2.5 bg-slate-50 dark:bg-slate-800/80 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-700/80 rounded-xl text-xs font-semibold text-slate-800 dark:text-slate-100 transition-all shadow-xs"
             >
-              <div className="flex items-center gap-2 truncate">
+              <div className="flex items-center gap-2 min-w-0 [overflow-wrap:anywhere]">
                 <span className={`w-2 h-2 rounded-full ${selectedVehicle?.status === 'online' ? 'bg-emerald-500' : 'bg-slate-400'}`} />
-                <span className="truncate font-bold text-slate-900 dark:text-white">
+                <span className="min-w-0 [overflow-wrap:anywhere] font-bold text-slate-900 dark:text-white">
                   {selectedVehicle?.plate || selectedVehicle?.name || 'Select Vehicle'}
                 </span>
                 {selectedVehicle?.name && selectedVehicle.plate && selectedVehicle.name !== selectedVehicle.plate && (
-                  <span className="text-slate-400 truncate">({selectedVehicle.name})</span>
+                  <span className="text-slate-400 min-w-0 [overflow-wrap:anywhere]">({selectedVehicle.name})</span>
                 )}
               </div>
               <ChevronDown className="w-4 h-4 text-slate-400 shrink-0 ml-1" />
@@ -912,7 +912,7 @@ export default function FuelRawDataPage() {
                           selectedVehicle?.id === v.id ? 'bg-blue-50 dark:bg-blue-950/40 text-blue-600 font-bold' : 'hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200'
                         }`}
                       >
-                        <div className="truncate">
+                        <div className="min-w-0 [overflow-wrap:anywhere]">
                           <span className="font-bold">{v.plate || v.name || 'Unnamed'}</span>
                           {v.name && v.plate && v.name !== v.plate && (
                             <span className="text-[11px] text-slate-400 ml-1.5">({v.name})</span>

@@ -814,7 +814,7 @@ const VehiclesAdminPage = () => {
                     {/* 3. Vehicle Name */}
                     <th
                       onClick={() => handleSort('name')}
-                      style={{ padding: '8px 5px', fontSize: '11.5px', fontWeight: 800, textTransform: 'uppercase', color: '#ffffff', letterSpacing: '0.02em', borderRight: '1px solid rgba(255, 255, 255, 0.2)', cursor: 'pointer', userSelect: 'none', overflow: 'hidden', whiteSpace: 'nowrap' }}
+                      style={{ minWidth: '150px', padding: '8px 5px', fontSize: '11.5px', fontWeight: 800, textTransform: 'uppercase', color: '#ffffff', letterSpacing: '0.02em', borderRight: '1px solid rgba(255, 255, 255, 0.2)', cursor: 'pointer', userSelect: 'none', overflow: 'hidden', whiteSpace: 'nowrap' }}
                       title="Sort by Vehicle Name"
                     >
                       <div style={{ display: 'inline-flex', alignItems: 'center', gap: '3px', width: '100%', overflow: 'hidden' }}>
@@ -982,7 +982,7 @@ const VehiclesAdminPage = () => {
                         </td>
 
                         {/* 3. Vehicle Name */}
-                        <td style={{ padding: '6px 5px', fontSize: '12.5px', color: '#000000', fontWeight: 700, borderRight: '1px solid #e2e8f0', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        <td style={{ padding: '6px 5px', fontSize: '12.5px', color: '#000000', fontWeight: 700, borderRight: '1px solid #e2e8f0', whiteSpace: 'normal', overflowWrap: 'anywhere', minWidth: 0 }}>
                           {v.name || '-'}
                         </td>
 
