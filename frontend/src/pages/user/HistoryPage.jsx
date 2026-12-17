@@ -437,7 +437,7 @@ const HistoryPage = ({ setAppVehicles }) => {
     });
   }, [baseVehicles, selectedGroupId, effectiveGroups]);
 
-  const fetchRouteHistory = async (overrideStart, overrideEnd) => {
+  const fetchRouteHistory = async (overrideStart, overrideEnd, autoPlay = false) => {
     const isExpired = vehicle?.licence_expire_date && new Date(vehicle.licence_expire_date) < new Date();
     if (isExpired) {
       setError('Vehicle license has expired. Route history playback is locked until renewed.');
@@ -594,6 +594,10 @@ const HistoryPage = ({ setAppVehicles }) => {
           });
 
           setPoints(withDist);
+          if (autoPlay) {
+            stopWatchTimeRef.current = 0;
+            setIsPlaying(true);
+          }
         }
       }
     } catch (err) {
@@ -685,7 +689,7 @@ const HistoryPage = ({ setAppVehicles }) => {
     const endStr = toLocalISO(end);
     setStartDate(startStr);
     setEndDate(endStr);
-    fetchRouteHistory(startStr, endStr);
+    fetchRouteHistory(startStr, endStr, true);
   };
 
   // Fuel values are shown only for vehicles with a fuel sensor or Non-Sensor Fuel set up
@@ -963,7 +967,7 @@ const HistoryPage = ({ setAppVehicles }) => {
             <div style={{ display: 'flex', flexWrap: 'nowrap', gap: '3px', alignItems: 'center', marginBottom: '6px' }}>
               <CustomDatePicker showTime value={startDate} onChange={e => setStartDate(e.target.value)} style={{ flex: 1, minWidth: 0, padding: '3px 5px', border: '1px solid #E2E8F0', borderRadius: '6px', fontSize: '10px', color: '#0F172A', background: '#F8FAFC' }} />
               <CustomDatePicker showTime value={endDate} onChange={e => setEndDate(e.target.value)} style={{ flex: 1, minWidth: 0, padding: '3px 5px', border: '1px solid #E2E8F0', borderRadius: '6px', fontSize: '10px', color: '#0F172A', background: '#F8FAFC' }} />
-              <button onClick={() => fetchRouteHistory()} disabled={loading} style={{ background: '#2563EB', color: '#fff', border: 'none', padding: '5px 10px', borderRadius: '6px', fontWeight: 700, fontSize: '10.5px', cursor: 'pointer', flexShrink: 0, boxShadow: '0 1px 3px rgba(37, 99, 235, 0.25)' }}>Plot</button>
+              <button onClick={() => fetchRouteHistory(undefined, undefined, true)} disabled={loading} style={{ background: '#2563EB', color: '#fff', border: 'none', padding: '5px 10px', borderRadius: '6px', fontWeight: 700, fontSize: '10.5px', cursor: 'pointer', flexShrink: 0, boxShadow: '0 1px 3px rgba(37, 99, 235, 0.25)' }}>Plot</button>
               <button style={{ background: '#F8FAFC', border: '1px solid #E2E8F0', padding: '5px', borderRadius: '6px', cursor: 'pointer', color: '#64748B', display: 'flex', flexShrink: 0 }}><Info size={12} /></button>
             </div>
 
