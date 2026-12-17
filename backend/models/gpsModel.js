@@ -1546,7 +1546,7 @@ const GpsModel = {
       `INSERT INTO user_alert_preferences (user_id, preferences, updated_at)
        VALUES ($1, $2, NOW())
        ON CONFLICT (user_id) DO UPDATE
-         SET preferences = $2, updated_at = NOW()
+         SET preferences = COALESCE(user_alert_preferences.preferences, '{}'::jsonb) || $2::jsonb, updated_at = NOW()
        RETURNING preferences`,
       [userId, JSON.stringify(preferences)]
     );
@@ -1633,6 +1633,8 @@ const GpsModel = {
     const ROUTINE = new Set(['ignition_on', 'ignition_off', 'moving', 'start_moving', 'parking',
       'excessive_idle', 'idle', 'stopped', 'trip_started', 'trip_ended']);
     const isRoutine = ROUTINE.has(typeLc);
+    // 2026-12-17: moving and parking push by default; only an explicit "off" stops them.
+    const DEFAULT_ON = new Set(['moving', 'start_moving', 'parking']);
 
     const result = await db.query(
       `SELECT t.fcm_token, p.preferences, u.role
@@ -1682,7 +1684,12 @@ const GpsModel = {
       if (isRoutine) {
         if (row.role === 'superadmin') { skippedRoutine++; continue; } // no operational push spam to superadmins
         const rp = row.preferences;
-        if (!rp || !prefKeys.some(k => rp[k] === true)) { skippedRoutine++; continue; } // routine events default OFF
+        if (DEFAULT_ON.has(typeLc)) {
+          // The "Ignition & Movement" switch is saved as "ignition"; off there also means no moving pushes.
+          if (prefKeys[0] === 'moving' && rp && rp.moving === undefined && rp.ignition === false) { skippedOptout++; continue; }
+          // Older app builds saved only "stoppage" for parking.
+          if (prefKeys[0] === 'parking' && rp && rp.parking === undefined && rp.stoppage === false) { skippedOptout++; continue; }
+        } else if (!rp || !prefKeys.some(k => rp[k] === true)) { skippedRoutine++; continue; } // other routine events default OFF
       }
       if (row.preferences) {
         if (prefKeys.some(k => row.preferences[k] === false)) { skippedOptout++; continue; }

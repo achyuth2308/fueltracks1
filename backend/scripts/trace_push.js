@@ -40,7 +40,12 @@ const KEY_MAP = {
   const keys = KEY_MAP[type] || [type];
   const isRoutine = ROUTINE.has(type);
   console.log(`\nSaved preferences: ${prefs ? 'yes' : 'NONE'}   checked keys: ${keys.join(', ')}`);
-  if (isRoutine) say(u.role !== 'superadmin' && !!prefs && keys.some(k => prefs[k] === true), `routine alert: user must have it switched ON (no saved preferences = OFF). Values: ${keys.map(k => `${k}=${prefs ? prefs[k] : 'n/a'}`).join(', ')}`);
+  const defaultOn = ['moving', 'start_moving', 'parking'].includes(type);
+  if (isRoutine && defaultOn) {
+    say(u.role !== 'superadmin', 'moving/parking: ON by default (superadmins excluded)');
+    if (keys[0] === 'moving' && prefs && prefs.moving === undefined) say(prefs.ignition !== false, '"Ignition & Movement" is not switched off');
+    if (keys[0] === 'parking' && prefs && prefs.parking === undefined) say(prefs.stoppage !== false, 'older "stoppage" switch is not off');
+  } else if (isRoutine) say(u.role !== 'superadmin' && !!prefs && keys.some(k => prefs[k] === true), `routine alert: user must have it switched ON (no saved preferences = OFF). Values: ${keys.map(k => `${k}=${prefs ? prefs[k] : 'n/a'}`).join(', ')}`);
   if (prefs) {
     say(!keys.some(k => prefs[k] === false), `user has not switched this alert OFF`);
     const t = prefs.timings && (prefs.timings[keys[keys.length - 1]] || prefs.timings[type]);
