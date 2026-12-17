@@ -1206,26 +1206,26 @@ const FleetMap = ({
       {/* Map type selector overlay */}
       <div style={{
         position: 'absolute',
-        top: '64px',
+        top: '12px',
         right: '12px',
-        zIndex: 1000,
+        zIndex: 1100,
         background: '#ffffff',
-        border: '1px solid #bae6fd',
+        border: '1.5px solid #cbd5e1',
         borderRadius: '8px',
-        padding: '4px 8px',
-        boxShadow: '0 2px 10px rgba(249,115,22,0.15)',
+        padding: '6px 10px',
+        boxShadow: '0 4px 14px rgba(15, 23, 42, 0.16)',
         display: 'flex',
         alignItems: 'center',
         gap: '6px'
       }}>
-        <span style={{ fontSize: '11px', fontWeight: 700, color: '#4d6076' }}>Map:</span>
+        <span style={{ fontSize: '12px', fontWeight: 700, color: '#334155' }}>Map:</span>
         <select
           value={mapType}
           onChange={(e) => handleMapTypeChange(e.target.value)}
           style={{
-            fontSize: '11px',
+            fontSize: '12px',
             fontWeight: 700,
-            color: '#f97316',
+            color: '#ea580c',
             border: 'none',
             outline: 'none',
             background: 'transparent',
