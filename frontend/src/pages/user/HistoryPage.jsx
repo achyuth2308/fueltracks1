@@ -149,7 +149,7 @@ const HistoryPage = ({ setAppVehicles }) => {
   const [geofenceTargetStop, setGeofenceTargetStop] = useState(null);
   const [geofenceSuccessMsg, setGeofenceSuccessMsg] = useState('');
   const [selectedStoppage, setSelectedStoppage] = useState(null);
-  const tabs = ['All', 'Movement', 'OverSpeed', 'Idle', 'Ignition', 'Parked', 'Stoppage'];
+  const tabs = ['All', 'Movement', 'OverSpeed', 'Idle', 'Parked', 'Stoppage'];
 
   // Calculate filtered points for the table based on active tab
   // NOTE: All tabs (including 'All') exclude ignition OFF records to reduce noise.
@@ -166,7 +166,6 @@ const HistoryPage = ({ setAppVehicles }) => {
     const ignitionOn = points.filter(p => p.ignition);
     if (activeTab === 'Parked') return points.filter(p => (p.speed || 0) <= 3 && !p.ignition);
     if (activeTab === 'Idle') return ignitionOn.filter(p => (p.speed || 0) <= 3);
-    if (activeTab === 'Ignition') return ignitionOn;
     if (activeTab === 'Stoppage') return points.filter(p => (p.speed || 0) <= 3);
 
     return points;

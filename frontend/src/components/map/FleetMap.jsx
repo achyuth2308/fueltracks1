@@ -841,8 +841,8 @@ const VehicleMarker = ({ vehicle, isSelected, onMarkerClick, zIndexOffset = 0, l
                 </td>
               </tr>
               <tr>
-                <td style={{ color: '#4b5563', fontWeight: 600, padding: '2px 0' }}>Loc Time</td>
-                <td style={{ color: '#111827', fontWeight: 700, padding: '2px 0' }}>{formatCardDateTime(vehicle.last_seen)}</td>
+                <td style={{ color: '#4b5563', fontWeight: 600, padding: '2px 0' }}>Speed</td>
+                <td style={{ color: '#111827', fontWeight: 700, padding: '2px 0' }}>{speed} km/h</td>
               </tr>
               <tr>
                 <td style={{ color: '#4b5563', fontWeight: 600, padding: '2px 0' }}>Comm Time</td>

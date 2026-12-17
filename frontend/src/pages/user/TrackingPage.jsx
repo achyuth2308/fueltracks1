@@ -1146,7 +1146,7 @@ const TrackingPage = ({ setAppVehicles }) => {
           nearbyRadius={nearbyRadius}
           isNearbyActive={isNearbyActive}
           liveRouteMetrics={liveRouteMetrics}
-          suppressPopup={!isMultiMode && currentSelectedVehicles.length > 0}
+          suppressPopup={isMultiMode || currentSelectedVehicles.length > 0}
         />
 
         {/* Mobile Floating Button to switch back to List */}
