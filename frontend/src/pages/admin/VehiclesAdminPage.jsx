@@ -55,7 +55,8 @@ const DEVICE_TYPE_PORTS = {
   'VOLTYFUEL': '5011',
   'APMK': '5012',
   'APM': '5012',
-  'B20': '5013'
+  'B20': '5013',
+  'EC401': '5015'
 };
 
 const getServerAddress = (vehicle) => {

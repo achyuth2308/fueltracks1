@@ -13,6 +13,7 @@ const PORT_TO_MODEL = {
   '5011': 'NAV 140',
   '5013': 'B20',
   '5014': 'PET_TRACKER',
+  '5015': 'EC401',
 };
 
 export function getDeviceModelFromServer(serverName) {

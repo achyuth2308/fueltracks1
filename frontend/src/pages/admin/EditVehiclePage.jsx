@@ -366,6 +366,7 @@ const DEVICE_TYPE_OPTIONS = [
   { value: 'APMK', label: 'APM - APM (5012)' },
   { value: 'B20', label: 'B20 - OBD-II Diagnostics (5013)' },
   { value: 'PET_TRACKER', label: 'ZX303 - Pet Tracker (5014)' },
+  { value: 'EC401', label: 'Atlanta - EC401 (5015)' },
 ];
 
 const DEVICE_MODELS = DEVICE_TYPE_OPTIONS;
@@ -373,6 +374,7 @@ const DEVICE_MODELS = DEVICE_TYPE_OPTIONS;
 const resolveDeviceModel = (raw) => {
   if (!raw) return '';
   const upper = String(raw).trim().toUpperCase();
+  if (upper.includes('EC401') || upper.includes('5015')) return 'EC401';
   if (upper.includes('PET_TRACKER') || upper.includes('PET TRACKER') || upper.includes('ZX303') || upper.includes('5014')) return 'PET_TRACKER';
   if (upper.includes('B20') || upper.includes('5013')) return 'B20';
   if (upper.includes('VOLTYFUEL') || upper.includes('TRANSYNC') || upper.includes('NAV 140') || upper.includes('5011')) return 'VOLTYFUEL';
@@ -409,7 +411,8 @@ const DEVICE_MODEL_PORTS = {
   'APMK': '5012',
   'APM': '5012',
   'B20': '5013',
-  'PET_TRACKER': '5014'
+  'PET_TRACKER': '5014',
+  'EC401': '5015'
 };
 
 const getDevicePort = (model) => {

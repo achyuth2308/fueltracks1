@@ -575,6 +575,7 @@ const DeviceOnboardingPage = () => {
                             <option value="APMK">APM - APM (5012)</option>
                             <option value="B20">B20 - OBD-II Diagnostics (5013)</option>
                             <option value="PET_TRACKER">ZX303 - Pet Tracker (5014)</option>
+                            <option value="EC401">Atlanta - EC401 (5015)</option>
                             <option value="AIS140">TrackNow - AIS140 (5001)</option>
                             <option value="Other">Other</option>
                           </select>

@@ -29,6 +29,7 @@ const PROTOCOL_PORT_MAP = {
   'APMK':        { port: 5012, model: 'APMK' },
   'B20':         { port: 5013, model: 'B20' },
   'PET_TRACKER': { port: 5014, model: 'PET_TRACKER' },
+  'EC401':       { port: 5015, model: 'EC401' },
 };
 
 function inferProtocolFromPacketType(packetType) {

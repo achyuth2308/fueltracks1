@@ -30,6 +30,7 @@ const DEVICE_TYPE_OPTIONS = [
   { value: 'APMK', label: 'APM - APM (5012)' },
   { value: 'B20', label: 'B20 - OBD-II Diagnostics (5013)' },
   { value: 'PET_TRACKER', label: 'ZX303 - Pet Tracker (5014)' },
+  { value: 'EC401', label: 'Atlanta - EC401 (5015)' },
 ];
 
 const LICENCE_TYPE_OPTIONS = [

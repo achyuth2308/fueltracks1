@@ -17,6 +17,7 @@ export const MANUFACTURER_PRESETS = [
   { id: 'vamo', label: 'VAMO Systems Private Limited', mfr: 'VAMO SYSTEMS PRIVATE LIMITED', defaultModel: 'AIS140 V2' },
   { id: 'transync', label: 'TranSync Telematics', mfr: 'TRANSYNC TELEMATICS', defaultModel: 'NAV 140' },
   { id: 'pet_tracker', label: 'ZhongXun Topin ZX303 (Pet Tracker)', mfr: 'ZHONGXUN TOPIN (PET TRACKER)', defaultModel: 'PET_TRACKER' },
+  { id: 'atlanta', label: 'Atlanta Systems (EC401)', mfr: 'ATLANTA SYSTEMS PRIVATE LIMITED', defaultModel: 'EC401' },
   { id: 'custom', label: '✏️ Custom / Other Manufacturer...', mfr: '', defaultModel: 'AIS140' }
 ];
 
@@ -50,6 +51,9 @@ export function normalizeManufacturerName(name) {
   if (up.includes('ZHONGXUN') || up.includes('TOPIN') || up.includes('ZX303') || up.includes('PET_TRACKER') || up.includes('PET TRACKER')) {
     return 'ZHONGXUN TOPIN (PET TRACKER)';
   }
+  if (up.includes('ATLANTA') || up.includes('EC401')) {
+    return 'ATLANTA SYSTEMS PRIVATE LIMITED';
+  }
   return name.trim();
 }
 
@@ -70,6 +74,9 @@ export function detectManufacturer(model, serialNo, explicitMfr, presetId, custo
 
   // 3. Auto-detect from Model and Serial Number
   const text = `${model || ''} ${serialNo || ''}`.toUpperCase().trim();
+  if (text.includes('ATLANTA') || text.includes('EC401')) {
+    return 'ATLANTA SYSTEMS PRIVATE LIMITED';
+  }
   if (text.includes('VOLTY') || text.includes('VOL1') || text.includes('VLY') || text.includes('VLT') || text.includes('VOLTSYS') || text.startsWith('VOL') || text.startsWith('VLY')) {
     return 'VOLTY IOT SOLUTIONS PRIVATE LIMITED';
   }
@@ -113,6 +120,7 @@ export function getDefaultModelForManufacturer(mfr) {
   if (up.includes('VAMO')) return 'AIS140 V2';
   if (up.includes('TRANSYNC')) return 'NAV 140';
   if (up.includes('ZHONGXUN') || up.includes('TOPIN') || up.includes('PET TRACKER') || up.includes('PET_TRACKER')) return 'PET_TRACKER';
+  if (up.includes('ATLANTA')) return 'EC401';
   return 'AIS140';
 }
 

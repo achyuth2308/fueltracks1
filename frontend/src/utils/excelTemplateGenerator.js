@@ -118,7 +118,8 @@ export const generateVehicleOnboardingTemplate = async (availableGroups = [], or
     'TranSync - NAV 140 (5011)',
     'APM - APM (5012)',
     'B20 - OBD-II Diagnostics (5013)',
-    'ZX303 - Pet Tracker (5014)'
+    'ZX303 - Pet Tracker (5014)',
+    'Atlanta - EC401 (5015)'
   ];
   const categoryOptions = ['TG Mining', 'VLTD', 'VLTD + Mining', 'General'];
   const vehicleTypeOptions = [
