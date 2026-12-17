@@ -11,6 +11,7 @@ const {
   PROTO_LOGIN,
   PROTO_HEARTBEAT,
   PROTO_GPS,
+  PROTO_GPS_OFFLINE,
   PROTO_STATUS,
   PROTO_HIBERNATE,
   PROTO_OFFLINE_WIFI_LBS,
@@ -178,14 +179,16 @@ function initPetTrackerServer(port, protocolStats, connectedDevices, publisher) 
             break;
           }
 
-          case PROTO_GPS: {
-            sock.write(buildTimeEchoAck(PROTO_GPS, parsed.rawTimeBytes));
+          case PROTO_GPS:
+          case PROTO_GPS_OFFLINE: {
+            sock.write(buildTimeEchoAck(parsed.proto, parsed.rawTimeBytes));
 
             const hasValidGps = parsed.gpsPositioned &&
               parsed.lat !== null && parsed.lng !== null &&
               Math.abs(parsed.lat) <= 90 && Math.abs(parsed.lng) <= 180;
 
-            if (hasValidGps) {
+            // A stored (0x11) position is old: keep it in history, never as the current position.
+            if (hasValidGps && parsed.isLive) {
               lastValidCoords = { lat: parsed.lat, lng: parsed.lng };
             }
 
@@ -217,7 +220,7 @@ function initPetTrackerServer(port, protocolStats, connectedDevices, publisher) 
           }
 
           case PROTO_STATUS: {
-            sock.write(buildStatusAck());
+            sock.write(buildStatusAck(Buffer.from(parsed.rawHex, 'hex')));
             if (imei && publisher && typeof publisher.publishHeartbeat === 'function') {
               await publisher.publishHeartbeat(
                 imei,

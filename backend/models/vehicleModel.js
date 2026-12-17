@@ -120,14 +120,18 @@ function enrichVehicleFuel(v) {
     ? Math.max(0, Math.min(100, Math.round((curFuel / tankCap) * 1000) / 10))
     : null;
 
-  const mileage = parseFloat(v.manual_mileage || meta.expectedMileage || v.expected_mileage || 8.0);
+  // First positive value wins (stored "0" means not set); default 4 km/L.
+  const mileage = [v.manual_mileage, meta.expectedMileage, v.expected_mileage]
+    .map((x) => parseFloat(x)).find((x) => x > 0) || 4.0;
+  // Fuel-used estimate keeps its original 8 km/L fallback (the 4 km/L default is for range only).
+  const usedMileage = parseFloat(v.manual_mileage || meta.expectedMileage || v.expected_mileage || 8.0);
   const estRange = v.manual_estimated_range != null
     ? Math.round(parseFloat(v.manual_estimated_range) * 10) / 10
     : (curFuel != null && curFuel > 0 ? Math.round(curFuel * mileage * 10) / 10 : 0);
 
   const consumed = v.manual_fuel_consumed != null
     ? Math.round(parseFloat(v.manual_fuel_consumed) * 10) / 10
-    : (parseFloat(v.today_distance || 0) > 0 && mileage > 0 ? Math.round((parseFloat(v.today_distance) / mileage) * 10) / 10 : 0);
+    : (parseFloat(v.today_distance || 0) > 0 && usedMileage > 0 ? Math.round((parseFloat(v.today_distance) / usedMileage) * 10) / 10 : 0);
 
   const tanksFromObd = (v.obd_data && typeof v.obd_data === 'object' && v.obd_data.tanks) ? v.obd_data.tanks : null;
 
@@ -140,6 +144,8 @@ function enrichVehicleFuel(v) {
     manual_estimated_range: estRange,
     manual_fuel_consumed: consumed,
     manual_mileage: mileage,
+    // Read by the installed mobile app's Est. Range card (fuel x mileage).
+    mileage,
     tanks: v.tanks || tanksFromObd || null
   };
 }
@@ -186,7 +192,7 @@ const VehicleModel = {
               o.name as org_name,
               d.device_type, d.licence_id,
               vls.lat, vls.lng, vls.speed as current_speed,
-              COALESCE(vls.fuel, vfs.current_fuel) as current_fuel,
+              COALESCE((SELECT s.level_litres FROM obd_fuel_states s JOIN obd_fuel_configs c ON c.vehicle_id = s.vehicle_id AND c.enabled = TRUE WHERE s.vehicle_id = v.id), vls.fuel, vfs.current_fuel) as current_fuel,
               COALESCE(vfc.tank_capacity, NULL) as manual_tank_capacity,
               COALESCE(vfs.total_fuel_consumed, 0) as manual_fuel_consumed,
               COALESCE(vfs.current_mileage, vfc.initial_mileage, NULL) as manual_mileage,
@@ -327,7 +333,7 @@ const VehicleModel = {
               STRING_AGG(DISTINCT g.name, ', ' ORDER BY g.name) as group_name,
               JSON_AGG(DISTINCT jsonb_build_object('id', g.id, 'name', g.name)) FILTER (WHERE g.id IS NOT NULL) as groups,
               vls.lat, vls.lng, vls.speed as current_speed,
-              COALESCE(vls.fuel, vfs.current_fuel) as current_fuel,
+              COALESCE((SELECT s.level_litres FROM obd_fuel_states s JOIN obd_fuel_configs c ON c.vehicle_id = s.vehicle_id AND c.enabled = TRUE WHERE s.vehicle_id = v.id), vls.fuel, vfs.current_fuel) as current_fuel,
               COALESCE(vfc.tank_capacity, NULL) as manual_tank_capacity,
               COALESCE(vfs.total_fuel_consumed, 0) as manual_fuel_consumed,
               COALESCE(vfs.current_mileage, vfc.initial_mileage, NULL) as manual_mileage,

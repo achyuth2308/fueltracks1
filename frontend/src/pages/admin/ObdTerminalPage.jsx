@@ -140,11 +140,12 @@ export default function ObdTerminalPage() {
           );
         }
 
-        const defaultObd = list.find(v => 
-          (v.device_model && v.device_model.toUpperCase().includes('B20')) ||
-          (v.plate && v.plate.toUpperCase().includes('OBD')) ||
-          (v.model && v.model.toUpperCase().includes('B20'))
-        ) || list[0];
+        const isObd = (v) => {
+          const dv = String(v.device_version || v.device_model || v.model || v.metadata?.deviceModel || '').toUpperCase();
+          const pl = String(v.plate || v.name || '').toUpperCase();
+          return dv.includes('B20') || dv.includes('OBD') || pl.includes('OBD');
+        };
+        const defaultObd = list.find(isObd) || list[0];
 
         const toSelect = matched || defaultObd;
         if (toSelect) {
@@ -229,13 +230,14 @@ export default function ObdTerminalPage() {
           if (rawHex) parsed = parseObdPacket(rawHex);
 
           const fallbackData = mapFallbackObdItem(item);
+          const mergedData = parsed ? { ...fallbackData, ...parsed } : fallbackData;
 
           const packetTime = item.device_time ? new Date(item.device_time) : (item.received_at ? new Date(item.received_at) : new Date());
           return {
             id: item.id || `${packetTime.getTime()}_${Math.random()}`,
             time: packetTime,
             rawHex: rawHex,
-            data: parsed || fallbackData,
+            data: mergedData,
             source: 'LAST_KNOWN'
           };
         });
@@ -285,11 +287,12 @@ export default function ObdTerminalPage() {
           parsed = parseObdPacket(rawHex);
         }
 
+        const fallbackData = mapFallbackObdItem(data);
         const packetObj = {
           id: data.id || `${Date.now()}_${Math.random()}`,
           time: data.device_time ? new Date(data.device_time) : (data.received_at ? new Date(data.received_at) : new Date()),
           rawHex: rawHex,
-          data: parsed || data.parsed_data || data,
+          data: parsed ? { ...fallbackData, ...parsed } : fallbackData,
           source: 'LIVE'
         };
 
@@ -311,15 +314,15 @@ export default function ObdTerminalPage() {
   }, [socket, selectedVehicle, activeImei, terminalMode]);
 
   // Fetch Historical Packets from API
-  const fetchHistoricalPackets = async () => {
-    if (!selectedVehicle) {
+  const fetchHistoricalPackets = async (targetVehicle = selectedVehicle) => {
+    if (!targetVehicle) {
       setHistoryError('Please select a vehicle first.');
       return;
     }
     setLoadingHistory(true);
     setHistoryError(null);
 
-    const vehicleIdentifier = selectedVehicle.id || selectedVehicle.imei;
+    const vehicleIdentifier = targetVehicle.id || targetVehicle.imei;
 
     try {
       const res = await axiosInstance.get(`/api/vehicles/${vehicleIdentifier}/messages`, {
@@ -349,7 +352,7 @@ export default function ObdTerminalPage() {
             id: item.id || `${packetTime.getTime()}_${Math.random()}`,
             time: packetTime,
             rawHex: rawHex,
-            data: parsed || fallbackData,
+            data: parsed ? { ...fallbackData, ...parsed } : fallbackData,
             source: 'HISTORY'
           };
         });
@@ -403,14 +406,23 @@ export default function ObdTerminalPage() {
   };
 
   const filteredVehicles = useMemo(() => {
-    if (!searchQuery) return vehicles;
-    const q = searchQuery.toLowerCase();
-    return vehicles.filter(v => 
-      (v.plate || '').toLowerCase().includes(q) ||
-      (v.name || '').toLowerCase().includes(q) ||
-      (v.imei || '').toLowerCase().includes(q) ||
-      (v.model || '').toLowerCase().includes(q)
-    );
+    const isObd = (v) => {
+      const dv = String(v.device_version || v.device_model || v.model || v.metadata?.deviceModel || '').toUpperCase();
+      const pl = String(v.plate || v.name || '').toUpperCase();
+      return dv.includes('B20') || dv.includes('OBD') || pl.includes('OBD');
+    };
+    const base = !searchQuery
+      ? vehicles
+      : vehicles.filter(v => {
+          const q = searchQuery.toLowerCase();
+          return (
+            (v.plate || '').toLowerCase().includes(q) ||
+            (v.name || '').toLowerCase().includes(q) ||
+            (v.imei || '').toLowerCase().includes(q) ||
+            (v.device_version || v.device_model || v.model || '').toLowerCase().includes(q)
+          );
+        });
+    return [...base].sort((a, b) => Number(isObd(b)) - Number(isObd(a)));
   }, [vehicles, searchQuery]);
 
   // Which packet list is active: LIVE or HISTORY
@@ -566,7 +578,7 @@ export default function ObdTerminalPage() {
                             setSearchParams({ imei: v.imei }, { replace: true });
                           }
                           if (terminalMode === 'HISTORY') {
-                            setTimeout(() => fetchHistoricalPackets(), 50);
+                            fetchHistoricalPackets(v);
                           }
                         }}
                         className={`w-full text-left px-3 py-2 rounded-lg text-xs flex items-center justify-between transition-colors ${
@@ -578,7 +590,7 @@ export default function ObdTerminalPage() {
                           <div className="text-[11px] text-slate-500 font-mono">IMEI: {v.imei}</div>
                         </div>
                         <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 font-medium uppercase">
-                          {v.device_model || v.model || 'OBD'}
+                          {v.device_version || v.device_model || v.model || v.metadata?.deviceModel || 'GPS'}
                         </span>
                       </button>
                     ))}
@@ -641,7 +653,9 @@ export default function ObdTerminalPage() {
                 <div className="flex items-center gap-2 text-xs font-medium text-slate-600">
                   <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
                   <span>Active Live Feed:</span>
-                  <span className="font-semibold text-slate-900 font-mono">{livePacketCount} packets received</span>
+                  <span className="font-semibold text-slate-900 font-mono">
+                    {livePacketCount} live{livePackets.length > livePacketCount ? ` (${livePackets.length - livePacketCount} recent)` : ''}
+                  </span>
                 </div>
                 {isPaused && (
                   <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-300">
@@ -768,7 +782,7 @@ export default function ObdTerminalPage() {
 
                 {/* Load Button */}
                 <button
-                  onClick={fetchHistoricalPackets}
+                  onClick={() => fetchHistoricalPackets(selectedVehicle)}
                   disabled={loadingHistory}
                   className="flex items-center gap-1.5 px-4 py-1.5 rounded-lg text-xs font-bold bg-indigo-600 hover:bg-indigo-700 text-white shadow-sm transition-all disabled:opacity-50"
                 >
@@ -969,7 +983,11 @@ export default function ObdTerminalPage() {
           <DataRow label="OBD Port Voltage" value={formatNum(currentTelemetry?.obdVoltageV, 'V')} />
           <DataRow label="Backup Battery Health" value={formatNum(currentTelemetry?.backupBatteryPct, '%')} />
           <DataRow label="Charging State" value={currentTelemetry?.chargingState || 'Normal'} badge={currentTelemetry?.batteryVoltageV > 13.0 ? 'bg-emerald-50 text-emerald-700 border border-emerald-200/50' : 'bg-slate-100 text-slate-700'} />
-          <DataRow label="Power Cut Alert" value="Normal (Connected)" />
+          <DataRow
+            label="Power Cut Alert"
+            value={currentTelemetry?.powerCutAlert ? 'Power Cut / Low Battery' : 'Normal (Connected)'}
+            badge={currentTelemetry?.powerCutAlert ? 'bg-rose-100 text-rose-800 font-bold border border-rose-200' : 'bg-emerald-50 text-emerald-700 border border-emerald-200/50'}
+          />
           <DataRow label="Ignition ACC State" value={currentTelemetry?.ignition ? 'IGNITION ON' : 'IGNITION OFF'} badge={currentTelemetry?.ignition ? 'bg-emerald-100 text-emerald-800 font-bold border border-emerald-200' : 'bg-slate-100 text-slate-700'} />
         </DiagnosticCard>
 
@@ -1000,7 +1018,7 @@ export default function ObdTerminalPage() {
           <DataRow label="Harsh Braking Events" value={formatNum(currentTelemetry?.rapidDecelCount, 'events')} />
           <DataRow label="Harsh Cornering Events" value={formatNum(currentTelemetry?.harshCornerCount, 'events')} />
           <DataRow label="Chassis VIN Code" value={currentTelemetry?.vin || 'Auto-Read from ECU'} />
-          <DataRow label="CAN Protocol Standard" value="ISO 15765-4 (CAN 11-bit)" />
+          <DataRow label="CAN Protocol Standard" value={currentTelemetry?.ecuProtocol || 'Auto-Detect (OBD-II / CAN)'} />
         </DiagnosticCard>
 
         {/* CARD 6: 🛰️ GPS & TELEMETRY */}
@@ -1313,8 +1331,13 @@ function formatSeconds(sec) {
  * Normalizes DB/API packet rows (when rawHex is absent) into the unified OBD telemetry shape.
  */
 function mapFallbackObdItem(item) {
-  const obdData = item.obd_data || item.parsed_data?.obdData || item.obdData || {};
+  const obdData = item.obd_data || item.parsed_data?.obd || item.parsed_data?.obdData || item.obdData || item.obd || {};
   const parsedData = typeof item.parsed_data === 'object' && item.parsed_data !== null ? item.parsed_data : {};
+  const rawLoad = obdData.calculatedEngineLoadPct ?? obdData.engineLoadPercent ?? null;
+  const validLoad = (rawLoad !== null && rawLoad <= 100) ? rawLoad : null;
+  const resolvedDtcCount = Array.isArray(obdData.dtcCodes)
+    ? obdData.dtcCodes.length
+    : (obdData.milStatusRaw != null ? 0 : (obdData.dtcCount ?? 0));
 
   return {
     ...item,
@@ -1329,17 +1352,19 @@ function mapFallbackObdItem(item) {
     engineRpm: item.rpm ?? parsedData.rpm ?? obdData.engineRpm ?? null,
     coolantTempC: item.coolant_temp ?? parsedData.coolantTemp ?? obdData.coolantTempCelsius ?? null,
     throttlePct: item.throttle ?? parsedData.throttle ?? obdData.throttlePercent ?? null,
-    engineLoadPct: obdData.calculatedEngineLoadPct ?? null,
+    engineLoadPct: validLoad,
     intakeAirTempC: obdData.intakeAirTempCelsius ?? null,
     manifoldPressureKpa: obdData.manifoldPressureKpa ?? null,
     mafGps: obdData.massAirFlowGps ?? null,
     batteryVoltageV: item.voltage ?? parsedData.voltage ?? null,
     obdVoltageV: obdData.obdVoltageVolts ?? item.voltage ?? null,
-    backupBatteryPct: obdData.backupBatteryPercent ?? null,
+    backupBatteryPct: obdData.backupBatteryPercent ?? item.battery ?? parsedData.battery ?? null,
     gpsSpeedKmh: item.speed ?? parsedData.speed ?? null,
     tripDistanceKm: obdData.tripDistanceKm ?? null,
     clusterOdometerKm: obdData.totalOdometerKm ?? item.odometer ?? null,
     ecuWheelSpeedKmh: obdData.obdSpeed ?? null,
+    dtcCount: resolvedDtcCount,
+    powerCutAlert: Boolean(parsedData.powerCutAlert),
     ignition: item.ignition ?? parsedData.ignition ?? false,
     satellites: item.satellites ?? parsedData.satellites ?? null,
     gsmSignal: item.gsm_signal ?? parsedData.gsmSignal ?? null,

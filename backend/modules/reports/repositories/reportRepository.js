@@ -978,9 +978,28 @@ class ReportRepository {
   async getVehicleIntervals(vehicleIds, startDate, endDate) {
     if (!vehicleIds || vehicleIds.length === 0) return {};
     const map = {};
+    // Short-lived shared cache (per vehicle + window) so repeat loads by any
+    // user skip the heavy GPS query. Same-moment requests share one in-flight query.
+    if (!this._ivCache) this._ivCache = new Map();
+    const TTL = 3 * 60 * 1000;
+    const now = Date.now();
     const results = await this._runPerVehicle(vehicleIds, 'getVehicleIntervals', async (vId) => {
-      const intervals = await this.getTimelineIntervals(vId, startDate, endDate);
-      return { vId, intervals };
+      const key = vId + '|' + startDate + '|' + endDate;
+      const hit = this._ivCache.get(key);
+      if (hit && (hit.p || now - hit.t < TTL)) {
+        return { vId, intervals: hit.p ? await hit.p : hit.v };
+      }
+      const p = this.getTimelineIntervals(vId, startDate, endDate);
+      this._ivCache.set(key, { t: now, p });
+      try {
+        const intervals = await p;
+        if (this._ivCache.size > 6000) this._ivCache.delete(this._ivCache.keys().next().value);
+        this._ivCache.set(key, { t: Date.now(), v: intervals });
+        return { vId, intervals };
+      } catch (e) {
+        this._ivCache.delete(key);
+        throw e;
+      }
     }, 4);
 
     for (const item of results) {

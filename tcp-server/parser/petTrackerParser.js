@@ -10,6 +10,7 @@
 //   0x01 - Login (8-byte BCD IMEI + 1B SW version)
 //   0x08 - Heartbeat keep-alive
 //   0x10 - GPS Positioning (binary datetime, lat/lng * 30000', speed, status/course)
+//   0x11 - Offline (stored) GPS Positioning, same layout as 0x10
 //   0x13 - Status / Battery (4B spec & 7B extended firmware formats)
 //   0x14 - Device Hibernation / Sleep notification
 //   0x17 - Offline Wi-Fi + LBS positioning (byte[2] = wifiCount)
@@ -37,6 +38,7 @@ const STOP_BYTE_2 = 0x0A;
 const PROTO_LOGIN = 0x01;
 const PROTO_HEARTBEAT = 0x08;
 const PROTO_GPS = 0x10;
+const PROTO_GPS_OFFLINE = 0x11;
 const PROTO_STATUS = 0x13;
 const PROTO_HIBERNATE = 0x14;
 const PROTO_OFFLINE_WIFI_LBS = 0x17;
@@ -124,6 +126,17 @@ function parseBcdTimestamp(buf) {
  *   - -1 if buffer needs more bytes to determine length
  *   - null if structure does not match valid 0x17 / 0x69 framing
  */
+// Wi-Fi/LBS frames may carry one alarm byte before 0D0A (vendor protocol V1.2).
+// pos = where the LBS data ends. Returns frame length, -1 (need more bytes) or null.
+function wifiTailLength(buffer, offset, pos) {
+  const stopAt = (p) => buffer[p] === STOP_BYTE_1 && buffer[p + 1] === STOP_BYTE_2;
+  if (pos + 2 > buffer.length) return -1;
+  if (stopAt(pos)) return pos + 2 - offset;
+  if (pos + 3 > buffer.length) return -1;
+  if (stopAt(pos + 1)) return pos + 3 - offset;
+  return null;
+}
+
 function computeWifiLbsFrameLength(buffer, offset) {
   const wifiCount = buffer[offset + 2];
   // 2(header) + 1(wifiCount) + 1(proto) + 6(time) + wifiCount*7
@@ -142,30 +155,17 @@ function computeWifiLbsFrameLength(buffer, offset) {
 
   const lbsCount = buffer[lbsCountPos];
   if (lbsCount === 0) {
-    // Check both no-MCC/MNC (direct 0D0A) and 3-byte MCC/MNC followed by 0D0A
+    // Check both no-MCC/MNC (direct 0D0A) and 3-byte MCC/MNC followed by 0D0A (+ optional alarm)
     const directStop = lbsCountPos + 1;
     if (directStop + 2 > buffer.length) return -1;
     if (buffer[directStop] === STOP_BYTE_1 && buffer[directStop + 1] === STOP_BYTE_2) {
       return directStop + 2 - offset;
     }
-    const withMccStop = lbsCountPos + 4;
-    if (withMccStop + 2 > buffer.length) return -1;
-    if (buffer[withMccStop] === STOP_BYTE_1 && buffer[withMccStop + 1] === STOP_BYTE_2) {
-      return withMccStop + 2 - offset;
-    }
-    return null;
+    return wifiTailLength(buffer, offset, lbsCountPos + 4);
   }
 
-  // lbsCount > 0: 1(lbsCount) + 3(MCC+MNC) + lbsCount*5(LAC:2B + CellID:2B + MCISS:1B) + 2(0D0A)
-  const expectedTotalLen = (lbsCountPos + 1 + 3 + lbsCount * 5 + 2) - offset;
-  if (offset + expectedTotalLen > buffer.length) return -1;
-  if (
-    buffer[offset + expectedTotalLen - 2] === STOP_BYTE_1 &&
-    buffer[offset + expectedTotalLen - 1] === STOP_BYTE_2
-  ) {
-    return expectedTotalLen;
-  }
-  return null;
+  // lbsCount > 0: 1(lbsCount) + 3(MCC+MNC) + lbsCount*5(LAC:2B + CellID:2B + MCISS:1B) [+ alarm] + 0D0A
+  return wifiTailLength(buffer, offset, lbsCountPos + 1 + 3 + lbsCount * 5);
 }
 
 /**
@@ -232,6 +232,21 @@ function extractPetTrackerFrames(buffer) {
       }
     }
 
+    // GPS frames: the length byte does not count altitude(2) + alarm(1), and the data itself can
+    // contain 0D0A (time, coordinates), so take the size from the fixed layout: 27 bytes, or 24 without them.
+    if ((proto === PROTO_GPS || proto === PROTO_GPS_OFFLINE) && lenOrWifiCount !== 0) {
+      const stopAt = (n) => buffer[offset + n] === STOP_BYTE_1 && buffer[offset + n + 1] === STOP_BYTE_2;
+      let gpsLen = 0;
+      if (stopAt(25)) gpsLen = 27;
+      else if (stopAt(22) && (offset + 24 === buffer.length || buffer[offset + 24] === START_BYTE_1)) gpsLen = 24;
+      else if (buffer.length - offset < 27) break; // wait for the rest
+      if (gpsLen) {
+        frames.push(buffer.slice(offset, offset + gpsLen));
+        offset += gpsLen;
+        continue;
+      }
+    }
+
     // Standard length-based frame: 2(start) + 1(len) + len + 2(stop)
     const specFrameLen = 3 + lenOrWifiCount + 2;
     if (specFrameLen >= 6 && offset + specFrameLen <= buffer.length) {
@@ -284,7 +299,7 @@ function extractPetTrackerFrames(buffer) {
 }
 
 /**
- * Decode 0x10 GPS Positioning packet.
+ * Decode 0x10 (live) and 0x11 (stored while offline) GPS Positioning packets.
  */
 function decodeGpsPayload(frame, imei) {
   if (frame.length < 24) return null;
@@ -315,9 +330,13 @@ function decodeGpsPayload(frame, imei) {
     ? Number((isWest ? -lngAbs : lngAbs).toFixed(6))
     : null;
 
+  const hasAltitude = frame.length >= 27;
+
   return {
-    proto: PROTO_GPS,
-    packetType: 'PET_TRACKER_GPS',
+    proto: frame[3],
+    altitude: hasAltitude ? frame.readUInt16BE(22) : null,
+    alarmFlags: hasAltitude ? frame[24] : null,
+    packetType: frame[3] === PROTO_GPS_OFFLINE ? 'PET_TRACKER_GPS_OFFLINE' : 'PET_TRACKER_GPS',
     imei: imei || null,
     gpsValid: gpsPositioned && lat !== null && lng !== null ? 'A' : 'V',
     gpsPositioned,
@@ -332,7 +351,7 @@ function decodeGpsPayload(frame, imei) {
     deviceTime: deviceTime || new Date().toISOString(),
     rawTimeBytes,
     isHeartbeat: false,
-    isLive: true,
+    isLive: frame[3] !== PROTO_GPS_OFFLINE,
   };
 }
 
@@ -348,7 +367,7 @@ function decodeStatusPayload(frame, imei) {
   let uploadIntervalMin = null;
   let gsmSignal = null;
 
-  if (payloadLen >= 7) {
+  if (payloadLen >= 7 && frame[2] === 0x08 && frame[4] === 0x00) {
     // Extended annex format: 7878 08 13 [b0] [bat] [step/gsm?] [b3] [tz] [b5] [b6] 0D0A
     battery = Math.min(100, Math.max(0, frame[5]));
     gsmSignal = frame[6] <= 100 ? frame[6] : null;
@@ -359,6 +378,7 @@ function decodeStatusPayload(frame, imei) {
     softwareVersion = frame[5];
     timezone = frame.readInt8(6);
     uploadIntervalMin = frame[7];
+    if (payloadLen >= 5 && frame[8] <= 100) gsmSignal = frame[8];
   } else if (payloadLen >= 1) {
     battery = Math.min(100, Math.max(0, frame[4]));
   }
@@ -431,8 +451,11 @@ function decodeWifiLbsPayload(frame, imei, proto) {
     }
   }
 
+  const alarmFlags = pos === frame.length - 3 ? frame[pos] : null;
+
   return {
     proto,
+    alarmFlags,
     packetType: proto === PROTO_OFFLINE_WIFI_LBS ? 'PET_TRACKER_OFFLINE_WIFI_LBS' : 'PET_TRACKER_WIFI_LBS',
     imei: imei || null,
     isOffline: proto === PROTO_OFFLINE_WIFI_LBS,
@@ -523,7 +546,8 @@ function parsePetTrackerFrame(frame, sessionImei = null) {
         isLive: true,
       };
 
-    case PROTO_GPS: {
+    case PROTO_GPS:
+    case PROTO_GPS_OFFLINE: {
       if (frame.length === 12 && frame[2] === 0x00) {
         return {
           ...base,
@@ -616,6 +640,20 @@ function parsePetTrackerFrame(frame, sessionImei = null) {
       };
 
     case PROTO_CHARGE_COMPLETE:
+      // Same number, two meanings: length 01 = charge complete, length 02 = low battery.
+      if (frame[2] === 0x02) {
+        return {
+          ...base,
+          proto,
+          packetType: 'PET_TRACKER_LOW_BATTERY',
+          imei: sessionImei,
+          lowBattery: true,
+          deviceTime: new Date().toISOString(),
+          isHeartbeat: true,
+          isLive: true,
+          petTracker: { lowBattery: true },
+        };
+      }
       return {
         ...base,
         proto,
@@ -740,7 +778,9 @@ function buildHeartbeatAck() {
   return buildSimpleAck(PROTO_HEARTBEAT, 0x01);
 }
 
-function buildStatusAck() {
+// Vendor protocol: reply to a status packet with the same content.
+function buildStatusAck(frame) {
+  if (Buffer.isBuffer(frame) && frame.length > 6) return Buffer.from(frame);
   return buildSimpleAck(PROTO_STATUS, 0x01);
 }
 
@@ -803,6 +843,7 @@ module.exports = {
   PROTO_LOGIN,
   PROTO_HEARTBEAT,
   PROTO_GPS,
+  PROTO_GPS_OFFLINE,
   PROTO_STATUS,
   PROTO_HIBERNATE,
   PROTO_OFFLINE_WIFI_LBS,
