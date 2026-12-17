@@ -54,7 +54,7 @@ const FuelTheftReportPage = () => {
   const [selectedGroup, setSelectedGroup] = useState('All');
   const [vehicles, setVehicles] = useState([]);
   const [groups, setGroups] = useState([]);
-  const [events, setEvents] = useState([]);
+  const [allEvents, setEvents] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [expandedVehicles, setExpandedVehicles] = useState({});
@@ -82,9 +82,14 @@ const FuelTheftReportPage = () => {
   }, []);
 
   const fuelVehicles = useMemo(() => {
-    const filtered = vehicles.filter((v) => hasVehicleFuelCapability(v));
-    return filtered.length > 0 ? filtered : vehicles;
+    return vehicles.filter((v) => hasVehicleFuelCapability(v));
   }, [vehicles]);
+
+  // The API returns every vehicle; keep only fuel-capable ones.
+  const events = useMemo(() => {
+    const ids = new Set(fuelVehicles.map((v) => String(v.id)));
+    return allEvents.filter((r) => ids.has(String(r.vehicle_id)));
+  }, [allEvents, fuelVehicles]);
 
   const fetchReport = useCallback(async () => {
     setLoading(true);

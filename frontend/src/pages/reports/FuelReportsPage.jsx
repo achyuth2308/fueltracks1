@@ -99,16 +99,15 @@ const FuelReportsPage = ({ type: propType }) => {
 
   // Filter vehicles according to selectedGroup
   const groupFilteredVehicles = useMemo(() => {
-    const base = fuelCapableVehicles.length > 0 ? fuelCapableVehicles : vehicles;
-    if (selectedGroup === 'All') return base;
-    return base.filter(v => {
+    if (selectedGroup === 'All') return fuelCapableVehicles;
+    return fuelCapableVehicles.filter(v => {
       const gName = (v.group_name || v.group?.name || '').trim().toLowerCase();
       const matchName = gName === selectedGroup.trim().toLowerCase();
       const matchArr = Array.isArray(v.groups) && v.groups.some(g => (g.name || '').trim().toLowerCase() === selectedGroup.trim().toLowerCase());
       const matchStr = (v.group_name || '').split(',').map(s => s.trim().toLowerCase()).includes(selectedGroup.trim().toLowerCase());
       return matchName || matchArr || matchStr;
     });
-  }, [fuelCapableVehicles, vehicles, selectedGroup]);
+  }, [fuelCapableVehicles, selectedGroup]);
 
   const [searchQuery, setSearchQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('ALL');
@@ -274,9 +273,9 @@ const FuelReportsPage = ({ type: propType }) => {
         setVehicles(vList);
         const fuelOnly = vList.filter(v => hasVehicleFuelCapability(v));
         const urlVId = searchParams.get('vehicleId');
-        const initialVId = (urlVId && vList.some(v => String(v.id) === String(urlVId)))
+        const initialVId = (urlVId && fuelOnly.some(v => String(v.id) === String(urlVId)))
           ? urlVId
-          : (fuelOnly.length > 0 ? fuelOnly[0].id : vList[0].id);
+          : (fuelOnly[0]?.id || 'ALL');
 
         if (reportType === 'consolidated') {
           const yest = getYesterdayString();
@@ -376,7 +375,9 @@ const FuelReportsPage = ({ type: propType }) => {
 
   // Filter data by category & search query
   const filteredData = useMemo(() => {
+    const fuelIds = new Set(fuelCapableVehicles.map(v => String(v.id)));
     return data.filter(item => {
+      if (!fuelIds.has(String(item.vehicle_id))) return false;
       const name = (item.vehicle_name || '').toLowerCase();
       const plate = (item.plate || '').toLowerCase();
       const q = searchQuery.toLowerCase().trim();
@@ -409,7 +410,7 @@ const FuelReportsPage = ({ type: propType }) => {
 
       return matchesSearch && matchesCat && matchesGroup && matchesVehicle;
     });
-  }, [data, searchQuery, categoryFilter, selectedGroup, resolveVehicleGroup, vehicles, reportType, filters.vehicleId]);
+  }, [data, searchQuery, categoryFilter, selectedGroup, resolveVehicleGroup, vehicles, fuelCapableVehicles, reportType, filters.vehicleId]);
 
   // Sort filtered data based on user selection
   const sortedData = useMemo(() => {
@@ -803,7 +804,7 @@ const FuelReportsPage = ({ type: propType }) => {
     }}>
       {/* ═══════════ LEFT: GROUP ACCORDION VEHICLE SIDEBAR ═══════════ */}
       <ReportGroupVehicleSidebar
-        vehicles={fuelCapableVehicles.length > 0 ? fuelCapableVehicles : vehicles}
+        vehicles={fuelCapableVehicles}
         groups={groups}
         selectedVehicleId={filters.vehicleId}
         selectedGroupId={selectedGroup}

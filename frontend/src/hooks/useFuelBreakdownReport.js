@@ -29,7 +29,7 @@ export function useFuelBreakdownReport(endpoint, reportLabel) {
   const [selectedGroup, setSelectedGroup] = useState('All');
   const [vehicles, setVehicles] = useState([]);
   const [groups, setGroups] = useState([]);
-  const [rows, setRows] = useState([]);
+  const [allRows, setRows] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
@@ -66,9 +66,14 @@ export function useFuelBreakdownReport(endpoint, reportLabel) {
   }, [reportLabel]);
 
   const fuelVehicles = useMemo(() => {
-    const filtered = vehicles.filter((v) => hasVehicleFuelCapability(v));
-    return filtered.length > 0 ? filtered : vehicles;
+    return vehicles.filter((v) => hasVehicleFuelCapability(v));
   }, [vehicles]);
+
+  // The API returns every vehicle; keep only fuel-capable ones.
+  const rows = useMemo(() => {
+    const ids = new Set(fuelVehicles.map((v) => String(v.id)));
+    return allRows.filter((r) => ids.has(String(r.vehicle_id)));
+  }, [allRows, fuelVehicles]);
 
   const handleStartDateChange = useCallback((isoDate) => {
     setStartDate(isoDate);
