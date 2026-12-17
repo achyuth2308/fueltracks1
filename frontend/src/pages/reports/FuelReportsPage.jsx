@@ -214,6 +214,16 @@ const FuelReportsPage = ({ type: propType }) => {
 
       const res = await axiosInstance.get(`/api/reports/consolidated?${params.toString()}`);
       const rows = res.data?.success && Array.isArray(res.data.data) ? res.data.data : [];
+
+      // Today keeps changing: refresh this vehicle's total too, so it matches the day rows just loaded
+      if (reportType !== 'consolidated') {
+        params.delete('groupByDate');
+        params.append('includeToday', 'true');
+        const tRes = await axiosInstance.get(`/api/reports/consolidated?${params.toString()}`).catch(() => null);
+        const total = tRes?.data?.data?.[0];
+        if (total) setData(prev => prev.map(r => ((r.vehicle_id || r.id) === vId ? total : r)));
+      }
+
       if (rows.length > 0 && rows.every(r => r.date)) {
         setDailyBreakdowns(prev => ({ ...prev, [cacheKey]: rows }));
       } else {
