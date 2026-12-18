@@ -194,6 +194,55 @@ class ProfileController {
       next(err);
     }
   }
+
+  async getDailyReportSettings(req, res, next) {
+    try {
+      const db = require('../../../config/db');
+      const userId = req.user?.id;
+      if (!userId) return res.status(401).json({ success: false, error: 'Unauthorized' });
+      const { rows } = await db.query(
+        `SELECT COALESCE(daily_report_enabled, true) AS enabled,
+                COALESCE(daily_report_time, '08:00') AS preferred_time,
+                COALESCE(daily_report_channels, 'both') AS channels
+         FROM users WHERE id = $1`,
+        [userId]
+      );
+      const data = rows[0] || { enabled: true, preferred_time: '08:00', channels: 'both' };
+      res.json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  async updateDailyReportSettings(req, res, next) {
+    try {
+      const db = require('../../../config/db');
+      const userId = req.user?.id;
+      if (!userId) return res.status(401).json({ success: false, error: 'Unauthorized' });
+
+      const { enabled, preferred_time, channels } = req.body || {};
+      const validTime = typeof preferred_time === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(preferred_time)
+        ? preferred_time
+        : '08:00';
+      const validChannels = ['email', 'whatsapp', 'both'].includes(channels) ? channels : 'both';
+      const validEnabled = typeof enabled === 'boolean' ? enabled : true;
+
+      await db.query(
+        `UPDATE users
+         SET daily_report_enabled = $1,
+             daily_report_time = $2,
+             daily_report_channels = $3
+         WHERE id = $4`,
+        [validEnabled, validTime, validChannels, userId]
+      );
+      res.json({
+        success: true,
+        data: { enabled: validEnabled, preferred_time: validTime, channels: validChannels }
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
 }
 
 module.exports = new ProfileController();

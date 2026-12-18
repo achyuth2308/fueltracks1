@@ -280,6 +280,43 @@ const ConsolidatedReportPage = () => {
     });
   };
 
+  const [deliveryPrefs, setDeliveryPrefs] = useState({
+    enabled: true,
+    preferred_time: '08:00',
+    channels: 'both',
+  });
+  const [deliverySaving, setDeliverySaving] = useState(false);
+  const [deliverySavedMsg, setDeliverySavedMsg] = useState('');
+
+  useEffect(() => {
+    let mounted = true;
+    axiosInstance.get('/profile/daily-report-settings')
+      .then((res) => {
+        if (mounted && res.data?.success && res.data.data) {
+          setDeliveryPrefs(res.data.data);
+        }
+      })
+      .catch(() => {});
+    return () => { mounted = false; };
+  }, []);
+
+  const handleSaveDeliveryPrefs = async (nextPrefs) => {
+    setDeliverySaving(true);
+    setDeliverySavedMsg('');
+    try {
+      const res = await axiosInstance.put('/profile/daily-report-settings', nextPrefs);
+      if (res.data?.success && res.data.data) {
+        setDeliveryPrefs(res.data.data);
+        setDeliverySavedMsg('Saved');
+        setTimeout(() => setDeliverySavedMsg(''), 2500);
+      }
+    } catch (err) {
+      console.error('Failed to save daily report preferences:', err);
+    } finally {
+      setDeliverySaving(false);
+    }
+  };
+
   return (
     <div className="report-page-shell" style={{
       display: 'flex',
@@ -349,6 +386,76 @@ const ConsolidatedReportPage = () => {
           gap: '12px',
           flexShrink: 0
         }}>
+          {/* Daily Automated Delivery (Premium) */}
+          <div style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: '8px',
+            padding: '8px 12px',
+            background: '#F8FAFC',
+            borderRadius: '6px',
+            border: '1px solid #E2E8F0',
+            fontSize: '12px',
+            color: '#334155'
+          }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontWeight: 600 }}>
+              <Clock size={14} color="#2563EB" />
+              <span>Daily Auto-Delivery (Yesterday&apos;s Report):</span>
+              <label style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', cursor: 'pointer', fontWeight: 500 }}>
+                <input
+                  type="checkbox"
+                  checked={Boolean(deliveryPrefs.enabled)}
+                  disabled={deliverySaving}
+                  onChange={(e) => handleSaveDeliveryPrefs({ ...deliveryPrefs, enabled: e.target.checked })}
+                />
+                <span>{deliveryPrefs.enabled ? 'Enabled' : 'Paused'}</span>
+              </label>
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+              <label style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                <span style={{ color: '#64748B' }}>Time:</span>
+                <input
+                  type="time"
+                  value={deliveryPrefs.preferred_time || '08:00'}
+                  disabled={deliverySaving || !deliveryPrefs.enabled}
+                  onChange={(e) => handleSaveDeliveryPrefs({ ...deliveryPrefs, preferred_time: e.target.value })}
+                  style={{
+                    border: '1px solid #CBD5E1',
+                    borderRadius: '4px',
+                    padding: '2px 6px',
+                    fontSize: '12px',
+                    background: '#FFFFFF'
+                  }}
+                />
+              </label>
+              <label style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                <span style={{ color: '#64748B' }}>Via:</span>
+                <select
+                  value={deliveryPrefs.channels || 'both'}
+                  disabled={deliverySaving || !deliveryPrefs.enabled}
+                  onChange={(e) => handleSaveDeliveryPrefs({ ...deliveryPrefs, channels: e.target.value })}
+                  style={{
+                    border: '1px solid #CBD5E1',
+                    borderRadius: '4px',
+                    padding: '2px 6px',
+                    fontSize: '12px',
+                    background: '#FFFFFF'
+                  }}
+                >
+                  <option value="both">WhatsApp &amp; Email</option>
+                  <option value="whatsapp">WhatsApp Only</option>
+                  <option value="email">Email Only</option>
+                </select>
+              </label>
+              {deliverySaving && <span style={{ color: '#2563EB', fontWeight: 500 }}>Saving...</span>}
+              {!deliverySaving && deliverySavedMsg && (
+                <span style={{ color: '#16A34A', fontWeight: 600 }}>{deliverySavedMsg}</span>
+              )}
+            </div>
+          </div>
+
           {/* Header row with Title & Badge */}
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
@@ -727,7 +834,44 @@ const ConsolidatedReportPage = () => {
 
               const isExpanded = !!expandedVehicles[vehicleItem.vehicle_id];
 
-              return (
+              const [deliveryPrefs, setDeliveryPrefs] = useState({
+    enabled: true,
+    preferred_time: '08:00',
+    channels: 'both',
+  });
+  const [deliverySaving, setDeliverySaving] = useState(false);
+  const [deliverySavedMsg, setDeliverySavedMsg] = useState('');
+
+  useEffect(() => {
+    let mounted = true;
+    axiosInstance.get('/profile/daily-report-settings')
+      .then((res) => {
+        if (mounted && res.data?.success && res.data.data) {
+          setDeliveryPrefs(res.data.data);
+        }
+      })
+      .catch(() => {});
+    return () => { mounted = false; };
+  }, []);
+
+  const handleSaveDeliveryPrefs = async (nextPrefs) => {
+    setDeliverySaving(true);
+    setDeliverySavedMsg('');
+    try {
+      const res = await axiosInstance.put('/profile/daily-report-settings', nextPrefs);
+      if (res.data?.success && res.data.data) {
+        setDeliveryPrefs(res.data.data);
+        setDeliverySavedMsg('Saved');
+        setTimeout(() => setDeliverySavedMsg(''), 2500);
+      }
+    } catch (err) {
+      console.error('Failed to save daily report preferences:', err);
+    } finally {
+      setDeliverySaving(false);
+    }
+  };
+
+  return (
                 <div
                   key={vehicleItem.vehicle_id}
                   style={{
@@ -1024,7 +1168,44 @@ const ConsolidatedReportPage = () => {
                               const isIdle = item.status === 'Idle';
                               const isParked = item.status === 'Parked';
 
-                              return (
+                              const [deliveryPrefs, setDeliveryPrefs] = useState({
+    enabled: true,
+    preferred_time: '08:00',
+    channels: 'both',
+  });
+  const [deliverySaving, setDeliverySaving] = useState(false);
+  const [deliverySavedMsg, setDeliverySavedMsg] = useState('');
+
+  useEffect(() => {
+    let mounted = true;
+    axiosInstance.get('/profile/daily-report-settings')
+      .then((res) => {
+        if (mounted && res.data?.success && res.data.data) {
+          setDeliveryPrefs(res.data.data);
+        }
+      })
+      .catch(() => {});
+    return () => { mounted = false; };
+  }, []);
+
+  const handleSaveDeliveryPrefs = async (nextPrefs) => {
+    setDeliverySaving(true);
+    setDeliverySavedMsg('');
+    try {
+      const res = await axiosInstance.put('/profile/daily-report-settings', nextPrefs);
+      if (res.data?.success && res.data.data) {
+        setDeliveryPrefs(res.data.data);
+        setDeliverySavedMsg('Saved');
+        setTimeout(() => setDeliverySavedMsg(''), 2500);
+      }
+    } catch (err) {
+      console.error('Failed to save daily report preferences:', err);
+    } finally {
+      setDeliverySaving(false);
+    }
+  };
+
+  return (
                                 <tr
                                   key={idx}
                                   style={{

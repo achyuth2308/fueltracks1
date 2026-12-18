@@ -145,3 +145,74 @@ export const hasAnyFuelVehicle = (vehicles) => {
   if (!Array.isArray(vehicles) || vehicles.length === 0) return false;
   return vehicles.some(v => hasVehicleFuelCapability(v));
 };
+
+export const LICENSE_TIER_RANK = {
+  'Standard': 1,
+  'Standard Pro': 2,
+  'Advanced': 3,
+  'Premium': 4
+};
+
+/**
+ * Returns the highest license tier across a fleet of vehicles.
+ * Defaults to 'Standard' if no vehicles or no recognized tier is found.
+ */
+export const getFleetMaxLicenseTier = (vehicles) => {
+  if (!Array.isArray(vehicles) || vehicles.length === 0) return 'Standard';
+  let maxRank = 0;
+  let maxTier = 'Standard';
+  for (const v of vehicles) {
+    const tier = getVehicleLicenseTier(v);
+    const rank = LICENSE_TIER_RANK[tier] || 0;
+    if (rank > maxRank) {
+      maxRank = rank;
+      maxTier = tier;
+    }
+  }
+  return maxTier;
+};
+
+/**
+ * Minimum license tier required for each report route.
+ */
+export const REPORT_MIN_TIER = {
+  // Standard
+  '/admin/reports/distance': 'Standard',
+  '/admin/reports/ignition': 'Standard',
+  '/admin/reports/overspeeding': 'Standard',
+  '/admin/reports/stoppage': 'Standard',
+  '/admin/reports/daily-trip': 'Standard',
+  '/admin/reports/trip': 'Standard',
+  '/admin/reports/idle': 'Standard',
+  '/admin/reports/route-history': 'Standard',
+  // Standard Pro (Standard Plus)
+  '/fuel-report': 'Standard Pro',
+  '/admin/reports/manual-trips': 'Standard Pro',
+  '/admin/reports/vehicle-activity': 'Standard Pro',
+  '/admin/reports/geofence-single': 'Standard Pro',
+  '/admin/reports/geofence-oneway': 'Standard Pro',
+  '/admin/reports/geofence-twoway': 'Standard Pro',
+  '/admin/reports/geofence-roundtrip': 'Standard Pro',
+  '/admin/reports/geofence-transit': 'Standard Pro',
+  // Advanced
+  '/admin/reports/fuel-refill': 'Advanced',
+  '/admin/reports/fuel-consumption': 'Advanced',
+  '/admin/reports/kmpl-mileage': 'Advanced',
+  '/admin/reports/lph-burn-rate': 'Advanced',
+  '/admin/reports/fuel-theft': 'Advanced',
+  '/admin/reports/fuel-consolidated': 'Advanced',
+  // Premium
+  '/admin/reports/consolidated': 'Premium',
+  '/admin/reports/individual': 'Premium'
+};
+
+/**
+ * Checks whether a user/fleet can access a given report path based on license tier.
+ */
+export const canAccessReport = (path, vehicles, userRole) => {
+  if (userRole === 'superadmin' || userRole === 'dealer') return true;
+  const minTier = REPORT_MIN_TIER[path];
+  if (!minTier) return true;
+  const fleetTier = getFleetMaxLicenseTier(vehicles);
+  return (LICENSE_TIER_RANK[fleetTier] || 1) >= (LICENSE_TIER_RANK[minTier] || 1);
+};

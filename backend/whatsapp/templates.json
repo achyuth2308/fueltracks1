@@ -150,6 +150,29 @@
         }
       }
     ]
+  },
+  {
+    "name": "daily_consolidated_report",
+    "category": "UTILITY",
+    "language": "en",
+    "components": [
+      {
+        "type": "BODY",
+        "text": "📊 Daily Consolidated Report for {{1}} ({{2}}): Vehicles: {{3}}, Total Distance: {{4}} km, Fuel Consumed: {{5}} L, Fuel Refilled: {{6}} L. View full report in the FuelTracks app. Reply STOP to unsubscribe.",
+        "example": {
+          "body_text": [
+            [
+              "Acme Logistics",
+              "17 Dec 2026",
+              "12",
+              "1450.5",
+              "320.0",
+              "350.0"
+            ]
+          ]
+        }
+      }
+    ]
   }
 ]
 

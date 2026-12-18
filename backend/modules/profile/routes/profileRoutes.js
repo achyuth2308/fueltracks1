@@ -62,4 +62,8 @@ router.post('/change-password', (req, res, next) => profileController.changePass
 // Audit
 router.get('/audit', (req, res, next) => profileController.getAuditHistory(req, res, next));
 
+// Daily Consolidated Report delivery preferences (Premium tier)
+router.get('/daily-report-settings', (req, res, next) => profileController.getDailyReportSettings(req, res, next));
+router.put('/daily-report-settings', (req, res, next) => profileController.updateDailyReportSettings(req, res, next));
+
 module.exports = router;

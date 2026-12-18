@@ -41,7 +41,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../../hooks/useAuth';
 import { SIDEBAR_THEMES, generateCustomTheme, getCurrentTheme, applyGlobalTheme } from '../../utils/theme';
-import { hasAnyFuelVehicle } from '../../utils/licenseUtils';
+import { hasAnyFuelVehicle, canAccessReport } from '../../utils/licenseUtils';
 
 const Sidebar = ({ isOpen, toggleMobileSidebar, vehicles = [] }) => {
   const { user, logout, restoreAdmin, hasAdminSession } = useAuth();
@@ -327,9 +327,9 @@ const Sidebar = ({ isOpen, toggleMobileSidebar, vehicles = [] }) => {
           { name: 'Day Report', path: '/admin/reports/daily-trip' },
           { name: 'Vehicle Consolidated', path: '/admin/reports/consolidated' },
           { name: 'Non-Sensor Fuel Report', path: '/fuel-report' }
-        ],
+        ].filter(sub => canAccessReport(sub.path, vehicles, user?.role)),
       },
-      ...(hasFuelFeature ? [{
+      ...(hasFuelFeature && canAccessReport('/admin/reports/fuel-refill', vehicles, user?.role) ? [{
         name: 'Fuel Reports',
         path: '/admin/reports/fuel-refill',
         icon: Fuel,
@@ -342,7 +342,7 @@ const Sidebar = ({ isOpen, toggleMobileSidebar, vehicles = [] }) => {
           { name: 'Fuel Theft Report', path: '/admin/reports/fuel-theft' },
           { name: 'Fuel Graph', path: '/admin/reports/fuel-graph' },
           { name: 'Fuel Consolidated', path: '/admin/reports/fuel-consolidated' }
-        ]
+        ].filter(sub => canAccessReport(sub.path, vehicles, user?.role))
       }] : []),
       ...(hasFuelFeature ? [fuelAnalyticsItem] : []),
       {
@@ -362,7 +362,7 @@ const Sidebar = ({ isOpen, toggleMobileSidebar, vehicles = [] }) => {
     ];
 
     return [{ label: '', items }];
-  }, [hasFuelFeature, isSuperAdminOrDealer]);
+  }, [hasFuelFeature, isSuperAdminOrDealer, vehicles, user?.role]);
 
   const handleRestoreAdmin = async (e) => {
     if (e) e.preventDefault();
