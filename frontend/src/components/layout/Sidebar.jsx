@@ -903,10 +903,6 @@ const Sidebar = ({ isOpen, toggleMobileSidebar, vehicles = [] }) => {
                               ...prev,
                               [item.name]: !isSubMenuOpen
                             }));
-                            if (location.pathname !== item.path) {
-                              if (typeof window !== "undefined" && window.innerWidth <= 768 && toggleMobileSidebar) toggleMobileSidebar(false);
-                              window.location.href = item.path;
-                            }
                             return;
                           }
                           const currentPath = window.location.pathname;

@@ -1147,6 +1147,12 @@ const TrackingPage = ({ setAppVehicles }) => {
           isNearbyActive={isNearbyActive}
           liveRouteMetrics={liveRouteMetrics}
           suppressPopup={isMultiMode || currentSelectedVehicles.length > 0}
+          mapSelectorStyle={{
+            top: '52px',
+            right: currentSelectedVehicles.length > 0 && !isMultiMode && (typeof window === 'undefined' || window.innerWidth > 768)
+              ? '294px'
+              : '12px'
+          }}
         />
 
         {/* Mobile Floating Button to switch back to List */}
@@ -1191,7 +1197,9 @@ const TrackingPage = ({ setAppVehicles }) => {
                   backdropFilter: 'blur(8px)',
                   cursor: 'pointer', fontSize: '11px', fontWeight: 600,
                   color: '#374151', boxShadow: '0 2px 8px rgba(0,0,0,0.08)',
-                  transition: 'all 0.2s'
+                  transition: 'all 0.2s',
+                  whiteSpace: 'nowrap',
+                  flexShrink: 0
                 }}
               >
                 <span style={{ width: '7px', height: '7px', borderRadius: '50%', background: pill.color, flexShrink: 0 }} />
@@ -1205,7 +1213,9 @@ const TrackingPage = ({ setAppVehicles }) => {
             display: 'flex', alignItems: 'center', gap: '5px', padding: '5px 10px',
             borderRadius: '20px', background: 'rgba(77,96,118,0.9)', backdropFilter: 'blur(8px)',
             fontSize: '11px', fontWeight: 700, color: '#fff',
-            boxShadow: '0 2px 8px rgba(0,0,0,0.12)'
+            boxShadow: '0 2px 8px rgba(0,0,0,0.12)',
+            whiteSpace: 'nowrap',
+            flexShrink: 0
           }}>
             Total <span style={{ fontFamily: 'monospace' }}>{metrics.total}</span>
           </div>

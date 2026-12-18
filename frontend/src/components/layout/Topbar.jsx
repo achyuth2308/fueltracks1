@@ -522,8 +522,8 @@ const Topbar = ({ onMenuClick, vehicles = [] }) => {
       {/* Right: stats + clock + socket */}
       <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
 
-        {/* Fleet stats (Hidden on Customer Dashboard to prevent duplicate counters) */}
-        {(!isDashboard || user?.role !== 'customer') && (
+        {/* Fleet stats (Hidden on Customer portal & Tracking page to prevent duplicate counters) */}
+        {user?.role !== 'customer' && location.pathname !== '/tracking' && (
           <>
             <div className="hidden md:flex" style={{
               alignItems: 'center',

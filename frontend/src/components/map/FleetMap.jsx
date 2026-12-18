@@ -1134,7 +1134,8 @@ const FleetMap = ({
   isNearbyActive = false,
   liveRouteMetrics = {},
   onRouteFetched,
-  gaugesStyle = {}
+  gaugesStyle = {},
+  mapSelectorStyle = {}
 }) => {
   const location = useLocation();
   // Support both singular (CustomerDashboard) and plural (TrackingPage) prop patterns
@@ -1216,7 +1217,8 @@ const FleetMap = ({
         boxShadow: '0 4px 14px rgba(15, 23, 42, 0.16)',
         display: 'flex',
         alignItems: 'center',
-        gap: '6px'
+        gap: '6px',
+        ...mapSelectorStyle
       }}>
         <span style={{ fontSize: '12px', fontWeight: 700, color: '#334155' }}>Map:</span>
         <select
