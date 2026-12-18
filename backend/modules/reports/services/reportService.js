@@ -47,13 +47,13 @@ class ReportService {
     // Customers can only see vehicles explicitly assigned to their groups, regardless of orgId.
     if (role === 'customer' && userId) {
       const res = await db.query(`
-        SELECT vg.vehicle_id 
+        SELECT DISTINCT vg.vehicle_id 
         FROM vehicle_groups vg
         JOIN user_groups ug ON vg.group_id = ug.group_id
         JOIN vehicles v ON vg.vehicle_id = v.id
         WHERE ug.user_id = $1 AND v.is_active = true
       `, [userId]);
-      const allowedIds = res.rows.map(r => r.vehicle_id);
+      const allowedIds = Array.from(new Set(res.rows.map(r => r.vehicle_id)));
 
       if (cleanVehicleId) {
         return allowedIds.filter(id => id === cleanVehicleId);
@@ -63,7 +63,7 @@ class ReportService {
         return allowedIds.filter(id => idSet.has(id));
       }
       if (groupId && isUuid(groupId)) {
-        const gRes = await db.query('SELECT vehicle_id FROM vehicle_groups WHERE group_id = $1', [groupId]);
+        const gRes = await db.query('SELECT DISTINCT vehicle_id FROM vehicle_groups WHERE group_id = $1', [groupId]);
         const groupIds = new Set(gRes.rows.map(r => r.vehicle_id));
         return allowedIds.filter(id => groupIds.has(id));
       }
@@ -76,7 +76,7 @@ class ReportService {
     } else if (explicitIds && explicitIds.length > 0) {
       candidates = explicitIds;
     } else if (groupId && isUuid(groupId)) {
-      const res = await db.query('SELECT vehicle_id FROM vehicle_groups WHERE group_id = $1', [groupId]);
+      const res = await db.query('SELECT DISTINCT vehicle_id FROM vehicle_groups WHERE group_id = $1', [groupId]);
       candidates = res.rows.map(r => r.vehicle_id);
     } else if (orgId) {
       const res = await db.query('SELECT id as vehicle_id FROM vehicles WHERE org_id = $1 AND is_active = true', [orgId]);
@@ -86,7 +86,7 @@ class ReportService {
       candidates = res.rows.map(r => r.vehicle_id);
     }
 
-    return candidates;
+    return Array.from(new Set(candidates));
   }
 
   async getVehicleDetails(vehicleIds) {

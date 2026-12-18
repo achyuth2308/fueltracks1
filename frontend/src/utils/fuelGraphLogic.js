@@ -79,7 +79,8 @@ export function computeFuelGraph(sorted, rawFuels, { tankCapacity, refuelThresho
     //            vs avg fuel in first 5 min after next ignition ON.
     //            If drop >= theftThreshold AND fuel stays low after start -> real theft.
     //            If fuel recovers after vehicle moves -> slant parking -> NOT theft.
-    const PRE_POST_WINDOW = 5 * 60 * 1000; // 5-minute observation window
+    const PRE_POST_WINDOW = 5 * 60 * 1000; // 5-minute pre-park observation window
+    const POST_SETTLE_WINDOW = 15 * 60 * 1000; // Up to 15-min post-start window so slow EMA recovery after slant parking is not misread as theft
 
     const ignOffTransitionFuel = new Map(); // idx -> avg pre-park fuel
     const ignOnTransitionFuel  = new Map(); // idx -> avg post-start fuel
@@ -106,15 +107,28 @@ export function computeFuelGraph(sorted, rawFuels, { tankCapacity, refuelThresho
 
       // Ignition OFF -> ON transition (engine start event)
       if (!prevIgnOn && currIgnOn) {
-        // Collect fuel values from first 5 min after this point
-        const postFuels = [];
+        // Collect fuel values up to 15 min after start.
+        // Prefer settled readings (5..15 min after start) so slow EMA / slosh recovery
+        // after slant parking does not trigger false thefts.
+        const earlyFuels = [];
+        const settledFuels = [];
         for (let j = i; j < sorted.length; j++) {
           const tJ = new Date(sorted[j].device_time).getTime();
-          if (tJ - tCurr > PRE_POST_WINDOW) break;
-          if (filteredFuels[j] != null) postFuels.push(filteredFuels[j]);
+          const dt = tJ - tCurr;
+          if (dt > POST_SETTLE_WINDOW) break;
+          const fJ = filteredFuels[j];
+          const rJ = rawFuels[j];
+          if (fJ != null) {
+            const val = rJ != null ? Math.max(fJ, rJ) : fJ;
+            if (dt <= PRE_POST_WINDOW) earlyFuels.push(fJ);
+            if (dt >= PRE_POST_WINDOW) settledFuels.push(val);
+          }
         }
-        if (postFuels.length > 0) {
-          const avg = postFuels.reduce((s, v) => s + v, 0) / postFuels.length;
+        if (settledFuels.length >= 2) {
+          const sSorted = [...settledFuels].sort((a, b) => a - b);
+          ignOnTransitionFuel.set(i, sSorted[Math.floor(sSorted.length / 2)]);
+        } else if (earlyFuels.length > 0) {
+          const avg = earlyFuels.reduce((s, v) => s + v, 0) / earlyFuels.length;
           ignOnTransitionFuel.set(i, avg);
         }
       }
@@ -216,6 +230,80 @@ export function computeFuelGraph(sorted, rawFuels, { tankCapacity, refuelThresho
             }
 
             if (isStable) isStable = refillHolds(sorted, rawFuels, i, maxRampIdx, cumRise, refuelThreshold, currentNormalized);
+
+            // Slant-recovery guard: if no real theft occurred in the prior 30 min, ensure the peak
+            // exceeds the recent pre-dip baseline rather than merely recovering from a temporary slope dip.
+            if (isStable) {
+              const hasRecentTheft = dropEvents.some(d => (tStart - new Date(sorted[d.endIdx].device_time).getTime()) <= 30 * 60 * 1000);
+              if (!hasRecentTheft) {
+                let preDipMax = currentNormalized;
+                for (let b = i - 1; b >= 0; b--) {
+                  const dtB = tStart - new Date(sorted[b].device_time).getTime();
+                  if (dtB > 30 * 60 * 1000) break;
+                  if (filteredFuels[b] != null && filteredFuels[b] > preDipMax) preDipMax = filteredFuels[b];
+                }
+                if ((maxRampVal - preDipMax) < refuelThreshold) {
+                  isStable = false;
+                }
+              }
+            }
+
+            // Zero-distance reversal guard: if the vehicle has not driven >= 1.0 km since the ramp peak
+            // and within 2 hours upon ignition-on / movement raw fuel drops back below
+            // half the rise, it was a temporary slant-parking tilt/surge rather than a real refill.
+            if (isStable) {
+              let odoStart = parseFloat(sorted[maxRampIdx]?.odometer);
+              if (!(Number.isFinite(odoStart) && odoStart > 0)) {
+                for (let b = maxRampIdx - 1; b >= 0 && (tEnd - new Date(sorted[b].device_time).getTime()) <= 10 * 60 * 1000; b--) {
+                  const cand = parseFloat(sorted[b]?.odometer);
+                  if (Number.isFinite(cand) && cand > 0) { odoStart = cand; break; }
+                }
+              }
+              const latStart = parseFloat(sorted[maxRampIdx]?.lat);
+              const lngStart = parseFloat(sorted[maxRampIdx]?.lng);
+              const hasCoordStart = Number.isFinite(latStart) && Number.isFinite(lngStart) && (latStart !== 0 || lngStart !== 0);
+              const hasOdoStart = Number.isFinite(odoStart) && odoStart > 0;
+              if (hasOdoStart || hasCoordStart) {
+                const distKm = (aLat, aLng, bLat, bLng) => {
+                  const R = 6371, rad = Math.PI / 180;
+                  const dLat = (bLat - aLat) * rad, dLng = (bLng - aLng) * rad;
+                  const s = Math.sin(dLat / 2) ** 2 + Math.cos(aLat * rad) * Math.cos(bLat * rad) * Math.sin(dLng / 2) ** 2;
+                  return 2 * R * Math.atan2(Math.sqrt(s), Math.sqrt(1 - s));
+                };
+                let triggerTime = null;
+                const postMoveFuels = [];
+                for (let m = maxRampIdx + 1; m < sorted.length; m++) {
+                  const mTime = new Date(sorted[m].device_time).getTime();
+                  if (mTime - tEnd > 2 * 60 * 60 * 1000) break;
+                  const mOdo = parseFloat(sorted[m]?.odometer);
+                  if (hasOdoStart && Number.isFinite(mOdo) && mOdo > 0) {
+                    if (Math.abs(mOdo - odoStart) >= 1.0) break;
+                  } else if (hasCoordStart) {
+                    const mLat = parseFloat(sorted[m]?.lat), mLng = parseFloat(sorted[m]?.lng);
+                    if (Number.isFinite(mLat) && Number.isFinite(mLng) && (mLat !== 0 || mLng !== 0) && distKm(latStart, lngStart, mLat, mLng) >= 1.0) {
+                      break;
+                    }
+                  }
+                  const mSpd = parseFloat(sorted[m]?.speed) || 0;
+                  const mIgn = sorted[m]?.ignition === true || sorted[m]?.ignition === 'true' || sorted[m]?.ignition === 1;
+                  const prevIgn = sorted[m - 1]?.ignition === true || sorted[m - 1]?.ignition === 'true' || sorted[m - 1]?.ignition === 1;
+                  if (triggerTime === null && ((!prevIgn && mIgn) || mSpd > 6.0)) {
+                    triggerTime = mTime;
+                  }
+                  if (triggerTime !== null && ((mTime - triggerTime) >= 3 * 60 * 1000 || mSpd > 6.0) && rawFuels[m] != null) {
+                    postMoveFuels.push(rawFuels[m]);
+                    if (postMoveFuels.length >= 8) break;
+                  }
+                }
+                if (postMoveFuels.length >= 3) {
+                  const sortedPost = [...postMoveFuels].sort((a, b) => a - b);
+                  const settledPost = sortedPost[Math.floor(sortedPost.length / 2)];
+                  if (settledPost < currentNormalized + (cumRise * 0.5)) {
+                    isStable = false;
+                  }
+                }
+              }
+            }
 
             const minRequired = Math.min(4, sorted.length - 1 - maxRampIdx);
             if (isStable && stableCount >= minRequired) {
