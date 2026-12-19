@@ -480,9 +480,10 @@ const GeofenceRoundTripReportPage = () => {
     ]);
 
     const title = 'Round-Trip Geofence Loop Report (A ➔ Field ➔ A)';
-    if (type === 'excel') exportToExcel(title, headers, data);
-    else if (type === 'pdf') exportToPDF(title, headers, data);
-    else if (type === 'csv') exportToCSV(title, headers, data);
+    const rowObjects = data.map((r) => Object.fromEntries(headers.map((h, idx) => [h, r[idx]])));
+    if (type === 'excel') exportToExcel(rowObjects, 'RoundTrip_Geofence_Loop_Report', title);
+    else if (type === 'pdf') exportToPDF(headers, rowObjects, title, 'RoundTrip_Geofence_Loop_Report');
+    else if (type === 'csv') exportToCSV(rowObjects, 'RoundTrip_Geofence_Loop_Report');
   };
 
   const selectedBaseGeo = useMemo(

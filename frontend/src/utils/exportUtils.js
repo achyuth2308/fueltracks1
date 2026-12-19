@@ -118,6 +118,33 @@ export const exportToCSV = (data, fileName) => {
  * @param {string} fileName - Base filename
  */
 export const exportToPDF = async (columns, data, title, fileName, summaryRows = null) => {
+  // Normalize legacy caller argument orders:
+  // 1) exportToPDF(rowsArrayOfObjects, title, fileName)
+  // 2) exportToPDF(titleString, headersArray, rowsArrayOfArrays)
+  if (typeof columns === 'string' && Array.isArray(data) && Array.isArray(title)) {
+    const legacyTitle = columns;
+    const legacyHeaders = data;
+    const legacyRows = title;
+    const legacyFileName = typeof fileName === 'string' ? fileName : legacyTitle;
+    columns = legacyHeaders;
+    data = legacyRows.map((r) =>
+      Array.isArray(r)
+        ? Object.fromEntries(legacyHeaders.map((h, idx) => [h, r[idx]]))
+        : r
+    );
+    title = legacyTitle;
+    fileName = legacyFileName;
+  } else if (Array.isArray(columns) && columns.length > 0 && typeof columns[0] === 'object' && !Array.isArray(columns[0])) {
+    const legacyRows = columns;
+    const legacyTitle = typeof data === 'string' ? data : 'Report';
+    const legacyFileName = typeof title === 'string' ? title : legacyTitle;
+    summaryRows = fileName && Array.isArray(fileName) ? fileName : summaryRows;
+    columns = Object.keys(legacyRows[0] || {});
+    data = legacyRows;
+    title = legacyTitle;
+    fileName = legacyFileName;
+  }
+
   if (!data || data.length === 0) return;
   const isWide = columns.length > 14;
   const doc = new jsPDF({ orientation: 'landscape', format: isWide ? 'a3' : 'a4' });

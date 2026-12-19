@@ -642,9 +642,10 @@ const GeofenceTwoWayReportPage = () => {
     ]);
 
     const title = 'Two-Way Geofence Trip Report (A ⇄ B)';
-    if (type === 'excel') exportToExcel(title, headers, data);
-    else if (type === 'pdf') exportToPDF(title, headers, data);
-    else if (type === 'csv') exportToCSV(title, headers, data);
+    const rowObjects = data.map((r) => Object.fromEntries(headers.map((h, idx) => [h, r[idx]])));
+    if (type === 'excel') exportToExcel(rowObjects, 'TwoWay_Geofence_Trip_Report', title);
+    else if (type === 'pdf') exportToPDF(headers, rowObjects, title, 'TwoWay_Geofence_Trip_Report');
+    else if (type === 'csv') exportToCSV(rowObjects, 'TwoWay_Geofence_Trip_Report');
   };
 
   const getStatusBadge = (status, label) => {

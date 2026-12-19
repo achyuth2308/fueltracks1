@@ -592,9 +592,10 @@ const GeofenceOneWayReportPage = () => {
     const data = getExportData();
     if (data.length === 0) return alert('No data to export.');
     exportToPDF(
+      Object.keys(data[0] || {}),
       data,
-      `OneWay_Geofence_Transit_Report_${startDate.slice(0, 10)}`,
-      `One-Way Geofence Transit Report (${startDate.slice(0, 10)} to ${endDate.slice(0, 10)})`
+      `One-Way Geofence Transit Report (${startDate.slice(0, 10)} to ${endDate.slice(0, 10)})`,
+      `OneWay_Geofence_Transit_Report_${startDate.slice(0, 10)}`
     );
   };
 

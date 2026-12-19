@@ -199,7 +199,10 @@ const FuelTheftReportPage = () => {
 
   const handleExportExcel = () => exportToExcel(buildExportRows(), `Fuel_Theft_Report_${startDate}_to_${endDate}`);
   const handleExportCSV = () => exportToCSV(buildExportRows(), `Fuel_Theft_Report_${startDate}_to_${endDate}`);
-  const handleExportPDF = () => exportToPDF(buildExportRows(), `Fuel Theft Report (${startDate} to ${endDate})`, `Fuel_Theft_Report_${startDate}_to_${endDate}`);
+  const handleExportPDF = () => {
+    const rows = buildExportRows();
+    exportToPDF(Object.keys(rows[0] || {}), rows, `Fuel Theft Report (${startDate} to ${endDate})`, `Fuel_Theft_Report_${startDate}_to_${endDate}`);
+  };
 
   const applyPreset = (days) => {
     const end = new Date();

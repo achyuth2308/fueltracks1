@@ -66,7 +66,10 @@ const KmplMileageReportPage = () => {
 
   const handleExportExcel = () => exportToExcel(buildExportRows(), `Mileage_Report_${startDate}_to_${endDate}`);
   const handleExportCSV = () => exportToCSV(buildExportRows(), `Mileage_Report_${startDate}_to_${endDate}`);
-  const handleExportPDF = () => exportToPDF(buildExportRows(), `Mileage Report (${startDate} to ${endDate})`, `Mileage_Report_${startDate}_to_${endDate}`);
+  const handleExportPDF = () => {
+    const rows = buildExportRows();
+    exportToPDF(Object.keys(rows[0] || {}), rows, `Mileage Report (${startDate} to ${endDate})`, `Mileage_Report_${startDate}_to_${endDate}`);
+  };
 
   return (
     <div className="flex h-full overflow-hidden bg-slate-50">

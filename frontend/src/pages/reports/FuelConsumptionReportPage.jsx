@@ -63,7 +63,10 @@ const FuelConsumptionReportPage = () => {
 
   const handleExportExcel = () => exportToExcel(buildExportRows(), `Fuel_Consumption_Report_${startDate}_to_${endDate}`);
   const handleExportCSV = () => exportToCSV(buildExportRows(), `Fuel_Consumption_Report_${startDate}_to_${endDate}`);
-  const handleExportPDF = () => exportToPDF(buildExportRows(), `Fuel Consumption Report (${startDate} to ${endDate})`, `Fuel_Consumption_Report_${startDate}_to_${endDate}`);
+  const handleExportPDF = () => {
+    const rows = buildExportRows();
+    exportToPDF(Object.keys(rows[0] || {}), rows, `Fuel Consumption Report (${startDate} to ${endDate})`, `Fuel_Consumption_Report_${startDate}_to_${endDate}`);
+  };
 
   return (
     <div className="flex h-full overflow-hidden bg-slate-50">
