@@ -63,32 +63,40 @@ async function sendMulticast(tokens, { title, body, data = {} }) {
   }
 
   try {
-    const isTheft = data?.alertType === 'safety_park';
-    const channelId = isTheft ? 'theft_alarm_channel' : 'default_channel';
-    const soundName = isTheft ? 'police_siren' : 'default';
+    const alertType = String(data?.alertType || data?.type || '').toLowerCase().trim();
+    const isTheft = alertType === 'safety_park';
+    const channelId = isTheft ? 'theft_alarm_channel_v2' : 'default_channel_v2';
+    const soundName = isTheft ? 'police_siren' : 'app_notification';
 
     const message = {
       tokens,
-      notification: {
-        title,
-        body,
-      },
+      // Theft alerts are sent data-only on Android so firebaseBackgroundHandler
+      // always runs even when the app is closed, triggering fullScreenIntent
+      // and looping police_siren with FLAG_INSISTENT. iOS still gets apns alert.
+      ...(isTheft ? {} : {
+        notification: {
+          title,
+          body,
+        },
+      }),
       data: Object.assign(
         { title, body, isTheft: isTheft ? 'true' : 'false', channelId },
         Object.fromEntries(
           Object.entries(data).map(([k, v]) => [k, String(v)])
         )
       ),
-      android: { 
-        priority: 'high',
-        notification: {
-          channelId,
-          sound: soundName,
-          priority: isTheft ? 'max' : 'high',
-          visibility: 'public',
-          defaultSound: !isTheft,
-        }
-      },
+      android: isTheft
+        ? { priority: 'high' }
+        : {
+            priority: 'high',
+            notification: {
+              channelId,
+              sound: soundName,
+              priority: 'high',
+              visibility: 'public',
+              defaultSound: false,
+            },
+          },
       apns: {
         headers: {
           'apns-push-type': 'alert',
