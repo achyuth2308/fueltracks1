@@ -52,8 +52,8 @@ function parseNormalPacket(raw) {
   const lat = ddmToDecimal(rawLat, latDir);
   const lng = ddmToDecimal(rawLng, lngDir);
 
-  // Parse device time: DDMMYY + HHMMSS → ISO timestamp
-  const deviceTime = parseDeviceTime(dateStr, timeStr);
+  // Parse device time: DDMMYY + HHMMSS → ISO timestamp (fall back to server time if zeroed/unparseable)
+  const deviceTime = parseDeviceTime(dateStr, timeStr) || new Date().toISOString();
 
   let parsedBattery = parseFloat(battery) || 0;
   let parsedAin = parseFloat(ain) || 0;
