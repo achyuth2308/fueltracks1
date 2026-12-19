@@ -119,7 +119,8 @@ export const exportToCSV = (data, fileName) => {
  */
 export const exportToPDF = async (columns, data, title, fileName, summaryRows = null) => {
   if (!data || data.length === 0) return;
-  const doc = new jsPDF('landscape');
+  const isWide = columns.length > 14;
+  const doc = new jsPDF({ orientation: 'landscape', format: isWide ? 'a3' : 'a4' });
   const logoDataUrl = await loadCompanyLogoDataUrl();
 
   let headerTextX = 14;
@@ -139,7 +140,7 @@ export const exportToPDF = async (columns, data, title, fileName, summaryRows = 
   doc.setTextColor(100, 116, 139); // Slate 500
   doc.text(`Generated on: ${formatLocalTime(new Date())}`, headerTextX, 20);
   doc.setDrawColor(226, 232, 240); // Slate 200
-  doc.line(14, 23, 283, 23);
+  doc.line(14, 23, isWide ? 406 : 283, 23);
 
   let startY = 27;
   if (Array.isArray(summaryRows) && summaryRows.length > 0) {
@@ -183,10 +184,20 @@ export const exportToPDF = async (columns, data, title, fileName, summaryRows = 
     head: [columns],
     body: tableData,
     startY,
-    styles: { fontSize: 8, cellPadding: 3, textColor: [30, 41, 59] },
-    headStyles: { fillColor: [15, 23, 42], textColor: [255, 255, 255], fontStyle: 'bold' },
+    styles: {
+      fontSize: isWide ? 6.5 : 8,
+      cellPadding: isWide ? 1.5 : 3,
+      textColor: [30, 41, 59],
+      overflow: 'linebreak',
+    },
+    headStyles: {
+      fillColor: [15, 23, 42],
+      textColor: [255, 255, 255],
+      fontStyle: 'bold',
+      fontSize: isWide ? 6.5 : 8,
+    },
     alternateRowStyles: { fillColor: [248, 250, 252] },
-    margin: { left: 14, right: 14 },
+    margin: { left: isWide ? 8 : 14, right: isWide ? 8 : 14 },
     // Map columns: show a short blue "Open Map" label that is a real clickable link in the PDF
     didParseCell: (hook) => {
       if (hook.section !== 'body') return;
