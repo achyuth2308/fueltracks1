@@ -53,7 +53,8 @@ function parseNormalPacket(raw) {
   const lng = ddmToDecimal(rawLng, lngDir);
 
   // Parse device time: DDMMYY + HHMMSS → ISO timestamp (fall back to server time if zeroed/unparseable)
-  const deviceTime = parseDeviceTime(dateStr, timeStr) || new Date().toISOString();
+  const parsedTime = parseDeviceTime(dateStr, timeStr);
+  const deviceTime = parsedTime || new Date().toISOString();
 
   let parsedBattery = parseFloat(battery) || 0;
   let parsedAin = parseFloat(ain) || 0;
@@ -98,7 +99,7 @@ function parseNormalPacket(raw) {
     ain: parsedAin,
     fuel: effectiveFuel,
     voltage: parsedVoltage,
-    isLive: lOrH === 'L',            // L = live, H = buffered history
+    isLive: parsedTime ? (lOrH === 'L') : true, // L = live, H = buffered history (zeroed-time packets are live)
     deviceTime,
     rawPacket: raw,
   };
