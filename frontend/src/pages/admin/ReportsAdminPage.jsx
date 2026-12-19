@@ -53,8 +53,8 @@ const getVehicleStatusDetails = (v) => {
   const ignition = !!(v.current_ignition !== undefined ? v.current_ignition : v.ignition);
   const rawStatus = (v.status || '').toLowerCase();
 
-  // 1. Moving / Running
-  if (rawStatus === 'running' || speed > 2) {
+  // 1. Moving / Running (ignore <=10 km/h GPS drift when ignition is OFF)
+  if (rawStatus === 'running' || (ignition && speed > 2) || (!ignition && speed > 10)) {
     return {
       status: 'running',
       label: 'Running',
