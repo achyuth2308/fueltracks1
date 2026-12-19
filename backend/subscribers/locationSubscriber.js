@@ -1548,7 +1548,7 @@ async function start(io) {
               });
             }
           } else {
-            const isBreached = rawIgnition === true || finalIgnition === true || evalSpeed > 1;
+            const isBreached = rawIgnition === true || finalIgnition === true || evalSpeed > 10;
 
             if (isBreached) {
               // Mark vehicle as actively breached in Redis
@@ -1560,7 +1560,7 @@ async function start(io) {
               const alreadyFired = await redis.get(spKey);
               if (!alreadyFired) {
                 const hasIgn = rawIgnition === true || finalIgnition === true;
-                const movementType = (hasIgn && evalSpeed > 1)
+                const movementType = (hasIgn && evalSpeed > 10)
                   ? `Engine ON & Moving at ${Math.round(evalSpeed)} km/h`
                   : (hasIgn ? 'Engine turned ON' : `Moving at ${Math.round(evalSpeed)} km/h`);
 

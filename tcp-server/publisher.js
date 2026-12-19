@@ -120,7 +120,7 @@ async function publishLocation(parsed) {
   // Downstream (locationSubscriber) uses the flag to avoid treating it as fresh
   // ignition evidence: it cannot refresh evidence timers or fire ignition_on alerts.
   let ignitionInferred = false;
-  if (parseFloat(speed) > 0 && ignition !== true) {
+  if (ignition == null && parseFloat(speed) > 10) {
     ignition = true;
     ignitionInferred = true;
   }
