@@ -666,6 +666,36 @@ const FuelReportsPage = ({ type: propType }) => {
     }
   }, [reportType, metrics, filteredData.length]);
 
+  const getExportSummaryRows = () => {
+    const selectedVeh = filters.vehicleId && filters.vehicleId !== 'all'
+      ? vehicles.find((v) => String(v.id) === String(filters.vehicleId))
+      : null;
+    const vehicleLabel = selectedVeh
+      ? (selectedVeh.name || selectedVeh.plate || String(filters.vehicleId))
+      : 'All Vehicles';
+
+    if (reportType === 'consolidated') {
+      return [
+        { label: 'Vehicle', value: vehicleLabel },
+        { label: 'Total Fuel Consumption', value: `${metrics.totalConsumed.toFixed(2)} L` },
+        { label: 'Total Fuel Fill', value: `${metrics.totalRefill.toFixed(2)} L` },
+        { label: 'Total Distance', value: metrics.totalDistance },
+        { label: 'Total Fuel Theft', value: `${metrics.totalTheft.toFixed(2)} L` },
+        { label: 'Total Engine Idle Hrs', value: formatHMS(metrics.totalIdleSec) },
+        { label: 'Total Engine ON Hours', value: formatHMS(metrics.totalEngineSec) },
+        { label: 'KMPL', value: metrics.fleetAvgKmpl },
+        { label: 'LTPH', value: metrics.fleetAvgLph },
+      ];
+    }
+    return [
+      { label: 'Vehicle', value: vehicleLabel },
+      ...(config.cards || []).map((card) => ({
+        label: card.label,
+        value: card.val,
+      })),
+    ];
+  };
+
   // Build Exports based on report type
   const getExportData = async () => {
     const addrCache = new Map();
@@ -735,16 +765,20 @@ const FuelReportsPage = ({ type: propType }) => {
 
       if (reportType === 'consolidated') {
         const vMeta = vehicles.find(v => String(v.id) === String(row.vehicle_id));
-        const vModel = vMeta?.metadata?.model || vMeta?.metadata?.make || vMeta?.model || 'ASHOK LEYLAND';
         const startKms = row.start_odometer || 0;
         const dist = parseFloat(row.distance_travelled || 0);
         const endKms = row.end_odometer || (startKms > 0 ? (startKms + Math.round(dist)) : Math.round(dist));
+        const hasSecondaryEngine = vehicles.some(v =>
+          Boolean(v?.metadata?.secondaryEngine || v?.metadata?.secondary_engine || v?.metadata?.hasSecondaryEngine || v?.secondary_engine)
+        );
+        const dateLabel = row.date
+          ? String(row.date).slice(0, 10)
+          : (filters.startDate === filters.endDate ? filters.startDate : `${filters.startDate} to ${filters.endDate}`);
 
-        return {
+        const exportRow = {
+          'Date': dateLabel,
           'Organization Name': resolveVehicleGroup(row.vehicle_id, row),
           'Vehicle Name': vName,
-          'Vehicle Mode': cat === 'moving' ? 'Moving Vehicle' : cat === 'generator' ? 'Generator DG' : cat === 'machinery' ? 'Machinery Asset' : 'Dispenser Bowser',
-          'Vehicle Model': vModel,
           'Sensor': vMeta?.metadata?.sensorCount || 1,
           'Start Fuel': row.start_fuel != null ? parseFloat(row.start_fuel).toFixed(2) : '0.00',
           'End Fuel': row.end_fuel != null ? parseFloat(row.end_fuel).toFixed(2) : '0.00',
@@ -755,17 +789,16 @@ const FuelReportsPage = ({ type: propType }) => {
           'End Kms': endKms,
           'Distance Travelled': dist.toFixed(1),
           'Kmpl': row.kmpl != null && row.kmpl > 0 ? parseFloat(row.kmpl).toFixed(2) : '-',
-          'Running Hrs': formatHMS(row.running_seconds),
           'Engine ON Hours': formatHMS(row.engine_on_seconds || ((parseFloat(row.running_seconds) || 0) + (parseFloat(row.idle_seconds) || 0))),
-          'Secondary Engine Hrs': '00:00:00',
-          'Engine Idle Hrs': formatHMS(row.idle_seconds),
-          'Ltr Per Hr': row.lph != null && row.lph > 0 ? parseFloat(row.lph).toFixed(2) : '0.00',
-          'Start Loc': await resolveAddr(row.start_lat, row.start_lng, row.start_address),
-          'End Loc': await resolveAddr(row.end_lat, row.end_lng, row.end_address),
-          'Driver Name': vMeta?.driver_name || row.driver_name || '-',
-          'Driver Mobile Number': vMeta?.driver_phone || row.driver_phone || '-',
-          'Remarks': vMeta?.metadata?.sensor_id ? (`SENSOR: ${vMeta.metadata.sensor_id}`) : (row.remarks || '-')
         };
+        if (hasSecondaryEngine) {
+          exportRow['Secondary Engine Hrs'] = formatHMS(row.secondary_engine_seconds || 0);
+        }
+        exportRow['Engine Idle Hrs'] = formatHMS(row.idle_seconds);
+        exportRow['Ltr Per Hr'] = row.lph != null && row.lph > 0 ? parseFloat(row.lph).toFixed(2) : '0.00';
+        exportRow['Start Loc'] = await resolveAddr(row.start_lat, row.start_lng, row.start_address);
+        exportRow['End Loc'] = await resolveAddr(row.end_lat, row.end_lng, row.end_address);
+        return exportRow;
       }
 
       if (reportType === 'kmpl') {
@@ -1196,7 +1229,7 @@ const FuelReportsPage = ({ type: propType }) => {
           <div style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
             <button
               type="button"
-              onClick={async () => exportToExcel(await getExportData(), config.title.replace(/\s+/g, '_'))}
+              onClick={async () => exportToExcel(await getExportData(), config.title.replace(/\s+/g, '_'), config.title, getExportSummaryRows())}
               disabled={filteredData.length === 0}
               style={{
                 display: 'flex',
@@ -1220,7 +1253,7 @@ const FuelReportsPage = ({ type: propType }) => {
               type="button"
               onClick={async () => {
                 const exportRows = await getExportData();
-                await exportToPDF(Object.keys(exportRows[0] || {}), exportRows, config.title.replace(/\s+/g, '_'));
+                await exportToPDF(Object.keys(exportRows[0] || {}), exportRows, config.title, config.title.replace(/\s+/g, '_'), getExportSummaryRows());
               }}
               disabled={filteredData.length === 0}
               style={{
@@ -1278,7 +1311,7 @@ const FuelReportsPage = ({ type: propType }) => {
             <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
               <button
                 type="button"
-                onClick={async () => exportToExcel(await getExportData(), 'Consolidated_Fuel_Report')}
+                onClick={async () => exportToExcel(await getExportData(), 'Consolidated_Fuel_Report', 'Consolidated Fuel Report', getExportSummaryRows())}
                 disabled={filteredData.length === 0}
                 style={{
                   display: 'flex',
@@ -1326,7 +1359,7 @@ const FuelReportsPage = ({ type: propType }) => {
                 type="button"
                 onClick={async () => {
                   const exportRows = await getExportData();
-                  await exportToPDF(Object.keys(exportRows[0] || {}), exportRows, 'Consolidated Fuel Report', 'Consolidated_Fuel_Report');
+                  await exportToPDF(Object.keys(exportRows[0] || {}), exportRows, 'Consolidated Fuel Report', 'Consolidated_Fuel_Report', getExportSummaryRows());
                 }}
                 disabled={filteredData.length === 0}
                 style={{

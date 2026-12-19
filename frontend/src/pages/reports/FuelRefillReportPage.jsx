@@ -261,11 +261,35 @@ const FuelRefillReportPage = () => {
       'GPS Coordinates': ev.lat && ev.lng ? `${Number(ev.lat).toFixed(5)}, ${Number(ev.lng).toFixed(5)}` : '—',
     }));
 
-  const handleExportExcel = () => exportToExcel(buildExportRows(), `Fuel_Refill_Report_${startDate}_to_${endDate}`);
+  const getSummaryRows = () => {
+    const veh = selectedVehicle && selectedVehicle !== 'all'
+      ? fuelVehicles.find((v) => String(v.id) === String(selectedVehicle))
+      : null;
+    const vehicleLabel = veh ? (veh.name || veh.plate || String(selectedVehicle)) : 'All Vehicles';
+    return [
+      { label: 'Vehicle', value: vehicleLabel },
+      { label: 'Total Refills', value: summary.totalRefills },
+      { label: 'Total Fuel Added', value: `${summary.totalFuelAdded} L` },
+      { label: 'Engine On Refills', value: summary.engineOnCount },
+    ];
+  };
+
+  const handleExportExcel = () => exportToExcel(
+    buildExportRows(),
+    `Fuel_Refill_Report_${startDate}_to_${endDate}`,
+    `Fuel Refill Report (${startDate} to ${endDate})`,
+    getSummaryRows()
+  );
   const handleExportCSV = () => exportToCSV(buildExportRows(), `Fuel_Refill_Report_${startDate}_to_${endDate}`);
   const handleExportPDF = () => {
-    const rows = buildExportRows();
-    exportToPDF(Object.keys(rows[0] || {}), rows, `Fuel Refill Report (${startDate} to ${endDate})`, `Fuel_Refill_Report_${startDate}_to_${endDate}`);
+    const exportRows = buildExportRows();
+    exportToPDF(
+      Object.keys(exportRows[0] || {}),
+      exportRows,
+      `Fuel Refill Report (${startDate} to ${endDate})`,
+      `Fuel_Refill_Report_${startDate}_to_${endDate}`,
+      getSummaryRows()
+    );
   };
 
   const applyPreset = (days) => {

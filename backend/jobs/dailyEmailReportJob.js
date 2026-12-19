@@ -248,14 +248,17 @@ async function runDailyEmailReports(options = {}) {
          AND u.email LIKE '%@%'
          AND ($1::boolean = false OR (o.email_reports_enabled = true AND COALESCE(u.daily_report_enabled, true) = true))
          AND ($2::text IS NULL OR o.id::text = $2)
-         AND EXISTS (
-           SELECT 1 FROM vehicles v
-           WHERE v.org_id = o.id
-             AND (
-               UPPER(COALESCE(v.metadata->>'licenceId', v.metadata->>'licenceNo', '')) LIKE 'EN%'
-               OR UPPER(COALESCE(v.metadata->>'licenceId', v.metadata->>'licenceNo', '')) LIKE 'PR%'
-               OR LOWER(COALESCE(v.metadata->>'licenceType', '')) IN ('premium', 'enterprise')
-             )
+         AND (
+           o.email_reports_enabled = true
+           OR EXISTS (
+             SELECT 1 FROM vehicles v
+             WHERE v.org_id = o.id
+               AND (
+                 UPPER(COALESCE(v.metadata->>'licenceId', v.metadata->>'licenceNo', '')) LIKE 'EN%'
+                 OR UPPER(COALESCE(v.metadata->>'licenceId', v.metadata->>'licenceNo', '')) LIKE 'PR%'
+                 OR LOWER(COALESCE(v.metadata->>'licenceType', '')) IN ('premium', 'enterprise')
+               )
+           )
          )
        ORDER BY o.name, u.id`,
       [needEnabled, onlyOrg]

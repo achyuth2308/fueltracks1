@@ -197,11 +197,35 @@ const FuelTheftReportPage = () => {
       'GPS Coordinates': ev.lat && ev.lng ? `${Number(ev.lat).toFixed(5)}, ${Number(ev.lng).toFixed(5)}` : '—',
     }));
 
-  const handleExportExcel = () => exportToExcel(buildExportRows(), `Fuel_Theft_Report_${startDate}_to_${endDate}`);
+  const getSummaryRows = () => {
+    const veh = selectedVehicle && selectedVehicle !== 'all'
+      ? fuelVehicles.find((v) => String(v.id) === String(selectedVehicle))
+      : null;
+    const vehicleLabel = veh ? (veh.name || veh.plate || String(selectedVehicle)) : 'All Vehicles';
+    return [
+      { label: 'Vehicle', value: vehicleLabel },
+      { label: 'Total Theft Events', value: summary.totalThefts },
+      { label: 'Total Fuel Lost', value: `${summary.totalFuelLost} L` },
+      { label: 'Affected Vehicles', value: summary.affectedVehicles },
+    ];
+  };
+
+  const handleExportExcel = () => exportToExcel(
+    buildExportRows(),
+    `Fuel_Theft_Report_${startDate}_to_${endDate}`,
+    `Fuel Theft Report (${startDate} to ${endDate})`,
+    getSummaryRows()
+  );
   const handleExportCSV = () => exportToCSV(buildExportRows(), `Fuel_Theft_Report_${startDate}_to_${endDate}`);
   const handleExportPDF = () => {
-    const rows = buildExportRows();
-    exportToPDF(Object.keys(rows[0] || {}), rows, `Fuel Theft Report (${startDate} to ${endDate})`, `Fuel_Theft_Report_${startDate}_to_${endDate}`);
+    const exportRows = buildExportRows();
+    exportToPDF(
+      Object.keys(exportRows[0] || {}),
+      exportRows,
+      `Fuel Theft Report (${startDate} to ${endDate})`,
+      `Fuel_Theft_Report_${startDate}_to_${endDate}`,
+      getSummaryRows()
+    );
   };
 
   const applyPreset = (days) => {

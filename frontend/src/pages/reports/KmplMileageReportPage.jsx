@@ -64,11 +64,35 @@ const KmplMileageReportPage = () => {
       'Status': (parseFloat(r.distance_travelled) || 0) > 0 ? 'Active' : 'No Data',
     }));
 
-  const handleExportExcel = () => exportToExcel(buildExportRows(), `Mileage_Report_${startDate}_to_${endDate}`);
+  const getSummaryRows = () => {
+    const veh = selectedVehicle && selectedVehicle !== 'all'
+      ? fuelVehicles.find((v) => String(v.id) === String(selectedVehicle))
+      : null;
+    const vehicleLabel = veh ? (veh.name || veh.plate || String(selectedVehicle)) : 'All Vehicles';
+    return [
+      { label: 'Vehicle', value: vehicleLabel },
+      { label: 'Average Mileage', value: `${summary.avgKmpl} km/L` },
+      { label: 'Total Distance', value: `${summary.totalDistance} km` },
+      { label: 'Total Fuel Consumed', value: `${summary.totalConsumed} L` },
+    ];
+  };
+
+  const handleExportExcel = () => exportToExcel(
+    buildExportRows(),
+    `Mileage_Report_${startDate}_to_${endDate}`,
+    `Mileage Report (${startDate} to ${endDate})`,
+    getSummaryRows()
+  );
   const handleExportCSV = () => exportToCSV(buildExportRows(), `Mileage_Report_${startDate}_to_${endDate}`);
   const handleExportPDF = () => {
-    const rows = buildExportRows();
-    exportToPDF(Object.keys(rows[0] || {}), rows, `Mileage Report (${startDate} to ${endDate})`, `Mileage_Report_${startDate}_to_${endDate}`);
+    const exportRows = buildExportRows();
+    exportToPDF(
+      Object.keys(exportRows[0] || {}),
+      exportRows,
+      `Mileage Report (${startDate} to ${endDate})`,
+      `Mileage_Report_${startDate}_to_${endDate}`,
+      getSummaryRows()
+    );
   };
 
   return (

@@ -61,11 +61,35 @@ const FuelConsumptionReportPage = () => {
       'Status': (parseFloat(r.consumption) || 0) > 0 || (parseFloat(r.distance_travelled) || 0) > 0 ? 'Active' : 'No Data',
     }));
 
-  const handleExportExcel = () => exportToExcel(buildExportRows(), `Fuel_Consumption_Report_${startDate}_to_${endDate}`);
+  const getSummaryRows = () => {
+    const veh = selectedVehicle && selectedVehicle !== 'all'
+      ? fuelVehicles.find((v) => String(v.id) === String(selectedVehicle))
+      : null;
+    const vehicleLabel = veh ? (veh.name || veh.plate || String(selectedVehicle)) : 'All Vehicles';
+    return [
+      { label: 'Vehicle', value: vehicleLabel },
+      { label: 'Total Fuel Consumed', value: `${summary.totalConsumed} L` },
+      { label: 'Total Distance', value: `${summary.totalDistance} km` },
+      { label: 'Running Time', value: summary.runningTime },
+    ];
+  };
+
+  const handleExportExcel = () => exportToExcel(
+    buildExportRows(),
+    `Fuel_Consumption_Report_${startDate}_to_${endDate}`,
+    `Fuel Consumption Report (${startDate} to ${endDate})`,
+    getSummaryRows()
+  );
   const handleExportCSV = () => exportToCSV(buildExportRows(), `Fuel_Consumption_Report_${startDate}_to_${endDate}`);
   const handleExportPDF = () => {
-    const rows = buildExportRows();
-    exportToPDF(Object.keys(rows[0] || {}), rows, `Fuel Consumption Report (${startDate} to ${endDate})`, `Fuel_Consumption_Report_${startDate}_to_${endDate}`);
+    const exportRows = buildExportRows();
+    exportToPDF(
+      Object.keys(exportRows[0] || {}),
+      exportRows,
+      `Fuel Consumption Report (${startDate} to ${endDate})`,
+      `Fuel_Consumption_Report_${startDate}_to_${endDate}`,
+      getSummaryRows()
+    );
   };
 
   return (

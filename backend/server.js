@@ -865,4 +865,14 @@ process.on('unhandledRejection', (reason) => {
 });
 
 
+const { runDailyEmailReports } = require('./jobs/dailyEmailReportJob');
+let _dailyReportRunning = false;
+setInterval(() => {
+  if (_dailyReportRunning) return;
+  _dailyReportRunning = true;
+  runDailyEmailReports()
+    .catch((err) => console.error('[DAILY-REPORT-SCHEDULER] Error:', err.message))
+    .finally(() => { _dailyReportRunning = false; });
+}, 60 * 1000);
+
 module.exports = { app, server, io };
