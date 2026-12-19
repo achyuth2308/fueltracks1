@@ -834,44 +834,7 @@ const ConsolidatedReportPage = () => {
 
               const isExpanded = !!expandedVehicles[vehicleItem.vehicle_id];
 
-              const [deliveryPrefs, setDeliveryPrefs] = useState({
-    enabled: true,
-    preferred_time: '08:00',
-    channels: 'both',
-  });
-  const [deliverySaving, setDeliverySaving] = useState(false);
-  const [deliverySavedMsg, setDeliverySavedMsg] = useState('');
-
-  useEffect(() => {
-    let mounted = true;
-    axiosInstance.get('/profile/daily-report-settings')
-      .then((res) => {
-        if (mounted && res.data?.success && res.data.data) {
-          setDeliveryPrefs(res.data.data);
-        }
-      })
-      .catch(() => {});
-    return () => { mounted = false; };
-  }, []);
-
-  const handleSaveDeliveryPrefs = async (nextPrefs) => {
-    setDeliverySaving(true);
-    setDeliverySavedMsg('');
-    try {
-      const res = await axiosInstance.put('/profile/daily-report-settings', nextPrefs);
-      if (res.data?.success && res.data.data) {
-        setDeliveryPrefs(res.data.data);
-        setDeliverySavedMsg('Saved');
-        setTimeout(() => setDeliverySavedMsg(''), 2500);
-      }
-    } catch (err) {
-      console.error('Failed to save daily report preferences:', err);
-    } finally {
-      setDeliverySaving(false);
-    }
-  };
-
-  return (
+              return (
                 <div
                   key={vehicleItem.vehicle_id}
                   style={{
@@ -1168,44 +1131,7 @@ const ConsolidatedReportPage = () => {
                               const isIdle = item.status === 'Idle';
                               const isParked = item.status === 'Parked';
 
-                              const [deliveryPrefs, setDeliveryPrefs] = useState({
-    enabled: true,
-    preferred_time: '08:00',
-    channels: 'both',
-  });
-  const [deliverySaving, setDeliverySaving] = useState(false);
-  const [deliverySavedMsg, setDeliverySavedMsg] = useState('');
-
-  useEffect(() => {
-    let mounted = true;
-    axiosInstance.get('/profile/daily-report-settings')
-      .then((res) => {
-        if (mounted && res.data?.success && res.data.data) {
-          setDeliveryPrefs(res.data.data);
-        }
-      })
-      .catch(() => {});
-    return () => { mounted = false; };
-  }, []);
-
-  const handleSaveDeliveryPrefs = async (nextPrefs) => {
-    setDeliverySaving(true);
-    setDeliverySavedMsg('');
-    try {
-      const res = await axiosInstance.put('/profile/daily-report-settings', nextPrefs);
-      if (res.data?.success && res.data.data) {
-        setDeliveryPrefs(res.data.data);
-        setDeliverySavedMsg('Saved');
-        setTimeout(() => setDeliverySavedMsg(''), 2500);
-      }
-    } catch (err) {
-      console.error('Failed to save daily report preferences:', err);
-    } finally {
-      setDeliverySaving(false);
-    }
-  };
-
-  return (
+                              return (
                                 <tr
                                   key={idx}
                                   style={{
