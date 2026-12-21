@@ -2,6 +2,11 @@
 import { refillHolds } from './refillSustain.js';
 
 export function computeFuelGraph(sorted, rawFuels, { tankCapacity, refuelThreshold, theftThreshold, minCalibratedLtr }) {
+    const cap = Number(tankCapacity) > 0 ? Number(tankCapacity) : 400;
+    // Capacitive probes have ~2-3% inherent thermal/tilt noise band; scale floor on large tanks (>=200L)
+    const effectiveRefuelThreshold = cap >= 200 ? Math.max(refuelThreshold, Math.round(cap * 0.03)) : refuelThreshold;
+    const effectiveTheftThreshold = cap >= 200 ? Math.max(theftThreshold, Math.round(cap * 0.03)) : theftThreshold;
+
     // 2. Speed-Adaptive Anti-Slosh Filter: Window 5 Median + Conditional EMA -> "Filtered Fuel Data"
     // When stationary (speed <= 6 km/h): zero road slosh. Median tracks real refuel/drain immediately without 12-min lag.
     // When moving (speed > 6 km/h): apply anti-slosh exponential smoothing to reject highway road ripples.
@@ -155,7 +160,7 @@ export function computeFuelGraph(sorted, rawFuels, { tankCapacity, refuelThresho
     const confirmedTheftWindows = new Set(); // Set of offIdx values that are real thefts
     for (const pair of offToOnPairs) {
       const drop = pair.preFuel - pair.postFuel;
-      if (drop >= theftThreshold) {
+      if (drop >= effectiveTheftThreshold) {
         confirmedTheftWindows.add(pair.offIdx);
       }
     }
@@ -211,11 +216,13 @@ export function computeFuelGraph(sorted, rawFuels, { tankCapacity, refuelThresho
 
           const cumRise = maxRampVal - currentNormalized;
           const tEnd = new Date(sorted[maxRampIdx].device_time).getTime();
+          const durMin = Math.max(1, Math.round((tEnd - tStart) / 60000));
 
           // 4-5 CONSECUTIVE PACKETS VERIFICATION:
           // Strictly observe 4 to 5 consecutive packets instead of elapsed seconds.
           // This eliminates discrepancies between raw and downsampled telematics packets.
-          if (cumRise >= refuelThreshold) {
+          // Step-rate qualification: reject slow >10 min creeps (< 2.5 L/min) that are thermal/tilt drift.
+          if (cumRise >= effectiveRefuelThreshold && !(durMin > 10 && (cumRise / durMin) < 2.5)) {
             let isStable = true;
             let stableCount = 0;
             const lookAhead = Math.min(sorted.length, maxRampIdx + 6);
@@ -229,7 +236,7 @@ export function computeFuelGraph(sorted, rawFuels, { tankCapacity, refuelThresho
               stableCount++;
             }
 
-            if (isStable) isStable = refillHolds(sorted, rawFuels, i, maxRampIdx, cumRise, refuelThreshold, currentNormalized);
+            if (isStable) isStable = refillHolds(sorted, rawFuels, i, maxRampIdx, cumRise, effectiveRefuelThreshold, currentNormalized);
 
             // Slant-recovery guard: if no real theft occurred in the prior 30 min, ensure the peak
             // exceeds the recent pre-dip baseline rather than merely recovering from a temporary slope dip.
@@ -242,7 +249,7 @@ export function computeFuelGraph(sorted, rawFuels, { tankCapacity, refuelThresho
                   if (dtB > 30 * 60 * 1000) break;
                   if (filteredFuels[b] != null && filteredFuels[b] > preDipMax) preDipMax = filteredFuels[b];
                 }
-                if ((maxRampVal - preDipMax) < refuelThreshold) {
+                if ((maxRampVal - preDipMax) < effectiveRefuelThreshold) {
                   isStable = false;
                 }
               }
@@ -274,7 +281,6 @@ export function computeFuelGraph(sorted, rawFuels, { tankCapacity, refuelThresho
                 const postMoveFuels = [];
                 for (let m = maxRampIdx + 1; m < sorted.length; m++) {
                   const mTime = new Date(sorted[m].device_time).getTime();
-                  if (mTime - tEnd > 2 * 60 * 60 * 1000) break;
                   const mOdo = parseFloat(sorted[m]?.odometer);
                   if (hasOdoStart && Number.isFinite(mOdo) && mOdo > 0) {
                     if (Math.abs(mOdo - odoStart) >= 1.0) break;
@@ -309,7 +315,6 @@ export function computeFuelGraph(sorted, rawFuels, { tankCapacity, refuelThresho
             if (isStable && stableCount >= minRequired) {
               rampHandled = true;
               const refuelLiters = Math.round(cumRise * 10) / 10;
-              const durMin = Math.max(1, Math.round((tEnd - tStart) / 60000));
               const startFuelVal = Math.round(currentNormalized * 10) / 10;
               const endFuelVal = Math.round(maxRampVal * 10) / 10;
 
@@ -376,9 +381,11 @@ export function computeFuelGraph(sorted, rawFuels, { tankCapacity, refuelThresho
 
             const cumDrop = currentNormalized - minRampVal;
             const tEnd = new Date(sorted[minRampIdx].device_time).getTime();
+            const durMin = Math.max(1, Math.round((tEnd - tStart) / 60000));
 
             // 4-5 CONSECUTIVE PACKETS VERIFICATION FOR THEFT:
-            if (cumDrop >= theftThreshold) {
+            // Step-rate qualification: reject slow >10 min creeps (< 2.5 L/min) that are thermal/tilt drift.
+            if (cumDrop >= effectiveTheftThreshold && !(durMin > 10 && (cumDrop / durMin) < 2.5)) {
               let isStable = true;
               let stableCount = 0;
               const lookAhead = Math.min(sorted.length, minRampIdx + 6);
@@ -396,7 +403,6 @@ export function computeFuelGraph(sorted, rawFuels, { tankCapacity, refuelThresho
               if (isStable && stableCount >= minRequired) {
                 rampHandled = true;
                 const dropLiters = Math.round(cumDrop * 10) / 10;
-                const durMin = Math.max(1, Math.round((tEnd - tStart) / 60000));
                 const startFuelVal = Math.round(currentNormalized * 10) / 10;
                 const endFuelVal = Math.round(minRampVal * 10) / 10;
 
@@ -423,7 +429,7 @@ export function computeFuelGraph(sorted, rawFuels, { tankCapacity, refuelThresho
         if (!rampHandled) {
           if (rawSpeed > 6.0) {
             // C1. VEHICLE MOVING:
-            if (diff >= refuelThreshold) {
+            if (diff >= effectiveRefuelThreshold) {
               // LATE CATCH: If vehicle departed bunk or sensor scrutinized data stepped up,
               // check if the higher fuel reading is sustained over the next 5 packets (~1.5 min).
               let sustainedCount = 0;
@@ -433,7 +439,7 @@ export function computeFuelGraph(sorted, rawFuels, { tankCapacity, refuelThresho
                 const fj = filteredFuels[j];
                 if (fj != null) {
                   sampleCount++;
-                  if (fj >= currentNormalized + (refuelThreshold * 0.6)) {
+                  if (fj >= currentNormalized + (effectiveRefuelThreshold * 0.6)) {
                     sustainedCount++;
                   }
                 }
