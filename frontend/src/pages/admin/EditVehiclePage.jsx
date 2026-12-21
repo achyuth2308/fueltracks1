@@ -7,6 +7,7 @@ import {
 import * as vehicleApi from '../../api/vehicleApi';
 import * as adminApi from '../../api/adminApi';
 import { expandScientificNotation } from '../../utils/formatUtils';
+import { getVehicleLicenseTier } from '../../utils/licenseUtils';
 import ComboboxInput from '../../components/ui/ComboboxInput';
 
 // FuelTracks Design System Theme Tokens
@@ -1626,8 +1627,38 @@ const EditVehiclePage = () => {
         {/* SECTION 2: Fuel Sensor Details                               */}
         {/* ============================================================ */}
         <SectionTitle title="Fuel Sensor Details" />
+        {(() => {
+          const tier = getVehicleLicenseTier(form);
+          const sensorEnabled = tier === 'Advanced' || tier === 'Premium';
+          if (sensorEnabled) return null;
+          return (
+            <div style={{
+              marginBottom: '12px',
+              padding: '10px 14px',
+              borderRadius: '8px',
+              background: '#FFFBEB',
+              border: '1px solid #FDE68A',
+              color: '#92400E',
+              fontSize: '12px',
+              fontWeight: 600,
+            }}>
+              Physical fuel sensor is not included in the {tier} license tier. Upgrade to Advanced or Premium to configure fuel sensor settings.
+            </div>
+          );
+        })()}
 
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', columnGap: '32px', rowGap: '16px' }}>
+        <div style={{
+          display: 'grid',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))',
+          columnGap: '32px',
+          rowGap: '16px',
+          ...((() => {
+            const tier = getVehicleLicenseTier(form);
+            return tier === 'Advanced' || tier === 'Premium'
+              ? {}
+              : { opacity: 0.5, pointerEvents: 'none', userSelect: 'none' };
+          })()),
+        }}>
           {/* Row 1 */}
           <SelectField
             label="Fuel Mode"
@@ -2090,15 +2121,22 @@ const EditVehiclePage = () => {
             onFocus={() => setFocusedField('ticketId')}
             onBlur={() => setFocusedField(null)}
           />
-          <InputField
-            label="Sensor No"
-            value={form.metadata.sensorNo}
-            onChange={e => updateMeta('sensorNo', e.target.value)}
-            placeholder="Sensor No"
-            focused={focusedField === 'sensorNo'}
-            onFocus={() => setFocusedField('sensorNo')}
-            onBlur={() => setFocusedField(null)}
-          />
+          <div style={(() => {
+            const tier = getVehicleLicenseTier(form);
+            return tier === 'Advanced' || tier === 'Premium'
+              ? {}
+              : { opacity: 0.5, pointerEvents: 'none', userSelect: 'none' };
+          })()}>
+            <InputField
+              label="Sensor No"
+              value={form.metadata.sensorNo}
+              onChange={e => updateMeta('sensorNo', e.target.value)}
+              placeholder="Sensor No"
+              focused={focusedField === 'sensorNo'}
+              onFocus={() => setFocusedField('sensorNo')}
+              onBlur={() => setFocusedField(null)}
+            />
+          </div>
         </div>
 
         {/* ============================================================ */}
@@ -2160,36 +2198,46 @@ const EditVehiclePage = () => {
           </button>
 
           {/* Fuel Calibration Button (FuelTracks Dark Navy) */}
-          <button
-            type="button"
-            onClick={() => {
-              if (id) {
-                navigate(`/admin/vehicles/calibrate/${id}`);
-              } else {
-                alert('Please register the vehicle first before configuring fuel calibration.');
-              }
-            }}
-            style={{
-              padding: '10px 24px',
-              borderRadius: '10px',
-              background: '#1e1b4b',
-              border: 'none',
-              color: '#ffffff',
-              fontSize: '13px',
-              fontWeight: 700,
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '6px',
-              cursor: 'pointer',
-              transition: 'all 0.15s ease',
-              boxShadow: '0 4px 12px rgba(30, 27, 75, 0.2)'
-            }}
-            onMouseEnter={e => { e.currentTarget.style.background = '#0f172a'; }}
-            onMouseLeave={e => { e.currentTarget.style.background = '#1e1b4b'; }}
-          >
-            <Fuel size={15} color="#f97316" />
-            <span>Fuel Calibration</span>
-          </button>
+          {(() => {
+            const tier = getVehicleLicenseTier(form);
+            const sensorEnabled = tier === 'Advanced' || tier === 'Premium';
+            return (
+              <button
+                type="button"
+                disabled={!sensorEnabled}
+                title={sensorEnabled ? 'Configure Fuel Calibration' : `Fuel Calibration is only available on Advanced & Premium licenses (${tier})`}
+                onClick={() => {
+                  if (!sensorEnabled) return;
+                  if (id) {
+                    navigate(`/admin/vehicles/calibrate/${id}`);
+                  } else {
+                    alert('Please register the vehicle first before configuring fuel calibration.');
+                  }
+                }}
+                style={{
+                  padding: '10px 24px',
+                  borderRadius: '10px',
+                  background: sensorEnabled ? '#1e1b4b' : '#94a3b8',
+                  border: 'none',
+                  color: '#ffffff',
+                  fontSize: '13px',
+                  fontWeight: 700,
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                  cursor: sensorEnabled ? 'pointer' : 'not-allowed',
+                  transition: 'all 0.15s ease',
+                  boxShadow: sensorEnabled ? '0 4px 12px rgba(30, 27, 75, 0.2)' : 'none',
+                  opacity: sensorEnabled ? 1 : 0.65,
+                }}
+                onMouseEnter={e => { if (sensorEnabled) e.currentTarget.style.background = '#0f172a'; }}
+                onMouseLeave={e => { if (sensorEnabled) e.currentTarget.style.background = '#1e1b4b'; }}
+              >
+                <Fuel size={15} color={sensorEnabled ? '#f97316' : '#e2e8f0'} />
+                <span>Fuel Calibration</span>
+              </button>
+            );
+          })()}
         </div>
 
       </div>

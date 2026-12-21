@@ -88,6 +88,12 @@ export const hasVehicleFuelCapability = (v) => {
   if (!v) return false;
   const meta = v.metadata || {};
 
+  // 0. Standard and Standard Pro never include physical fuel sensor hardware
+  const tier = getVehicleLicenseTier(v);
+  if (tier === 'Standard' || tier === 'Standard Pro') {
+    return false;
+  }
+
   // 1. Explicit boolean flag if configured on vehicle
   if (v.fuel_sensor === false || v.has_fuel_sensor === false || meta.fuel_sensor === false || meta.has_fuel_sensor === false) {
     return false;
@@ -116,7 +122,6 @@ export const hasVehicleFuelCapability = (v) => {
   }
 
   // 5. Tier based detection for physical hardware (Advanced AD / Premium EN)
-  const tier = getVehicleLicenseTier(v);
   if ((tier === 'Advanced' || tier === 'Premium') && !v.manual_tank_capacity) {
     return true;
   }
@@ -187,6 +192,9 @@ export const REPORT_MIN_TIER = {
   '/admin/reports/route-history': 'Standard',
   // Standard Pro (Standard Plus)
   '/vehicle-compliance': 'Standard Pro',
+  '/fuel-overview': 'Standard Pro',
+  '/fuel-graph': 'Standard Pro',
+  '/fuel-entry': 'Standard Pro',
   '/fuel-report': 'Standard Pro',
   '/admin/reports/manual-trips': 'Standard Pro',
   '/admin/reports/vehicle-activity': 'Standard Pro',

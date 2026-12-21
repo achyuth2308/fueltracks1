@@ -294,7 +294,7 @@ const Sidebar = ({ isOpen, toggleMobileSidebar, vehicles = [] }) => {
       { name: 'OBD Terminal', path: '/admin/obd-terminal', icon: Gauge, color: '#2563EB', roles: ['superadmin', 'dealer'] },
       { name: 'Audit', path: '/admin/audit-logs', icon: ClipboardList, color: '#EA580C', roles: ['superadmin', 'dealer'] },
       { name: 'Archived Audit', path: '/admin/audit-logs?archived=true', icon: Archive, color: '#475569', roles: ['superadmin', 'dealer'] },
-      nonSensorFuelItem,
+      ...(canAccessReport('/fuel-overview', vehicles, user?.role) ? [nonSensorFuelItem] : []),
       ...(hasFuelFeature ? [fuelAnalyticsItem] : []),
       ...(!hasFuelFeature && canAccessReport('/vehicle-compliance', vehicles, user?.role) ? [{
         name: 'Compliance & P&L',
@@ -371,7 +371,7 @@ const Sidebar = ({ isOpen, toggleMobileSidebar, vehicles = [] }) => {
           { name: 'Manual Trips', path: '/trips?type=manual', type: 'manual' },
         ],
       },
-      nonSensorFuelItem,
+      ...(canAccessReport('/fuel-overview', vehicles, user?.role) ? [nonSensorFuelItem] : []),
       { name: 'Renewals', path: '/renewals', icon: RefreshCw, color: '#0D9488', roles: ['customer'] },
       { name: 'Alerts', path: '/alerts', icon: Bell, color: '#EF4444', roles: ['customer'] },
     ];

@@ -1441,11 +1441,22 @@ const OnBoardDevicePage = () => {
                                     />
                                   </div>
                                   <div>
-                                    <label style={{ fontSize: '11px', fontWeight: 600, color: '#111827', marginBottom: '3px', display: 'block' }}>Sensor No</label>
+                                    <label style={{ fontSize: '11px', fontWeight: 600, color: '#111827', marginBottom: '3px', display: 'block' }}>
+                                      Sensor No {!(licenceType === 'Advanced' || licenceType === 'Premium') && <span style={{ color: '#94A3B8', fontWeight: 500 }}>(Adv/Prem only)</span>}
+                                    </label>
                                     <input
-                                      type="text" placeholder="Sensor No" value={device.sensorNo}
+                                      type="text"
+                                      disabled={!(licenceType === 'Advanced' || licenceType === 'Premium')}
+                                      placeholder={licenceType === 'Advanced' || licenceType === 'Premium' ? 'Sensor No' : 'N/A for Standard / Standard Pro'}
+                                      value={licenceType === 'Advanced' || licenceType === 'Premium' ? device.sensorNo : ''}
                                       onChange={(e) => updateDevice(idx, 'sensorNo', e.target.value)}
-                                      style={{ ...inputStyle, padding: '5px 8px', fontSize: '12px' }}
+                                      style={{
+                                        ...inputStyle,
+                                        padding: '5px 8px',
+                                        fontSize: '12px',
+                                        background: licenceType === 'Advanced' || licenceType === 'Premium' ? '#FFFFFF' : '#F1F5F9',
+                                        cursor: licenceType === 'Advanced' || licenceType === 'Premium' ? 'text' : 'not-allowed',
+                                      }}
                                     />
                                   </div>
                                 </div>
