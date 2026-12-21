@@ -20,6 +20,8 @@ const FuelAnalyticsPage = lazy(() => import('./pages/user/FuelAnalyticsPage'));
 const FuelRawDataPage = lazy(() => import('./pages/user/FuelRawDataPage'));
 const ManualFuelEntryPage = lazy(() => import('./pages/user/ManualFuelEntryPage'));
 const DeviceDataPage = lazy(() => import('./pages/user/DeviceDataPage'));
+const VehicleCompliancePage = lazy(() => import('./pages/user/VehicleCompliancePage'));
+const PartyLedgerPage = lazy(() => import('./pages/user/PartyLedgerPage'));
 const VehiclesAdminPage = lazy(() => import('./pages/admin/VehiclesAdminPage'));
 const OrgsAdminPage = lazy(() => import('./pages/admin/OrgsAdminPage'));
 const UsersAdminPage = lazy(() => import('./pages/admin/UsersAdminPage'));
@@ -119,6 +121,8 @@ function App() {
               <Route path="fuel-graph" element={<NonSensorFuelGraphPage />} />
               <Route path="fuel-trend" element={<NonSensorFuelGraphPage />} />
               <Route path="fuel-analytics" element={<FuelAnalyticsPage />} />
+              <Route path="vehicle-compliance" element={<VehicleCompliancePage vehicles={vehicles} />} />
+              <Route path="party-ledger" element={<PartyLedgerPage />} />
               <Route path="fuel-raw-data" element={<FuelRawDataPage />} />
               <Route path="fuel-entry" element={<ManualFuelEntryPage />} />
               <Route path="manual-fuel-entry" element={<ManualFuelEntryPage />} />
@@ -175,6 +179,8 @@ function App() {
                   <Route path="fuel-watcher" element={<FuelWatcherPage />} />
                   <Route path="fuel-overview" element={<FleetFuelOverviewPage />} />
                   <Route path="fuel-analytics" element={<FuelAnalyticsPage />} />
+              <Route path="vehicle-compliance" element={<VehicleCompliancePage vehicles={vehicles} />} />
+              <Route path="party-ledger" element={<PartyLedgerPage />} />
                   <Route path="fuel-raw-data" element={<FuelRawDataPage />} />
                 </Route>
 

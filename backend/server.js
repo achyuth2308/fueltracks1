@@ -209,6 +209,8 @@ app.use('/api/emails', emailRoutes);
 app.use('/api/alerts', alertsRoutes);
 app.use('/api/fuel/manual', manualFuelRoutes);
 app.use('/api/obd-fuel', require('./modules/obdFuel/obdFuelRoutes'));
+app.use('/api/vehicle-compliance', require('./routes/vehicleComplianceRoutes'));
+app.use('/api/party-ledger', require('./routes/partyLedgerRoutes'));
 // app.use('/api/trips', tripRoutes); // Manual trips removed per user request
 app.use('/api/mining-registrations', miningRegistrationRoutes);
 

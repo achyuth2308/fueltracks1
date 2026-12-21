@@ -276,7 +276,8 @@ const Sidebar = ({ isOpen, toggleMobileSidebar, vehicles = [] }) => {
       roles: ['superadmin', 'dealer', 'customer'],
       subItems: [
         { name: 'Analytics Chart', path: '/fuel-analytics' },
-        { name: 'Fuel Raw Data', path: '/fuel-raw-data' }
+        { name: 'Fuel Raw Data', path: '/fuel-raw-data' },
+        { name: 'Compliance & P&L', path: '/vehicle-compliance' }
       ]
     };
 
@@ -295,6 +296,13 @@ const Sidebar = ({ isOpen, toggleMobileSidebar, vehicles = [] }) => {
       { name: 'Archived Audit', path: '/admin/audit-logs?archived=true', icon: Archive, color: '#475569', roles: ['superadmin', 'dealer'] },
       nonSensorFuelItem,
       ...(hasFuelFeature ? [fuelAnalyticsItem] : []),
+      ...(!hasFuelFeature && canAccessReport('/vehicle-compliance', vehicles, user?.role) ? [{
+        name: 'Compliance & P&L',
+        path: '/vehicle-compliance',
+        icon: ClipboardList,
+        color: '#DB2777',
+        roles: ['superadmin', 'dealer'],
+      }] : []),
       { name: 'Fuel Watcher', path: '/admin/fuel-watcher', icon: Droplets, color: '#0284C7', roles: ['superadmin', 'dealer'] },
       { name: 'Organisation Profile', path: '/admin/profile', icon: Settings, color: '#64748B', roles: ['superadmin', 'dealer'] },
       { name: 'Dealer White-Label', path: '/admin/dealer-profile', icon: Sparkles, color: '#F59E0B', roles: ['superadmin', 'dealer'] },
@@ -345,6 +353,13 @@ const Sidebar = ({ isOpen, toggleMobileSidebar, vehicles = [] }) => {
         ].filter(sub => canAccessReport(sub.path, vehicles, user?.role))
       }] : []),
       ...(hasFuelFeature ? [fuelAnalyticsItem] : []),
+      ...(!hasFuelFeature && canAccessReport('/vehicle-compliance', vehicles, user?.role) ? [{
+        name: 'Compliance & P&L',
+        path: '/vehicle-compliance',
+        icon: ClipboardList,
+        color: '#DB2777',
+        roles: ['customer'],
+      }] : []),
       {
         name: 'Trips',
         path: '/trips',

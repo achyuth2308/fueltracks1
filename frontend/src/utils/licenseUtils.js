@@ -186,6 +186,7 @@ export const REPORT_MIN_TIER = {
   '/admin/reports/idle': 'Standard',
   '/admin/reports/route-history': 'Standard',
   // Standard Pro (Standard Plus)
+  '/vehicle-compliance': 'Standard Pro',
   '/fuel-report': 'Standard Pro',
   '/admin/reports/manual-trips': 'Standard Pro',
   '/admin/reports/vehicle-activity': 'Standard Pro',
