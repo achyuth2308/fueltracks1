@@ -718,9 +718,10 @@ async function start(io) {
         candidateStatusKey = 'parked';
       }
 
-      // Status transition debounce: a NEW status candidate must persist for
-      // STATUS_HOLD_MS before it replaces the committed statusKey.
-      // Kills parked↔moving flashes from GPS drift speed and speed≈5 threshold jitter.
+      // Status transition debounce: a NEW speed-only candidate (moving ↔ idle) must persist
+      // for STATUS_HOLD_MS before replacing the committed statusKey.
+      // Ignition transitions (parked ↔ idle/moving) commit immediately so key-ON shows Idle
+      // right away and parked vehicles never linger as Moving.
       const STATUS_HOLD_MS = 20000;
       const prevStatusKey = prevState ? prevState.statusKey : null;
       let currentStatusKey = candidateStatusKey;
@@ -728,8 +729,11 @@ async function start(io) {
       let pendingStatusSince = prevState ? prevState.pendingStatusSince : null;
       let confirmedStatusSince = null;
       const statusNowMs = Date.now();
+      const isIgnitionTransition =
+        prevStatusKey != null &&
+        ((prevStatusKey === 'parked') !== (candidateStatusKey === 'parked'));
 
-      if (prevStatusKey && candidateStatusKey !== prevStatusKey) {
+      if (prevStatusKey && candidateStatusKey !== prevStatusKey && !isIgnitionTransition) {
         if (pendingStatusKey === candidateStatusKey && pendingStatusSince) {
           const pendingAgeMs = statusNowMs - new Date(pendingStatusSince).getTime();
           if (isNaN(pendingAgeMs)) {
