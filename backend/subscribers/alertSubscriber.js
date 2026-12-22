@@ -316,6 +316,7 @@ async function start(io) {
         }
         if (org) {
           await NotificationService.dispatchAlertWithMatrix(org, finalAlertType, finalAlertText, {
+            id: vehicle.id,
             name: vehicle.name,
             plate: vehicle.plate,
             imei: vehicle.imei,

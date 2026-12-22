@@ -70,6 +70,21 @@ const env = {
   WHATSAPP_API_BASE_URL: process.env.WHATSAPP_API_BASE_URL || 'https://graph.facebook.com',
   WHATSAPP_RATE_PER_SEC: parseInt(process.env.WHATSAPP_RATE_PER_SEC) || 20,
 
+  // SMS Alerts (MSG91 default, with Fast2SMS / TextLocal / Twilio adapters)
+  SMS_ENABLED: process.env.SMS_ENABLED === 'false'
+    ? false
+    : (process.env.SMS_ENABLED === 'true' || Boolean(process.env.SMS_API_KEY || process.env.MSG91_AUTH_KEY || process.env.TEXTLOCAL_API_KEY || process.env.FAST2SMS_API_KEY)),
+  SMS_PROVIDER: (process.env.SMS_PROVIDER || 'msg91').toLowerCase(),
+  SMS_API_KEY: process.env.SMS_API_KEY || process.env.MSG91_AUTH_KEY || process.env.TEXTLOCAL_API_KEY || process.env.FAST2SMS_API_KEY || '',
+  SMS_SENDER: process.env.SMS_SENDER || 'FUELTK',
+  SMS_DLT_ENTITY_ID: process.env.SMS_DLT_ENTITY_ID || '',
+  SMS_DEFAULT_TEMPLATE_ID: process.env.SMS_DEFAULT_TEMPLATE_ID || '',
+  SMS_TWILIO_ACCOUNT_SID: process.env.SMS_TWILIO_ACCOUNT_SID || '',
+  SMS_TWILIO_AUTH_TOKEN: process.env.SMS_TWILIO_AUTH_TOKEN || '',
+  SMS_TWILIO_FROM: process.env.SMS_TWILIO_FROM || '',
+  SMS_COOLDOWN_SEC: parseInt(process.env.SMS_COOLDOWN_SEC, 10) || 600,
+  SMS_DAILY_LIMIT: parseInt(process.env.SMS_DAILY_LIMIT, 10) || 50,
+
   // CORS
   CORS_ORIGIN: process.env.CORS_ORIGIN || '*',
 

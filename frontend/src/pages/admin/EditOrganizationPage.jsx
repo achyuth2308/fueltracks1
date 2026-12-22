@@ -249,13 +249,18 @@ const EditOrganizationPage = () => {
 
   // SMS Alerts Configuration
   const [smsSender, setSmsSender] = useState('FUELTK');
-  const [smsProvider, setSmsProvider] = useState('TextLocal');
+  const [smsProvider, setSmsProvider] = useState('Msg91');
   const [textLocalSmsKey, setTextLocalSmsKey] = useState('');
   const [smsEntityName, setSmsEntityName] = useState('-FUELTRACKS');
+  const [smsDltTemplateId, setSmsDltTemplateId] = useState('');
+  const [smsRecipients, setSmsRecipients] = useState('');
+  const [smsDailyLimit, setSmsDailyLimit] = useState('50');
   const [providerUserName, setProviderUserName] = useState('');
   const [providerPassword, setProviderPassword] = useState('');
   const [smsPattern, setSmsPattern] = useState('');
   const [smsEscalation, setSmsEscalation] = useState('NO');
+  const [testingSms, setTestingSms] = useState(false);
+  const [testSmsStatus, setTestSmsStatus] = useState(null);
 
   // Geofence Configuration
   const [schoolGeofence, setSchoolGeofence] = useState('NO');
@@ -352,9 +357,12 @@ const EditOrganizationPage = () => {
 
           // SMS Alerts
           setSmsSender(s.sms_sender || 'FUELTK');
-          setSmsProvider(s.sms_provider || 'TextLocal');
+          setSmsProvider(s.sms_provider || 'Msg91');
           setTextLocalSmsKey(s.text_local_sms_key || '');
           setSmsEntityName(s.sms_entity_name || '-FUELTRACKS');
+          setSmsDltTemplateId(s.sms_dlt_template_id || '');
+          setSmsRecipients(s.sms_recipients || '');
+          setSmsDailyLimit(s.sms_daily_limit != null ? String(s.sms_daily_limit) : '50');
           setProviderUserName(s.provider_user_name || '');
           setProviderPassword(s.provider_password || '');
           setSmsPattern(s.sms_pattern || '');
@@ -479,6 +487,9 @@ const EditOrganizationPage = () => {
         sms_provider: smsProvider,
         text_local_sms_key: textLocalSmsKey,
         sms_entity_name: smsEntityName,
+        sms_dlt_template_id: smsDltTemplateId,
+        sms_recipients: smsRecipients,
+        sms_daily_limit: parseInt(smsDailyLimit, 10) || 50,
         provider_user_name: providerUserName,
         provider_password: providerPassword,
         sms_pattern: smsPattern,
@@ -1001,6 +1012,71 @@ const EditOrganizationPage = () => {
             active={smsEscalation}
             onChange={setSmsEscalation}
           />
+          <InputField
+            label="DLT Template / Flow ID"
+            value={smsDltTemplateId}
+            onChange={e => setSmsDltTemplateId(e.target.value)}
+            placeholder="e.g. 64f1a2b3d6fc05..."
+            focused={focusedField === 'smsDltTemplateId'}
+            onFocus={() => setFocusedField('smsDltTemplateId')}
+            onBlur={() => setFocusedField(null)}
+          />
+          <InputField
+            label="Daily SMS Limit"
+            type="number"
+            value={smsDailyLimit}
+            onChange={e => setSmsDailyLimit(e.target.value)}
+            placeholder="50"
+            focused={focusedField === 'smsDailyLimit'}
+            onFocus={() => setFocusedField('smsDailyLimit')}
+            onBlur={() => setFocusedField(null)}
+          />
+          <InputField
+            label="Additional SMS Recipients (comma-separated)"
+            value={smsRecipients}
+            onChange={e => setSmsRecipients(e.target.value)}
+            placeholder="e.g. 9876543210, +919123456789"
+            focused={focusedField === 'smsRecipients'}
+            onFocus={() => setFocusedField('smsRecipients')}
+            onBlur={() => setFocusedField(null)}
+          />
+          <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'flex-end', gap: '8px' }}>
+            <button
+              type="button"
+              disabled={testingSms}
+              onClick={async () => {
+                setTestingSms(true);
+                setTestSmsStatus(null);
+                try {
+                  const firstExtra = smsRecipients.split(/[,;\n]+/).map(x => x.trim()).filter(Boolean)[0];
+                  const res = await adminApi.sendOrgTestSms(id, { phone: firstExtra || phone || undefined });
+                  setTestSmsStatus({ ok: true, text: res.message || 'Test SMS dispatched.' });
+                } catch (err) {
+                  setTestSmsStatus({ ok: false, text: err?.response?.data?.error || err.message || 'Test SMS failed.' });
+                } finally {
+                  setTestingSms(false);
+                }
+              }}
+              style={{
+                padding: '10px 16px',
+                borderRadius: '8px',
+                border: '1px solid #2563eb',
+                background: '#eff6ff',
+                color: '#1d4ed8',
+                fontWeight: 600,
+                fontSize: '13px',
+                cursor: testingSms ? 'not-allowed' : 'pointer',
+                width: 'fit-content',
+              }}
+            >
+              {testingSms ? 'Sending Test SMS...' : 'Send Test SMS'}
+            </button>
+            {testSmsStatus && (
+              <span style={{ fontSize: '12px', color: testSmsStatus.ok ? '#16a34a' : '#dc2626', fontWeight: 500 }}>
+                {testSmsStatus.text}
+              </span>
+            )}
+          </div>
         </div>
 
         {/* ============================================================ */}

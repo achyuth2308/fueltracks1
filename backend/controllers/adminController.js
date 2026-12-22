@@ -2548,6 +2548,50 @@ const AdminController = {
     } catch (err) {
       next(err);
     }
+  },
+
+  async testOrgSms(req, res, next) {
+    try {
+      const { id } = req.params;
+      const { phone, message } = req.body || {};
+      const OrgModel = require('../models/orgModel');
+      const SmsService = require('../services/smsService');
+
+      const org = await OrgModel.findById(id);
+      if (!org) {
+        return res.status(404).json({ success: false, error: 'Organization not found.' });
+      }
+
+      const targetPhone = phone || org.phone || (SmsService.resolveRecipients(org)[0] || null);
+      if (!targetPhone) {
+        return res.status(400).json({ success: false, error: 'No target phone number provided or configured on this organization.' });
+      }
+
+      const testMsg = message || `FuelTracks Test SMS for ${org.name}: SMS alerts are configured and working.`;
+      const result = await SmsService.send({
+        toPhone: targetPhone,
+        message: testMsg,
+        orgSettings: org.settings || {},
+        alertType: 'test_sms',
+        orgId: org.id,
+      });
+
+      if (!result.ok) {
+        return res.status(502).json({ success: false, error: result.error || 'SMS provider failed', provider: result.provider });
+      }
+
+      res.json({
+        success: true,
+        mocked: Boolean(result.mocked),
+        provider: result.provider,
+        messageId: result.messageId || null,
+        message: result.mocked
+          ? 'Test SMS logged in mock mode (no API key configured).'
+          : `Test SMS sent via ${result.provider}.`,
+      });
+    } catch (err) {
+      next(err);
+    }
   }
 };
 
