@@ -6,6 +6,7 @@ import { motion } from 'framer-motion';
 import { useAuth } from '../hooks/useAuth';
 import axiosInstance from '../api/axios';
 import { applyBrowserBranding, getFullImageUrl } from '../utils/branding';
+import VkTrackingLoginPage from '../components/auth/VkTrackingLoginPage';
 
 const DEMO_ACCOUNTS = [
   { label: 'Super Admin', email: 'admin@fueltracks.in', color: '#f97316' },
@@ -109,6 +110,32 @@ const LoginPage = () => {
       setError(result.error || 'Authentication failed. Check your credentials.');
     }
   };
+
+  const activeSlug = (detectedDealerSlug || searchParams.get('dealer') || searchParams.get('org') || '').toLowerCase();
+  const currentHost = typeof window !== 'undefined' && window.location?.hostname
+    ? window.location.hostname.toLowerCase()
+    : '';
+  const isVkTrackingDealer =
+    ['vktrackinggps', 'vktrack', 'vktrackingsolutions'].includes(activeSlug) ||
+    currentHost.includes('vktrackinggps') ||
+    currentHost.includes('vktrack.');
+
+  if (isVkTrackingDealer) {
+    return (
+      <VkTrackingLoginPage
+        dealerBranding={dealerBranding}
+        identifier={identifier}
+        setIdentifier={setIdentifier}
+        password={password}
+        setPassword={setPassword}
+        showPassword={showPassword}
+        setShowPassword={setShowPassword}
+        loading={loading}
+        error={error || authError}
+        handleSubmit={handleSubmit}
+      />
+    );
+  }
 
   return (
     <div className="login-page min-h-screen lg:h-screen flex items-center justify-center bg-white font-sans px-4 sm:px-6 lg:px-8 py-6 lg:py-0 text-slate-800 relative overflow-y-auto lg:overflow-hidden">

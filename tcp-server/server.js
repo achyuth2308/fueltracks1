@@ -311,8 +311,11 @@ const apmkServer = createProtocolServer(
 // Start B20 OBD-II GPS Tracker Server on Port 5013
 const b20Server = initB20Server(B20_PORT, protocolStats, connectedDevices, publisher);
 
-// Start ZX303 Pet Tracker Server on Port 5014
-const petTrackerServer = initPetTrackerServer(PET_TRACKER_PORT, protocolStats, connectedDevices, publisher);
+// Start ZX303 Pet Tracker Server on Port 5014 only when explicitly embedded
+// (In production, fueltracks-pet-tcp runs port 5014 as an isolated PM2 process)
+const petTrackerServer = process.env.ENABLE_EMBEDDED_PET_TRACKER === 'true'
+  ? initPetTrackerServer(PET_TRACKER_PORT, protocolStats, connectedDevices, publisher)
+  : null;
 
 /**
  * Factory to create a TCP server for a specific protocol configuration
@@ -1885,7 +1888,7 @@ function shutdown() {
   pn02Server.close();
   voltyFuelServer.close();
   b20Server.close();
-  petTrackerServer.close();
+  if (petTrackerServer) petTrackerServer.close();
   healthServer.close();
   setTimeout(() => process.exit(0), 1000);
 }
