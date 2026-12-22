@@ -118,6 +118,7 @@ const UserModel = {
     if (phone !== undefined) { fields.push(`phone = $${paramIndex++}`); values.push(phone); }
     if (isActive !== undefined) { fields.push(`is_active = $${paramIndex++}`); values.push(isActive); }
     if (orgId !== undefined) { fields.push(`org_id = $${paramIndex++}`); values.push(orgId); }
+    if (noDataMinutes !== undefined) { fields.push(`no_data_minutes = $${paramIndex++}`); values.push(parseInt(noDataMinutes, 10) || 30); }
 
     if (fields.length === 0) return null;
 
