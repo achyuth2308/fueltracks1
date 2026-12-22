@@ -364,7 +364,10 @@ const AuthController = {
   async getCustomerCredentialsByPhone(req, res, next) {
     try {
       const secret = req.headers['x-bot-secret'] || req.query.secret;
-      const expectedSecret = env.WHATSAPP_APP_SECRET || '6a28b7d0b5939c2ddce25a71847a3158';
+      const expectedSecret = env.WHATSAPP_APP_SECRET;
+      if (!expectedSecret) {
+        return res.status(503).json({ success: false, error: 'Bot authentication is not configured' });
+      }
       if (!secret || secret !== expectedSecret) {
         return res.status(401).json({ success: false, error: 'Unauthorized bot access' });
       }
@@ -412,7 +415,10 @@ const AuthController = {
   async getBotVehicleStatus(req, res, next) {
     try {
       const secret = req.headers['x-bot-secret'] || req.query.secret;
-      const expectedSecret = env.WHATSAPP_APP_SECRET || '6a28b7d0b5939c2ddce25a71847a3158';
+      const expectedSecret = env.WHATSAPP_APP_SECRET;
+      if (!expectedSecret) {
+        return res.status(503).json({ success: false, error: 'Bot authentication is not configured' });
+      }
       if (!secret || secret !== expectedSecret) {
         return res.status(401).json({ success: false, error: 'Unauthorized bot access' });
       }
