@@ -679,7 +679,7 @@ export default function FuelAnalyticsPage() {
   }, [selectedVehicle]);
 
   // Calibration helper if fuel is raw ADC in points
-  const calibrateFuelValue = (rawFuel, pointDeviceTime, sensorIdx = activeSensor, cap = tankCapacity) => {
+  const calibrateFuelValue = (rawFuel, pointDeviceTime, sensorIdx = activeSensor, cap = tankCapacity, preCalHasRawAdc = true) => {
     if (rawFuel == null || isNaN(rawFuel)) return null;
     const num = parseFloat(rawFuel);
     if (isNaN(num)) return null;
@@ -749,8 +749,8 @@ export default function FuelAnalyticsPage() {
         return null;
       }
 
-        // If already after calibration and value is in Litres range, don't re-run through ADC curve
-        if (isAfterCalibration && num <= sorted[sorted.length - 1].ltr * 1.1) {
+        // If already calibrated (after calibration timestamp, or pre-edit points are already in Litres)
+        if ((isAfterCalibration || preCalHasRawAdc === false) && num <= sorted[sorted.length - 1].ltr * 1.1) {
           return Math.round(num * 10) / 10;
         }
 
@@ -776,7 +776,7 @@ export default function FuelAnalyticsPage() {
       if (emptyAdc > 50 && num < emptyAdc * 0.4) {
         return null;
       }
-      if (num > cap * 1.15 || !isAfterCalibration) {
+      if (num > cap * 1.15 || (!isAfterCalibration && preCalHasRawAdc !== false)) {
         let frac = (num - emptyAdc) / (fullAdc - emptyAdc);
         frac = Math.max(0, Math.min(1, frac));
         return Math.round((cap * frac) * 10) / 10;
@@ -789,10 +789,10 @@ export default function FuelAnalyticsPage() {
   };
 
   // Extract calibrated fuel reading for the active sensor from a GPS history point
-  const extractPointSensorFuel = (pt, sensorIdx, cap) => {
+  const extractPointSensorFuel = (pt, sensorIdx, cap, preCalHasRawAdc = true) => {
     if (!pt) return null;
     if (!hasDualSensors) {
-      return pt.fuel != null ? calibrateFuelValue(pt.fuel, pt.device_time, 1, cap) : null;
+      return pt.fuel != null ? calibrateFuelValue(pt.fuel, pt.device_time, 1, cap, preCalHasRawAdc) : null;
     }
 
     const tMap = pt.tanks && typeof pt.tanks === 'object' ? pt.tanks : null;
@@ -814,9 +814,9 @@ export default function FuelAnalyticsPage() {
         }
       }
       if (sensorIdx === 1) {
-        return pt.fuel != null ? calibrateFuelValue(pt.fuel, pt.device_time, 1, cap) : null;
+        return pt.fuel != null ? calibrateFuelValue(pt.fuel, pt.device_time, 1, cap, preCalHasRawAdc) : null;
       }
-      return pt.fuel2 != null ? calibrateFuelValue(pt.fuel2, pt.device_time, 2, cap) : null;
+      return pt.fuel2 != null ? calibrateFuelValue(pt.fuel2, pt.device_time, 2, cap, preCalHasRawAdc) : null;
     }
 
     // Single tank with 2 sensors
@@ -846,9 +846,9 @@ export default function FuelAnalyticsPage() {
     }
 
     if (sensorIdx === 1) {
-      return pt.fuel != null ? calibrateFuelValue(pt.fuel, pt.device_time, 1, cap) : null;
+      return pt.fuel != null ? calibrateFuelValue(pt.fuel, pt.device_time, 1, cap, preCalHasRawAdc) : null;
     }
-    return pt.fuel2 != null ? calibrateFuelValue(pt.fuel2, pt.device_time, 2, cap) : null;
+    return pt.fuel2 != null ? calibrateFuelValue(pt.fuel2, pt.device_time, 2, cap, preCalHasRawAdc) : null;
   };
 
   // 3. Process Telemetry & Analytics Metrics
@@ -919,7 +919,17 @@ export default function FuelAnalyticsPage() {
       }
     }
 
-    const rawFuels = sorted.map(pt => extractPointSensorFuel(pt, activeSensor, tankCapacity));
+    // Detect whether pre-updatedAt points actually contain raw ADC (> cap * 1.15)
+    // vs already-calibrated Litres (when user merely edited tankSize/thresholds later).
+    const calUpdatedAtMs = cal.updatedAt ? new Date(cal.updatedAt).getTime() : 0;
+    const preCalHasRawAdc = calUpdatedAtMs > 0 && sorted.some(pt => {
+      const t = pt?.device_time ? new Date(pt.device_time).getTime() : 0;
+      if (!(t > 0 && t < calUpdatedAtMs)) return false;
+      const rawVal = parseFloat(activeSensor === 2 ? (pt.fuel2 ?? pt.fuel) : pt.fuel);
+      return !isNaN(rawVal) && rawVal !== 32767 && rawVal !== 0x7FFF && rawVal > tankCapacity * 1.15;
+    });
+
+    const rawFuels = sorted.map(pt => extractPointSensorFuel(pt, activeSensor, tankCapacity, preCalHasRawAdc));
 
     const graph = computeFuelGraph(sorted, rawFuels, { tankCapacity, refuelThreshold, theftThreshold, minCalibratedLtr });
     const { filteredFuels, normalizedFuels } = graph;

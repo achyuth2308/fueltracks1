@@ -2137,11 +2137,21 @@ const VehicleController = {
       const BATCH_SIZE = 500;
       const updateBatches = [];
 
+      const cal = vehicle?.metadata?.fuelCalibration || vehicle?.metadata?.fuel || {};
+      const calUpdatedAtMs = cal.updatedAt ? new Date(cal.updatedAt).getTime() : 0;
+      const tankCap = fuelFilterEngine.resolveTankCapacity(vehicle);
+      const preCalHasRawAdc = calUpdatedAtMs > 0 && rawPoints.some(pt => {
+        const t = pt?.device_time ? new Date(pt.device_time).getTime() : 0;
+        if (!(t > 0 && t < calUpdatedAtMs)) return false;
+        const rawVal = parseFloat(pt.fuel);
+        return !isNaN(rawVal) && rawVal !== 32767 && rawVal !== 0x7FFF && rawVal > tankCap * 1.15;
+      });
+
       for (let i = 0; i < rawPoints.length; i++) {
         const pt = rawPoints[i];
         if (pt.fuel == null) continue;
 
-        const calibratedFuel = fuelFilterEngine.calibrateFuelValue(pt.fuel, pt.device_time, vehicle);
+        const calibratedFuel = fuelFilterEngine.calibrateFuelValue(pt.fuel, pt.device_time, vehicle, preCalHasRawAdc);
         if (calibratedFuel != null && calibratedFuel !== parseFloat(pt.fuel)) {
           updateBatches.push({ id: pt.id, fuel: calibratedFuel });
         }
