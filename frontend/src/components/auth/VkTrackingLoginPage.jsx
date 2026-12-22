@@ -58,19 +58,23 @@ const VkTrackingLoginPage = ({
             transition={{ duration: 0.45, ease: 'easeOut' }}
             className="lg:col-span-7 flex flex-col items-center lg:items-start"
           >
-            {/* Optional small dealer logo + badge above banner on desktop */}
-            <div className="hidden lg:flex items-center gap-3 mb-3">
-              {dealerBranding?.logo_url ? (
-                <img
-                  src={getFullImageUrl(dealerBranding.logo_url)}
-                  alt={brandName}
-                  className="h-10 max-w-[180px] object-contain"
-                  onError={(e) => { e.currentTarget.style.display = 'none'; }}
-                />
-              ) : null}
-              <span className="inline-flex items-center gap-2 text-[11px] font-extrabold uppercase tracking-[0.16em] px-3.5 py-1.5 rounded-full bg-sky-50 border border-sky-200 text-[#0B2D6B]">
+            {/* Prominent VK Tracking GPS Logo + Live badge above banner on desktop */}
+            <div className="hidden lg:flex items-center justify-between w-full gap-4 mb-3.5">
+              <img
+                src="/vk-logo.png"
+                alt={brandName}
+                className="h-14 w-auto max-w-[320px] object-contain"
+                onError={(e) => {
+                  if (dealerBranding?.logo_url) {
+                    e.currentTarget.src = getFullImageUrl(dealerBranding.logo_url);
+                  } else {
+                    e.currentTarget.style.display = 'none';
+                  }
+                }}
+              />
+              <span className="inline-flex items-center gap-2 text-[11px] font-extrabold uppercase tracking-[0.16em] px-3.5 py-1.5 rounded-full bg-sky-50 border border-sky-200 text-[#0B2D6B] shrink-0">
                 <span className="w-2 h-2 rounded-full bg-[#0095DA] animate-pulse" />
-                {brandName} &bull; Live GPS Telematics
+                Live GPS Telematics
               </span>
             </div>
 
@@ -99,14 +103,12 @@ const VkTrackingLoginPage = ({
               <div className="bg-white rounded-[14px] p-6 sm:p-8">
                 {/* Brand Header inside Login Card */}
                 <div className="flex flex-col items-center text-center mb-6">
-                  {dealerBranding?.logo_url && (
-                    <img
-                      src={getFullImageUrl(dealerBranding.logo_url)}
-                      alt={brandName}
-                      className="h-12 max-w-[190px] object-contain mb-2 lg:hidden"
-                      onError={(e) => { e.currentTarget.style.display = 'none'; }}
-                    />
-                  )}
+                  <img
+                    src="/vk-logo.png"
+                    alt={brandName}
+                    className="h-12 w-auto max-w-[240px] object-contain mb-3 lg:hidden"
+                    onError={(e) => { e.currentTarget.style.display = 'none'; }}
+                  />
                   <h1 className="text-2xl sm:text-3xl font-extrabold text-[#0B2D6B] tracking-tight">
                     Welcome Back!
                   </h1>

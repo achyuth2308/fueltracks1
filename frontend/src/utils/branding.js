@@ -36,10 +36,19 @@ export function applyBrowserBranding(profile) {
   if (!profile) return;
 
   // 1. Dynamic Favicon
-  const rawFavicon = profile.favicon_url || profile.logo_url;
-  let faviconUrl = rawFavicon ? getFullImageUrl(rawFavicon) : null;
-
   const brandName = (profile.brand_name || profile.org_name || '').trim();
+  const hostLower = typeof window !== 'undefined' ? window.location.hostname.toLowerCase() : '';
+  const isVkTrackingBrand =
+    ['vktrack', 'vktrackinggps', 'vktrackingsolutions'].includes((profile.subdomain || '').toLowerCase()) ||
+    brandName.toLowerCase().includes('vk tracking') ||
+    hostLower.includes('vktrack.') ||
+    hostLower.includes('vktrackinggps');
+
+  const rawFavicon = profile.favicon_url || (isVkTrackingBrand ? '/vk-icon.png' : profile.logo_url);
+  let faviconUrl = rawFavicon
+    ? (rawFavicon.startsWith('/vk-icon.png') ? rawFavicon : getFullImageUrl(rawFavicon))
+    : null;
+
   const isFuelTracksBrand = !brandName || 
     ['FUELTRACKS', 'FUELTRACKS PLATFORM'].includes(brandName.toUpperCase());
 

@@ -458,46 +458,63 @@ const Topbar = ({ onMenuClick, vehicles = [] }) => {
         </button>
 
         {/* Logo & Brand Identity */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-          <div style={{
-            width: '36px', height: '36px',
-            borderRadius: '8px',
-            overflow: 'hidden',
-            display: 'flex', alignItems: 'center', justifyContent: 'center',
-            background: '#FFFFFF',
-            border: '1px solid #E2E8F0',
-            boxShadow: '0 1px 3px rgba(0, 0, 0, 0.04)',
-            padding: brandProfile?.logo_url ? '2px' : '0'
-          }}>
-            {/* Show FuelTracks logo only for superadmin; for dealers/customers, only show logo if they have one uploaded */}
-            {(user?.role === 'superadmin' || brandProfile?.logo_url) ? (
-              <img 
-                src={user?.role === 'superadmin' ? '/fuelimage.png' : getFullImageUrl(brandProfile.logo_url)} 
-                alt={user?.role === 'superadmin' ? 'FuelTracks' : (brandProfile?.brand_name || user?.orgName || '')} 
-                style={{ width: '100%', height: '100%', objectFit: 'contain' }} 
-                onError={(e) => { if(user?.role === 'superadmin') e.currentTarget.src = '/fuelimage.png'; else e.currentTarget.style.display = 'none'; }}
-              />
-            ) : (
-              <span style={{ fontSize: '18px', fontWeight: 800, color: 'var(--brand-primary, #F97316)', letterSpacing: '-0.03em' }}>
-                {(brandProfile?.brand_name || user?.orgName || '').slice(0, 2).toUpperCase()}
-              </span>
-            )}
-          </div>
-          <div>
-            <div style={{ fontSize: '15px', fontWeight: 800, color: '#0F172A', letterSpacing: '-0.02em', lineHeight: 1.1 }}>
-              {user?.role === 'superadmin' ? 'FuelTracks Technologies' : (brandProfile?.brand_name || user?.orgName || 'Telematics')}
+        {(() => {
+          const hostLower = typeof window !== 'undefined' ? window.location.hostname.toLowerCase() : '';
+          const isVkTrackingBrand =
+            user?.role !== 'superadmin' && (
+              ['vktrack', 'vktrackinggps', 'vktrackingsolutions'].includes((brandProfile?.subdomain || '').toLowerCase()) ||
+              (brandProfile?.brand_name || '').toLowerCase().includes('vk tracking') ||
+              hostLower.includes('vktrack.') ||
+              hostLower.includes('vktrackinggps')
+            );
+          const hasLogo = user?.role === 'superadmin' || isVkTrackingBrand || Boolean(brandProfile?.logo_url);
+          const logoSrc = user?.role === 'superadmin'
+            ? '/fuelimage.png'
+            : (isVkTrackingBrand ? '/vk-icon.png' : getFullImageUrl(brandProfile?.logo_url));
+
+          return (
+            <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+              <div style={{
+                width: '36px', height: '36px',
+                borderRadius: '8px',
+                overflow: 'hidden',
+                display: 'flex', alignItems: 'center', justifyContent: 'center',
+                background: '#FFFFFF',
+                border: '1px solid #E2E8F0',
+                boxShadow: '0 1px 3px rgba(0, 0, 0, 0.04)',
+                padding: hasLogo ? '3px' : '0'
+              }}>
+                {/* Show FuelTracks fuel drop for superadmin, compact VK emblem for VK Tracking GPS, or dealer logo */}
+                {hasLogo ? (
+                  <img 
+                    src={logoSrc} 
+                    alt={user?.role === 'superadmin' ? 'FuelTracks' : (brandProfile?.brand_name || user?.orgName || '')} 
+                    style={{ width: '100%', height: '100%', objectFit: 'contain' }} 
+                    onError={(e) => { if(user?.role === 'superadmin') e.currentTarget.src = '/fuelimage.png'; else e.currentTarget.style.display = 'none'; }}
+                  />
+                ) : (
+                  <span style={{ fontSize: '18px', fontWeight: 800, color: 'var(--brand-primary, #F97316)', letterSpacing: '-0.03em' }}>
+                    {(brandProfile?.brand_name || user?.orgName || '').slice(0, 2).toUpperCase()}
+                  </span>
+                )}
+              </div>
+              <div>
+                <div style={{ fontSize: '15px', fontWeight: 800, color: '#0F172A', letterSpacing: '-0.02em', lineHeight: 1.1 }}>
+                  {user?.role === 'superadmin' ? 'FuelTracks Technologies' : (brandProfile?.brand_name || user?.orgName || 'Telematics')}
+                </div>
+                {brandProfile?.brand_tagline && user?.role !== 'superadmin' ? (
+                  <div style={{ fontSize: '9px', fontWeight: 700, color: 'var(--brand-primary, #EA580C)', letterSpacing: '0.08em', textTransform: 'uppercase' }}>
+                    {brandProfile.brand_tagline.slice(0, 28)}
+                  </div>
+                ) : (
+                  <div style={{ fontSize: '9.5px', fontWeight: 700, color: 'var(--brand-primary, #EA580C)', letterSpacing: '0.08em', textTransform: 'uppercase' }}>
+                    {user?.role === 'superadmin' ? 'Admin' : 'Telematics Portal'}
+                  </div>
+                )}
+              </div>
             </div>
-            {brandProfile?.brand_tagline && user?.role !== 'superadmin' ? (
-              <div style={{ fontSize: '9px', fontWeight: 700, color: 'var(--brand-primary, #EA580C)', letterSpacing: '0.08em', textTransform: 'uppercase' }}>
-                {brandProfile.brand_tagline.slice(0, 28)}
-              </div>
-            ) : (
-              <div style={{ fontSize: '9.5px', fontWeight: 700, color: 'var(--brand-primary, #EA580C)', letterSpacing: '0.08em', textTransform: 'uppercase' }}>
-                {user?.role === 'superadmin' ? 'Admin' : 'Telematics Portal'}
-              </div>
-            )}
-          </div>
-        </div>
+          );
+        })()}
 
         {/* Superadmin Workspace Indicator */}
         {user?.role === 'superadmin' && user?.orgName && !user.orgName.toLowerCase().startsWith('fueltracks') && (
