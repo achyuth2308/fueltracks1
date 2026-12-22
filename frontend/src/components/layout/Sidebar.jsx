@@ -304,6 +304,7 @@ const Sidebar = ({ isOpen, toggleMobileSidebar, vehicles = [] }) => {
         roles: ['superadmin', 'dealer'],
       }] : []),
       { name: 'Fuel Watcher', path: '/admin/fuel-watcher', icon: Droplets, color: '#0284C7', roles: ['superadmin', 'dealer'] },
+      { name: 'Support Tickets', path: '/admin/support-tickets', icon: Headphones, color: '#2563EB', roles: ['superadmin', 'dealer'] },
       { name: 'Organisation Profile', path: '/admin/profile', icon: Settings, color: '#64748B', roles: ['superadmin', 'dealer'] },
       { name: 'Dealer White-Label', path: '/admin/dealer-profile', icon: Sparkles, color: '#F59E0B', roles: ['superadmin', 'dealer'] },
     ] : [
@@ -374,6 +375,7 @@ const Sidebar = ({ isOpen, toggleMobileSidebar, vehicles = [] }) => {
       ...(canAccessReport('/fuel-overview', vehicles, user?.role) ? [nonSensorFuelItem] : []),
       { name: 'Renewals', path: '/renewals', icon: RefreshCw, color: '#0D9488', roles: ['customer'] },
       { name: 'Alerts', path: '/alerts', icon: Bell, color: '#EF4444', roles: ['customer'] },
+      { name: 'Support Tickets', path: '/support-tickets', icon: Headphones, color: '#2563EB', roles: ['customer'] },
     ];
 
     return [{ label: '', items }];

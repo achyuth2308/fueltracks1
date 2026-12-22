@@ -86,6 +86,8 @@ const SwitchLoginPage = lazy(() => import('./pages/admin/SwitchLoginPage'));
 const FleetFuelOverviewPage = lazy(() => import('./pages/user/FleetFuelOverviewPage'));
 const NonSensorFuelGraphPage = lazy(() => import('./pages/user/NonSensorFuelGraphPage'));
 const NonSensorFuelReportPage = lazy(() => import('./pages/reports/NonSensorFuelReportPage'));
+const SupportTicketsPage = lazy(() => import('./pages/user/SupportTicketsPage'));
+const SupportTicketsAdminPage = lazy(() => import('./pages/admin/SupportTicketsAdminPage'));
 
 function App() {
   // Share vehicles state list globally to update the Topbar statistics dynamically
@@ -177,6 +179,7 @@ function App() {
                   <Route path="terminal" element={<AdminTerminalPage />} />
                   <Route path="obd-terminal" element={<ObdTerminalPage />} />
                   <Route path="fuel-watcher" element={<FuelWatcherPage />} />
+                  <Route path="support-tickets" element={<SupportTicketsAdminPage />} />
                   <Route path="fuel-overview" element={<FleetFuelOverviewPage />} />
                   <Route path="fuel-analytics" element={<FuelAnalyticsPage />} />
               <Route path="vehicle-compliance" element={<VehicleCompliancePage vehicles={vehicles} />} />
@@ -226,6 +229,7 @@ function App() {
               {/* These are not strictly /admin paths but act like it, keeping them unprotected or as is based on existing paths */}
               <Route path="renewals" element={<CustomerRenewalsPage />} />
               <Route path="alerts" element={<AlertsPage />} />
+              <Route path="support-tickets" element={<SupportTicketsPage vehicles={vehicles} />} />
               <Route path="trips" element={<TripManagerPage />} />
               <Route path="onBoardDevice" element={<OnBoardDevicePage />} />
             </Route>

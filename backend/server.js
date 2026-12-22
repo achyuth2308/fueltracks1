@@ -36,6 +36,7 @@ const geocodeRoutes = require('./routes/geocodeRoutes');
 const { webhookRouter: whatsappWebhookRoutes, apiRouter: whatsappApiRoutes } = require('./routes/whatsappRoutes');
 const whatsappWorker = require('./jobs/whatsappWorker');
 const documentScanRoutes = require('./routes/documentScanRoutes');
+const ticketRoutes = require('./routes/ticketRoutes');
 
 // Import middleware
 const { errorHandler, notFoundHandler } = require('./middleware/error');
@@ -213,6 +214,7 @@ app.use('/api/vehicle-compliance', require('./routes/vehicleComplianceRoutes'));
 app.use('/api/party-ledger', require('./routes/partyLedgerRoutes'));
 // app.use('/api/trips', tripRoutes); // Manual trips removed per user request
 app.use('/api/mining-registrations', miningRegistrationRoutes);
+app.use('/api/tickets', ticketRoutes);
 
 // ─── WhatsApp Webhooks & Management API ───────────────────────
 app.use('/api/webhooks/whatsapp', whatsappWebhookRoutes);
@@ -686,6 +688,9 @@ async function bootstrap() {
     // 1. Initialize Socket.io room handlers
     trackingSocket.init(io);
     console.log('[BOOT] Socket.io event handlers configured');
+
+    // Start 24h Support Ticket SLA monitor
+    require('./jobs/ticketSlaMonitor').start(io);
 
 
     // 2. Start Redis subscribers for background processing
