@@ -3,6 +3,13 @@ import { X, Loader2, Search, Cpu, Eye, EyeOff } from 'lucide-react';
 import * as adminApi from '../../api/adminApi';
 import { useAuth } from '../../context/AuthContext';
 
+const QUOTA_TIERS = [
+  { key: 'Basic', label: 'Standard' },
+  { key: 'Starter', label: 'Standard Pro' },
+  { key: 'Advanced', label: 'Advanced' },
+  { key: 'Premium', label: 'Premium' },
+];
+
 const AddUserModal = ({ isOpen, onClose, onSave, editingUser = null, orgs = [] }) => {
   const { user: currentUser } = useAuth();
   const isSuperAdmin = currentUser?.role === 'superadmin';
@@ -689,7 +696,7 @@ const AddUserModal = ({ isOpen, onClose, onSave, editingUser = null, orgs = [] }
                       gap: '10px 14px',
                     }}
                   >
-                    {['Starter', 'Basic', 'Advanced', 'Premium'].map(tier => {
+                    {QUOTA_TIERS.map(({ key: tier, label }) => {
                       const current = existingLimits[tier] || 0;
                       const added = parseInt(addedLimits[tier]) || 0;
                       const newTotal = current + added;
@@ -698,7 +705,7 @@ const AddUserModal = ({ isOpen, onClose, onSave, editingUser = null, orgs = [] }
                         <div key={tier} style={{ background: '#ffffff', padding: '8px 10px', borderRadius: '6px', border: '1px solid #ffedd5' }}>
                           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '4px' }}>
                             <span style={{ fontSize: '11px', fontWeight: 700, color: '#1e293b' }}>
-                              {tier}
+                              {label}
                             </span>
                             <span style={{ fontSize: '10px', fontWeight: 600, color: '#64748b', background: '#f1f5f9', padding: '1px 6px', borderRadius: '4px' }}>
                               Current: {current}
@@ -755,10 +762,10 @@ const AddUserModal = ({ isOpen, onClose, onSave, editingUser = null, orgs = [] }
                     border: '1px solid #fed7aa'
                   }}
                 >
-                  {['Starter', 'Basic', 'Advanced', 'Premium'].map(tier => (
+                  {QUOTA_TIERS.map(({ key: tier, label }) => (
                     <div key={tier}>
                       <label style={{ display: 'block', fontSize: '10.5px', fontWeight: 700, color: '#475569', marginBottom: '3px' }}>
-                        {tier} <span style={{ color: '#94A3B8', fontWeight: 'normal' }}>(No. of Devices)</span>
+                        {label} <span style={{ color: '#94A3B8', fontWeight: 'normal' }}>(No. of Devices)</span>
                       </label>
                       <input
                         type="number"
