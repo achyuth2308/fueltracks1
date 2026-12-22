@@ -169,19 +169,19 @@ const LicenseCard = ({ title, total, used, available, color, labelUsed = 'Online
       }}
       title={`View ${title} License Vehicles`}
     >
-      <div className="flex items-center justify-between gap-1.5">
-        <span style={{ fontSize: '11px', fontWeight: 800, color: '#000000', textTransform: 'uppercase', letterSpacing: '0.04em', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+      <div className="flex items-center justify-between gap-1">
+        <span style={{ fontSize: '10.5px', fontWeight: 800, color: '#000000', textTransform: 'uppercase', letterSpacing: '0.02em', whiteSpace: 'nowrap' }}>
           {title}
         </span>
         <span
           style={{
-            fontSize: '9px',
+            fontSize: '8.5px',
             fontWeight: 800,
-            padding: '1.5px 6px',
+            padding: '1.5px 5px',
             borderRadius: '6px',
             background: `${color}14`,
             color: color,
-            letterSpacing: '0.04em',
+            letterSpacing: '0.03em',
             flexShrink: 0
           }}
         >
@@ -195,11 +195,11 @@ const LicenseCard = ({ title, total, used, available, color, labelUsed = 'Online
         </div>
       </div>
 
-      <div className="flex items-center justify-between pt-1 border-t border-slate-100" style={{ fontSize: '10.5px', fontWeight: 700 }}>
-        <span className="text-emerald-600">
+      <div className="flex items-center justify-between gap-2 flex-wrap pt-1 border-t border-slate-100" style={{ fontSize: '10.5px', fontWeight: 700 }}>
+        <span className="text-emerald-600 whitespace-nowrap">
           <strong className="font-[800]">{used}</strong> {labelUsed}
         </span>
-        <span className={available > 0 ? "text-rose-600" : "text-black"}>
+        <span className={`${available > 0 ? "text-rose-600" : "text-black"} whitespace-nowrap`}>
           <strong className="font-[800]">{available}</strong> {labelAvailable}
         </span>
       </div>

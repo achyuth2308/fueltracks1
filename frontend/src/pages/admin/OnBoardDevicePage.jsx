@@ -34,8 +34,8 @@ const DEVICE_TYPE_OPTIONS = [
 ];
 
 const LICENCE_TYPE_OPTIONS = [
-  { value: 'Starter', label: 'Standard' },
-  { value: 'Basic', label: 'Standard Pro' },
+  { value: 'Basic', label: 'Standard' },
+  { value: 'Starter', label: 'Standard Pro' },
   { value: 'Advanced', label: 'Advanced' },
   { value: 'Premium', label: 'Premium' },
 ];
@@ -78,7 +78,7 @@ const OnBoardDevicePage = () => {
   const [isExcelModalOpen, setIsExcelModalOpen] = useState(false);
 
   // Pre-table state (Step 1)
-  const [licenceType, setLicenceType] = useState('Starter');
+  const [licenceType, setLicenceType] = useState('Basic');
   const [numDevices, setNumDevices] = useState('');
 
   // Quota state (for dealers)
@@ -380,7 +380,8 @@ const OnBoardDevicePage = () => {
     if (isDealer && quota) {
       const available = quota.available?.[licenceType] ?? 0;
       if (qty > available) {
-        setError(`You only have ${available} available device slot(s) for the "${licenceType}" tier. Please contact your administrator to increase the limit.`);
+        const tierLabel = LICENCE_TYPE_OPTIONS.find(o => o.value === licenceType)?.label || licenceType;
+        setError(`You only have ${available} available device slot(s) for the "${tierLabel}" tier. Please contact your administrator to increase the limit.`);
         return;
       }
     }
@@ -787,7 +788,7 @@ const OnBoardDevicePage = () => {
                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '10px' }}>
                   <Shield size={16} color="#0F172A" />
                   <span style={{ fontSize: '13px', fontWeight: 700, color: '#475569' }}>
-                    Device Allowance — {licenceType}
+                    Device Allowance — {LICENCE_TYPE_OPTIONS.find(o => o.value === licenceType)?.label || licenceType}
                   </span>
                   {quotaLoading && <Loader2 size={13} color="#94A3B8" className="animate-spin" />}
                 </div>

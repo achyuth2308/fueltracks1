@@ -671,7 +671,7 @@ const UsersAdminPage = () => {
                       <div>
                         <div style={{ fontSize: '9.5px', color: '#64748B', fontWeight: 600 }}>Device Allowance (Licenses)</div>
                         <div style={{ fontSize: '10.5px', color: '#ea580c', fontWeight: 700, marginTop: '2px' }}>
-                          Starter: {viewingUser.device_limits?.Starter || 0} &bull; Basic: {viewingUser.device_limits?.Basic || 0} &bull; Advanced: {viewingUser.device_limits?.Advanced || 0} &bull; Premium: {viewingUser.device_limits?.Premium || 0}
+                          Standard: {viewingUser.device_limits?.Basic || 0} &bull; Standard Pro: {viewingUser.device_limits?.Starter || 0} &bull; Advanced: {viewingUser.device_limits?.Advanced || 0} &bull; Premium: {viewingUser.device_limits?.Premium || 0}
                         </div>
                       </div>
                     </div>

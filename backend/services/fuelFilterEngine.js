@@ -41,7 +41,7 @@ function resolveTankCapacity(vehicle) {
 /**
  * Calibrates raw fuel sensor reading into Litres according to vehicle metadata
  */
-function calibrateFuelValue(rawFuel, pointDeviceTime, vehicle) {
+function calibrateFuelValue(rawFuel, pointDeviceTime, vehicle, preCalHasRawAdc = true) {
   if (rawFuel == null || isNaN(rawFuel)) return null;
   const num = parseFloat(rawFuel);
   if (isNaN(num)) return null;
@@ -108,7 +108,7 @@ function calibrateFuelValue(rawFuel, pointDeviceTime, vehicle) {
     if (sortedPoints[0].adc > 50 && num < sortedPoints[0].adc * 0.4) {
       return null;
     }
-    if (isAfterCalibration && num <= sortedPoints[sortedPoints.length - 1].ltr * 1.1) {
+    if ((isAfterCalibration || preCalHasRawAdc === false) && num <= sortedPoints[sortedPoints.length - 1].ltr * 1.1) {
       return Math.round(num * 10) / 10;
     }
     if (num <= sortedPoints[0].adc) return sortedPoints[0].ltr;
@@ -133,7 +133,7 @@ function calibrateFuelValue(rawFuel, pointDeviceTime, vehicle) {
     if (emptyAdc > 50 && num < emptyAdc * 0.4) {
       return null;
     }
-    if (num > tankCapacity * 1.15 || !isAfterCalibration) {
+    if (num > tankCapacity * 1.15 || (!isAfterCalibration && preCalHasRawAdc !== false)) {
       let frac = (num - emptyAdc) / (fullAdc - emptyAdc);
       frac = Math.max(0, Math.min(1, frac));
       return Math.round((tankCapacity * frac) * 10) / 10;
@@ -209,7 +209,14 @@ function processVehicleFuelHistory(points, vehicle) {
 
   // The fuel graph's own calculation, so reports and the graph follow the same rules.
   const graphPoints = sampleLikeGraph(sorted);
-  const graphFuels = graphPoints.map(pt => pt.fuel != null ? calibrateFuelValue(pt.fuel, pt.device_time, vehicle) : null);
+  const calUpdatedAtMs = cal.updatedAt ? new Date(cal.updatedAt).getTime() : 0;
+  const preCalHasRawAdc = calUpdatedAtMs > 0 && graphPoints.some(pt => {
+    const t = pt?.device_time ? new Date(pt.device_time).getTime() : 0;
+    if (!(t > 0 && t < calUpdatedAtMs)) return false;
+    const rawVal = parseFloat(pt.fuel);
+    return !isNaN(rawVal) && rawVal !== 32767 && rawVal !== 0x7FFF && rawVal > tankCapacity * 1.15;
+  });
+  const graphFuels = graphPoints.map(pt => pt.fuel != null ? calibrateFuelValue(pt.fuel, pt.device_time, vehicle, preCalHasRawAdc) : null);
   const graph = computeFuelGraph(graphPoints, graphFuels, { tankCapacity, refuelThreshold, theftThreshold, minCalibratedLtr });
   const { normalizedFuels } = graph;
   const describe = (ev) => {

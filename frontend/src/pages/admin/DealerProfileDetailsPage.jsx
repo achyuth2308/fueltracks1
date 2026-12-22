@@ -334,28 +334,10 @@ const DealerProfileDetailsPage = () => {
           </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            {/* Starter */}
+            {/* Standard (Basic DB key) */}
             <div className="bg-slate-50 border border-slate-200/80 rounded-2xl p-3.5">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-black text-slate-700 uppercase tracking-wider">Starter</span>
-                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-200 text-slate-700">ST%</span>
-              </div>
-              <div className="mt-2 flex items-baseline justify-between">
-                <div>
-                  <div className="text-xl font-black text-slate-900">{used.Starter || 0} / {limits.Starter || 0}</div>
-                  <div className="text-[11px] text-slate-400 font-medium">Used / Allocated</div>
-                </div>
-                <div className="text-right">
-                  <div className="text-base font-black text-emerald-600">{leftover.Starter || 0}</div>
-                  <div className="text-[10px] font-semibold text-emerald-700">Leftover</div>
-                </div>
-              </div>
-            </div>
-
-            {/* Basic */}
-            <div className="bg-slate-50 border border-slate-200/80 rounded-2xl p-3.5">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-black text-slate-700 uppercase tracking-wider">Basic</span>
+                <span className="text-xs font-black text-slate-700 uppercase tracking-wider">Standard</span>
                 <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-200 text-slate-700">BC%</span>
               </div>
               <div className="mt-2 flex items-baseline justify-between">
@@ -365,6 +347,24 @@ const DealerProfileDetailsPage = () => {
                 </div>
                 <div className="text-right">
                   <div className="text-base font-black text-emerald-600">{leftover.Basic || 0}</div>
+                  <div className="text-[10px] font-semibold text-emerald-700">Leftover</div>
+                </div>
+              </div>
+            </div>
+
+            {/* Standard Pro (Starter DB key) */}
+            <div className="bg-slate-50 border border-slate-200/80 rounded-2xl p-3.5">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-black text-slate-700 uppercase tracking-wider">Standard Pro</span>
+                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-200 text-slate-700">ST%</span>
+              </div>
+              <div className="mt-2 flex items-baseline justify-between">
+                <div>
+                  <div className="text-xl font-black text-slate-900">{used.Starter || 0} / {limits.Starter || 0}</div>
+                  <div className="text-[11px] text-slate-400 font-medium">Used / Allocated</div>
+                </div>
+                <div className="text-right">
+                  <div className="text-base font-black text-emerald-600">{leftover.Starter || 0}</div>
                   <div className="text-[10px] font-semibold text-emerald-700">Leftover</div>
                 </div>
               </div>
