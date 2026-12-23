@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import axiosInstance from '../../api/axios';
 import { exportWorkbook } from '../../utils/complianceExcel';
 import ComplianceExcelModal from './ComplianceExcelModal';
+import VehicleSelect from './VehicleSelect';
 
 const FIXED_COST_HEADS = [
   'Vehicle EMI',
@@ -543,19 +544,12 @@ export default function FleetProfitTab({
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
               <label className="text-xs text-slate-600 space-y-1">
                 <span>Vehicle *</span>
-                <select
-                  required
+                <VehicleSelect
+                  vehicles={vehicles}
                   value={form.vehicle_id}
-                  onChange={(e) => setForm({ ...form, vehicle_id: e.target.value })}
-                  className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm text-slate-900"
-                >
-                  <option value="">Select vehicle...</option>
-                  {vehicles.map((v) => (
-                    <option key={v.id} value={v.id}>
-                      {v.plate || v.vehicle_number || v.name || v.id}
-                    </option>
-                  ))}
-                </select>
+                  onChange={(val) => setForm({ ...form, vehicle_id: val })}
+                  placeholder="Select vehicle..."
+                />
               </label>
 
               <label className="text-xs text-slate-600 space-y-1">

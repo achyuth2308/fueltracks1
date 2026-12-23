@@ -13,7 +13,11 @@ const SearchableSelect = ({
   className = '',
   style = {},
   triggerStyle = {},
-  usePortal = false
+  usePortal = false,
+  listMaxHeight = '240px',
+  searchBoxStyle = {},
+  searchInputStyle = {},
+  searchIconSize = 12
 }) => {
   const [isOpen, setIsOpen] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
@@ -195,10 +199,11 @@ const SearchableSelect = ({
                   padding: '3px 7px',
                   background: '#FFFFFF',
                   borderRadius: '5px',
-                  border: '1px solid #CBD5E1'
+                  border: '1px solid #CBD5E1',
+                  ...searchBoxStyle
                 }}
               >
-                <Search size={12} color="#94A3B8" />
+                <Search size={searchIconSize} color="#94A3B8" style={{ flexShrink: 0 }} />
                 <input
                   ref={searchInputRef}
                   type="text"
@@ -211,7 +216,8 @@ const SearchableSelect = ({
                     fontSize: '11.5px',
                     width: '100%',
                     color: '#111827',
-                    background: 'transparent'
+                    background: 'transparent',
+                    ...searchInputStyle
                   }}
                 />
                 {searchTerm && (
@@ -226,7 +232,7 @@ const SearchableSelect = ({
                       color: '#94A3B8'
                     }}
                   >
-                    <X size={11} />
+                    <X size={Math.max(11, searchIconSize - 1)} />
                   </button>
                 )}
               </div>
@@ -235,7 +241,7 @@ const SearchableSelect = ({
             {/* Options list */}
             <div
               style={{
-                maxHeight: '240px',
+                maxHeight: listMaxHeight,
                 overflowY: 'auto'
               }}
             >

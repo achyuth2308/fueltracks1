@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import axiosInstance from '../../api/axios';
+import VehicleSelect from './VehicleSelect';
 
 const fmtINR = (n) => `₹${Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 0 })}`;
 const STATUS_OPTIONS = ['On trip', 'Standby / Yard', 'Leave', 'Absent'];
@@ -119,18 +120,13 @@ export default function DriverAttendanceTab({
               <option key={st} value={st}>{st}</option>
             ))}
           </select>
-          <select
+          <VehicleSelect
+            vehicles={vehicles}
             value={form.vehicle_id}
-            onChange={(e) => setForm({ ...form, vehicle_id: e.target.value })}
-            className="border border-slate-300 rounded-lg px-3 py-2 text-xs"
-          >
-            <option value="">Vehicle (Optional)</option>
-            {vehicles.map((v) => (
-              <option key={v.vehicle_id || v.id} value={v.vehicle_id || v.id}>
-                {v.vehicle_number || v.plate || v.name}
-              </option>
-            ))}
-          </select>
+            onChange={(val) => setForm({ ...form, vehicle_id: val })}
+            placeholder="Vehicle (Optional)"
+            triggerStyle={{ padding: '7px 12px', fontSize: '12px' }}
+          />
           <input
             type="text"
             placeholder="Route / Work"

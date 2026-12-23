@@ -191,7 +191,6 @@ export const REPORT_MIN_TIER = {
   '/admin/reports/idle': 'Standard',
   '/admin/reports/route-history': 'Standard',
   // Standard Pro (Standard Plus)
-  '/vehicle-compliance': 'Standard Pro',
   '/fuel-overview': 'Standard Pro',
   '/fuel-graph': 'Standard Pro',
   '/fuel-entry': 'Standard Pro',
@@ -211,6 +210,7 @@ export const REPORT_MIN_TIER = {
   '/admin/reports/fuel-theft': 'Advanced',
   '/admin/reports/fuel-consolidated': 'Advanced',
   // Premium
+  '/vehicle-compliance': 'Premium',
   '/admin/reports/consolidated': 'Premium',
   '/admin/reports/individual': 'Premium'
 };

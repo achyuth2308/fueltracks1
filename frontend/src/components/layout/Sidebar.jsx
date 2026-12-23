@@ -278,7 +278,7 @@ const Sidebar = ({ isOpen, toggleMobileSidebar, vehicles = [] }) => {
         { name: 'Analytics Chart', path: '/fuel-analytics' },
         { name: 'Fuel Raw Data', path: '/fuel-raw-data' },
         { name: 'Compliance & P&L', path: '/vehicle-compliance' }
-      ]
+      ].filter(sub => canAccessReport(sub.path, vehicles, user?.role))
     };
 
     const items = isSuperAdminOrDealer ? [

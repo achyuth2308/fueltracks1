@@ -17,6 +17,7 @@ import DriverSalaryTab from '../../components/compliance/DriverSalaryTab';
 import TransportCalculatorsTab from '../../components/compliance/TransportCalculatorsTab';
 import FleetProfitTab from '../../components/compliance/FleetProfitTab';
 import PartyLedgerPage from './PartyLedgerPage';
+import VehicleSelect from '../../components/compliance/VehicleSelect';
 import { useAuth } from '../../hooks/useAuth';
 import { canAccessReport } from '../../utils/licenseUtils';
 
@@ -386,6 +387,10 @@ export default function VehicleCompliancePage({ vehicles = [] }) {
 
   const handleSubmitMultipart = async (endpoint, formObj, resetFn) => {
     setError('');
+    if (!formObj.vehicle_id) {
+      setError('Please select a vehicle');
+      return;
+    }
     try {
       const fd = new FormData();
       Object.entries(formObj).forEach(([k, v]) => {
@@ -457,8 +462,7 @@ export default function VehicleCompliancePage({ vehicles = [] }) {
         <div className="max-w-xl mx-auto bg-white border border-slate-200 rounded-2xl p-6 text-center space-y-2 shadow-sm">
           <h2 className="text-lg font-bold text-slate-900">Compliance &amp; Fleet P&amp;L</h2>
           <p className="text-sm text-slate-600">
-            This module is available on <strong>Standard Plus (Standard Pro)</strong>,{' '}
-            <strong>Advanced</strong>, and <strong>Premium</strong> license categories.
+            This module is available only on the <strong>Premium</strong> license category.
           </p>
         </div>
       </div>
@@ -474,18 +478,14 @@ export default function VehicleCompliancePage({ vehicles = [] }) {
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
-          <select
+          <VehicleSelect
+            vehicles={vehicles}
             value={selectedVehicle}
-            onChange={(e) => setSelectedVehicle(e.target.value)}
-            className="border border-slate-300 rounded-lg px-3 py-2 text-sm bg-white"
-          >
-            <option value="">All Vehicles</option>
-            {vehicles.map((v) => (
-              <option key={v.id} value={v.id}>
-                {v.plate || v.vehicle_number || v.name || v.id}
-              </option>
-            ))}
-          </select>
+            onChange={(val) => setSelectedVehicle(val)}
+            placeholder="All Vehicles"
+            style={{ width: '260px' }}
+            triggerStyle={{ padding: '8px 14px', color: '#0F172A' }}
+          />
 
           {['diesel', 'services', 'expenditures', 'revenues', 'trips', 'trip-expenses'].includes(activeTab) && (
             <>
@@ -688,17 +688,12 @@ export default function VehicleCompliancePage({ vehicles = [] }) {
           >
             <h2 className="font-semibold text-slate-800">Add / Renew Vehicle Document</h2>
             <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
-              <select
-                required
+              <VehicleSelect
+                vehicles={vehicles}
                 value={docForm.vehicle_id}
-                onChange={(e) => setDocForm({ ...docForm, vehicle_id: e.target.value })}
-                className="border border-slate-300 rounded-lg px-3 py-2 text-sm"
-              >
-                <option value="">Select Vehicle *</option>
-                {vehicles.map((v) => (
-                  <option key={v.id} value={v.id}>{v.plate || v.name || v.id}</option>
-                ))}
-              </select>
+                onChange={(val) => setDocForm({ ...docForm, vehicle_id: val })}
+                placeholder="Select Vehicle *"
+              />
 
               <select
                 value={docForm.doc_type}
@@ -874,17 +869,12 @@ export default function VehicleCompliancePage({ vehicles = [] }) {
           >
             <h2 className="font-semibold text-slate-800">Record Tyre Fitment &amp; Lifecycle</h2>
             <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
-              <select
-                required
+              <VehicleSelect
+                vehicles={vehicles}
                 value={tyreForm.vehicle_id}
-                onChange={(e) => setTyreForm({ ...tyreForm, vehicle_id: e.target.value })}
-                className="border border-slate-300 rounded-lg px-3 py-2 text-sm"
-              >
-                <option value="">Select Vehicle *</option>
-                {vehicles.map((v) => (
-                  <option key={v.id} value={v.id}>{v.plate || v.name || v.id}</option>
-                ))}
-              </select>
+                onChange={(val) => setTyreForm({ ...tyreForm, vehicle_id: val })}
+                placeholder="Select Vehicle *"
+              />
 
               <select
                 value={tyreForm.position}
@@ -1039,17 +1029,12 @@ export default function VehicleCompliancePage({ vehicles = [] }) {
           >
             <h2 className="font-semibold text-slate-800">Log Other Vehicle Expenditure (Toll, Challan, Allowance, etc.)</h2>
             <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
-              <select
-                required
+              <VehicleSelect
+                vehicles={vehicles}
                 value={expForm.vehicle_id}
-                onChange={(e) => setExpForm({ ...expForm, vehicle_id: e.target.value })}
-                className="border border-slate-300 rounded-lg px-3 py-2 text-sm"
-              >
-                <option value="">Select Vehicle *</option>
-                {vehicles.map((v) => (
-                  <option key={v.id} value={v.id}>{v.plate || v.name || v.id}</option>
-                ))}
-              </select>
+                onChange={(val) => setExpForm({ ...expForm, vehicle_id: val })}
+                placeholder="Select Vehicle *"
+              />
 
               <input
                 type="date"
@@ -1156,6 +1141,10 @@ export default function VehicleCompliancePage({ vehicles = [] }) {
             onSubmit={async (e) => {
               e.preventDefault();
               setError('');
+              if (!revForm.vehicle_id) {
+                setError('Please select a vehicle');
+                return;
+              }
               try {
                 await axiosInstance.post('/api/vehicle-compliance/revenues', revForm);
                 setRevForm({
@@ -1177,17 +1166,12 @@ export default function VehicleCompliancePage({ vehicles = [] }) {
               Note: Trip freight from <strong>2. Trip &amp; Freight Register</strong> is already included in Profit &amp; Loss automatically. Use this tab only for extra / non-trip income (e.g. ad-hoc hire, scrap sale) to avoid double-counting.
             </div>
             <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
-              <select
-                required
+              <VehicleSelect
+                vehicles={vehicles}
                 value={revForm.vehicle_id}
-                onChange={(e) => setRevForm({ ...revForm, vehicle_id: e.target.value })}
-                className="border border-slate-300 rounded-lg px-3 py-2 text-sm"
-              >
-                <option value="">Select Vehicle *</option>
-                {vehicles.map((v) => (
-                  <option key={v.id} value={v.id}>{v.plate || v.name || v.id}</option>
-                ))}
-              </select>
+                onChange={(val) => setRevForm({ ...revForm, vehicle_id: val })}
+                placeholder="Select Vehicle *"
+              />
 
               <input
                 type="date"

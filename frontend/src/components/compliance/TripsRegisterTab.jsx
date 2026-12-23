@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import axiosInstance from '../../api/axios';
 import { generateLrBiltyPdf } from '../../utils/transportDocsPdf';
 import { buildWhatsAppUrl, exportWorkbook } from '../../utils/complianceExcel';
+import VehicleSelect from './VehicleSelect';
 
 const fmtINR = (n) => `₹${Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 0 })}`;
 const POD_OPTIONS = ['Pending', 'Sent to party', 'Received'];
@@ -209,16 +210,13 @@ export default function TripsRegisterTab({
           </div>
           <div>
             <label className="block text-xs text-slate-500 mb-1">Vehicle</label>
-            <select
+            <VehicleSelect
+              vehicles={vehicles}
               value={form.vehicle_id}
-              onChange={(e) => handleVehiclePick(e.target.value)}
-              className="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 text-sm"
-            >
-              <option value="">Select vehicle</option>
-              {vehicles.map((v) => (
-                <option key={v.vehicle_id} value={v.vehicle_id}>{v.vehicle_number}</option>
-              ))}
-            </select>
+              onChange={handleVehiclePick}
+              placeholder="Select vehicle"
+              triggerStyle={{ padding: '6px 10px' }}
+            />
           </div>
           <div>
             <label className="block text-xs text-slate-500 mb-1">Driver</label>
