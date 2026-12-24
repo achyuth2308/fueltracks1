@@ -1031,16 +1031,10 @@ async function createBotTicket(req, res) {
        LIMIT 1`,
       [`%${last10}`]
     );
-    if (uRes.rows.length === 0) {
-      return res.status(404).json({
-        success: false,
-        error: 'No FuelTracks account found for this phone number.',
-      });
-    }
 
-    const user = uRes.rows[0];
-    const userId = user.id;
-    const orgId = user.org_id || null;
+    const user = uRes.rows[0] || null;
+    const userId = user ? user.id : null;
+    const orgId = user ? (user.org_id || null) : null;
     const safeCategory = VALID_CATEGORIES.has(category) ? category : 'other';
     const safePriority = VALID_PRIORITIES.has(priority) ? priority : 'medium';
 
