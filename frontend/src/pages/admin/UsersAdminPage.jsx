@@ -741,6 +741,7 @@ const UsersAdminPage = () => {
         onSave={handleCreateOrUpdate}
         editingUser={selectedUserForEdit}
         orgs={orgs}
+        users={users}
       />
 
       <SendCredentialsModal
