@@ -155,7 +155,12 @@ const Topbar = ({ onMenuClick, vehicles = [] }) => {
         applyBrowserBranding(profile);
         try { sessionStorage.setItem('activeBrandProfile', JSON.stringify(profile)); } catch(e) {}
       } else {
+        applyBrowserBranding({ brand_name: 'FuelTracks', favicon_url: '', logo_url: '' });
         document.title = 'FuelTracks Technologies — Admin';
+        try {
+          sessionStorage.removeItem('activeBrandProfile');
+          localStorage.removeItem('activeBrandProfile');
+        } catch (e) {}
       }
     };
 
