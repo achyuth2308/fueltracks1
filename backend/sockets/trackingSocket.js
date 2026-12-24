@@ -52,6 +52,11 @@ function init(io) {
       } else {
         // Automatically join default room for organization fleet updates
         socket.join(`org:${orgId}`);
+        if (role === 'superadmin' || role === 'support') {
+          socket.join('support:global');
+        } else if (role === 'dealer' && orgId) {
+          socket.join(`support:dealer:${orgId}`);
+        }
         console.log(`[SOCKET] Socket ${socket.id} automatically joined room: org:${orgId}`);
       }
     })();

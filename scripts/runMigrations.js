@@ -58,6 +58,7 @@ async function runMigrations() {
       { name: 'Performance Indexes Migration', file: 'performance_indexes_migration.sql' },
       { name: 'WhatsApp Integration Migration', file: 'whatsapp_integration.sql' },
       { name: 'Document Scanner Migration', file: 'document_scanner_migration.sql' },
+      { name: 'Support Tickets Migration', file: 'support_tickets_migration.sql' },
     ];
 
     for (const migration of migrations) {

@@ -37,6 +37,11 @@ export const updateOrg = async (id, data) => {
   return response.data;
 };
 
+export const sendOrgTestSms = async (id, data = {}) => {
+  const response = await axiosInstance.post(`/api/admin/orgs/${id}/test-sms`, data);
+  return response.data;
+};
+
 export const deleteOrg = async (id) => {
   const response = await axiosInstance.delete(`/api/admin/orgs/${id}`);
   return response.data;

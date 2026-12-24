@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import axiosInstance from '../../api/axios';
 import { exportWorkbook } from '../../utils/complianceExcel';
+import VehicleSelect from './VehicleSelect';
 
 const fmtINR = (n) => `₹${Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
 
@@ -29,6 +30,10 @@ export default function DieselLogTab({ vehicles = [], rows = [], onSaved, onDele
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (!form.vehicle_id) {
+      onError?.('Please select a vehicle');
+      return;
+    }
     setSaving(true);
     try {
       await axiosInstance.post('/api/vehicle-compliance/diesel-logs', {
@@ -77,17 +82,12 @@ export default function DieselLogTab({ vehicles = [], rows = [], onSaved, onDele
       <form onSubmit={handleSubmit} className="bg-white border border-slate-200 rounded-xl p-4 space-y-4">
         <h2 className="font-semibold text-slate-800">Log Diesel Fill &amp; Mileage</h2>
         <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
-          <select
-            required
+          <VehicleSelect
+            vehicles={vehicles}
             value={form.vehicle_id}
-            onChange={(e) => setForm({ ...form, vehicle_id: e.target.value })}
-            className="border border-slate-300 rounded-lg px-3 py-2 text-sm"
-          >
-            <option value="">Select Vehicle *</option>
-            {vehicles.map((v) => (
-              <option key={v.id} value={v.id}>{v.plate || v.name || v.id}</option>
-            ))}
-          </select>
+            onChange={(val) => setForm({ ...form, vehicle_id: val })}
+            placeholder="Select Vehicle *"
+          />
           <input
             type="date"
             required

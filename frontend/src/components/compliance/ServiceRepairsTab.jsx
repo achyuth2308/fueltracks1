@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import axiosInstance from '../../api/axios';
+import VehicleSelect from './VehicleSelect';
 
 const API_BASE = import.meta.env.VITE_API_URL || '';
 const fmtINR = (n) => `₹${Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
@@ -34,6 +35,10 @@ export default function ServiceRepairsTab({ vehicles = [], rows = [], lists = {}
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (!form.vehicle_id) {
+      onError?.('Please select a vehicle');
+      return;
+    }
     setSaving(true);
     try {
       const fd = new FormData();
@@ -65,17 +70,12 @@ export default function ServiceRepairsTab({ vehicles = [], rows = [], lists = {}
       <form onSubmit={handleSubmit} className="bg-white border border-slate-200 rounded-xl p-4 space-y-4">
         <h2 className="font-semibold text-slate-800">Log Service / Repair Job Card</h2>
         <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
-          <select
-            required
+          <VehicleSelect
+            vehicles={vehicles}
             value={form.vehicle_id}
-            onChange={(e) => setForm({ ...form, vehicle_id: e.target.value })}
-            className="border border-slate-300 rounded-lg px-3 py-2 text-sm"
-          >
-            <option value="">Select Vehicle *</option>
-            {vehicles.map((v) => (
-              <option key={v.id} value={v.id}>{v.plate || v.name || v.id}</option>
-            ))}
-          </select>
+            onChange={(val) => setForm({ ...form, vehicle_id: val })}
+            placeholder="Select Vehicle *"
+          />
           <input
             type="date"
             required

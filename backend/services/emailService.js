@@ -274,6 +274,56 @@ const EmailService = {
       return false;
     }
   },
+
+  /**
+   * Send a support ticket alert email (new ticket, 4h SLA warning, or 24h SLA breach)
+   */
+  async sendSupportTicketAlert({ toEmails = [], subject, title, bodyLines = [] }) {
+    const recipients = (toEmails || [])
+      .map((e) => (e || '').trim())
+      .filter(Boolean);
+    if (recipients.length === 0) return false;
+
+    if (
+      !env.BREVO_API_KEY ||
+      env.BREVO_API_KEY === 'YOUR_BREVO_API_KEY_HERE' ||
+      env.BREVO_API_KEY === 'your_brevo_api_key_here'
+    ) {
+      console.log(`[EmailService - DEV MODE] Support Alert (${subject}) -> ${recipients.join(', ')}`);
+      return true;
+    }
+
+    const htmlLines = bodyLines.map((l) => `<p style="margin:6px 0;color:#334155;font-size:14px;">${l}</p>`).join('');
+    const htmlContent = `
+<!DOCTYPE html>
+<html>
+<body style="margin:0;padding:24px;background:#f8fafc;font-family:'Segoe UI',Arial,sans-serif;">
+  <div style="max-width:560px;margin:0 auto;background:#ffffff;border:1px solid #e2e8f0;border-radius:12px;padding:24px;">
+    <h2 style="margin:0 0 12px;color:#0f172a;font-size:18px;">${title}</h2>
+    ${htmlLines}
+    <hr style="border:none;border-top:1px solid #e2e8f0;margin:18px 0;" />
+    <p style="margin:0;color:#64748b;font-size:12px;">FuelTracks Support SLA System (24-Hour Resolution Target)</p>
+  </div>
+</body>
+</html>`;
+
+    try {
+      const brevo = getBrevoClient();
+      await brevo.transactionalEmails.sendTransacEmail({
+        subject,
+        htmlContent,
+        sender: {
+          name: 'FuelTracks Support',
+          email: env.BREVO_SENDER_EMAIL || 'info@fueltracks.in',
+        },
+        to: recipients.map((email) => ({ email })),
+      });
+      return true;
+    } catch (error) {
+      console.error('[EmailService] Support ticket alert failed:', error?.message);
+      return false;
+    }
+  },
 };
 
 module.exports = EmailService;

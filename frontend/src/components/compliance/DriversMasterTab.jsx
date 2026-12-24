@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import axiosInstance from '../../api/axios';
 import ComplianceExcelModal from './ComplianceExcelModal';
+import VehicleSelect from './VehicleSelect';
 
 const fmtINR = (n) => `₹${Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 0 })}`;
 
@@ -217,18 +218,13 @@ export default function DriversMasterTab({
             onChange={(e) => setForm({ ...form, bhatta_per_day: e.target.value })}
             className="border border-slate-300 rounded-lg px-3 py-2 text-xs"
           />
-          <select
+          <VehicleSelect
+            vehicles={vehicles}
             value={form.vehicle_id}
-            onChange={(e) => setForm({ ...form, vehicle_id: e.target.value })}
-            className="border border-slate-300 rounded-lg px-3 py-2 text-xs"
-          >
-            <option value="">Assigned Vehicle (Optional)</option>
-            {vehicles.map((v) => (
-              <option key={v.vehicle_id || v.id} value={v.vehicle_id || v.id}>
-                {v.vehicle_number || v.plate || v.name}
-              </option>
-            ))}
-          </select>
+            onChange={(val) => setForm({ ...form, vehicle_id: val })}
+            placeholder="Assigned Vehicle (Optional)"
+            triggerStyle={{ padding: '7px 12px', fontSize: '12px' }}
+          />
           <input
             type="text"
             placeholder={cf1Label}
@@ -311,10 +307,14 @@ export default function DriversMasterTab({
                         </div>
                       </td>
                       <td className="p-2">
-                        <select value={editForm.vehicle_id} onChange={(e) => setEditForm({ ...editForm, vehicle_id: e.target.value })} className="border rounded px-1.5 py-1 text-xs">
-                          <option value="">None</option>
-                          {vehicles.map((v) => <option key={v.vehicle_id || v.id} value={v.vehicle_id || v.id}>{v.vehicle_number || v.plate || v.name}</option>)}
-                        </select>
+                        <VehicleSelect
+                          vehicles={vehicles}
+                          value={editForm.vehicle_id}
+                          onChange={(val) => setEditForm({ ...editForm, vehicle_id: val })}
+                          placeholder="None"
+                          style={{ minWidth: '140px' }}
+                          triggerStyle={{ padding: '4px 8px', fontSize: '12px' }}
+                        />
                       </td>
                       <td className="p-2"><input type="number" value={editForm.monthly_salary} onChange={(e) => setEditForm({ ...editForm, monthly_salary: e.target.value })} className="border rounded px-1.5 py-1 w-20 text-xs text-right" /></td>
                       <td className="p-2"><input type="number" value={editForm.bhatta_per_day} onChange={(e) => setEditForm({ ...editForm, bhatta_per_day: e.target.value })} className="border rounded px-1.5 py-1 w-16 text-xs text-right" /></td>

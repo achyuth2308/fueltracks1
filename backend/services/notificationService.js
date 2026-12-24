@@ -4,6 +4,8 @@ const db = require('../config/db');
 const { redis } = require('../config/redis');
 const { maskPhone } = require('../utils/phone');
 const WhatsAppService = require('./whatsappService');
+const SmsService = require('./smsService');
+const env = require('../config/env');
 
 // Configure SMTP transporter
 let cachedTransporter = null;
@@ -225,40 +227,18 @@ const NotificationService = {
   },
 
   /**
-   * Send SMS Alert (TextLocal or generic gateway)
+   * Send SMS Alert (delegates to multi-provider SmsService)
    */
-  async sendSMS(toPhone, messageText, orgSettings = {}) {
-    if (!toPhone) {
-      console.warn('[NOTIFY-SMS] No recipient phone number specified.');
-      return false;
-    }
-
-    const apiKey = orgSettings.text_local_sms_key || process.env.TEXTLOCAL_API_KEY;
-    const sender = orgSettings.sms_sender || process.env.SMS_SENDER || 'FUELTK';
-
-    try {
-      if (!apiKey) {
-        console.log(`[MOCK-SMS] Sent SMS to ${toPhone} via ${sender}: "${messageText}"`);
-        return true;
-      }
-
-      // Real TextLocal API call
-      const cleanPhone = String(toPhone).replace(/[^0-9]/g, '');
-      const response = await axios.post('https://api.textlocal.in/send/', null, {
-        params: {
-          apiKey: apiKey,
-          numbers: cleanPhone,
-          message: encodeURIComponent(messageText),
-          sender: sender
-        }
-      });
-
-      console.log(`[NOTIFY-SMS] SMS sent to ${toPhone}: status ${response.status}`);
-      return true;
-    } catch (err) {
-      console.error('[NOTIFY-SMS] Failed to send SMS:', err.message);
-      return false;
-    }
+  async sendSMS(toPhone, messageText, orgSettings = {}, meta = {}) {
+    const res = await SmsService.send({
+      toPhone,
+      message: messageText,
+      orgSettings,
+      alertType: meta.alertType || null,
+      orgId: meta.orgId || null,
+      vehicleId: meta.vehicleId || null,
+    });
+    return Boolean(res && res.ok);
   },
 
   /**
@@ -673,11 +653,55 @@ const NotificationService = {
       }
     }
 
-    // 2. SMS Channel
-    const recipientPhone = org.phone || org.primary_user_phone;
-    if (smsEnabled && recipientPhone) {
-      const smsMsg = `FuelTracks Alert: ${String(alertType).toUpperCase()} for ${vehicleInfo.plate}. Details: ${alertText}`;
-      results.sms = await this.sendSMS(recipientPhone, smsMsg, s);
+    // 2. SMS Channel (with per-vehicle cooldown + daily org quota)
+    const smsRecipients = SmsService.resolveRecipients(org);
+    if (smsEnabled && smsRecipients.length > 0) {
+      const normType = String(alertType || '').toLowerCase().trim();
+      const vehicleKey = vehicleInfo.id || vehicleInfo.plate || vehicleInfo.imei || 'vehicle';
+      let canSendSms = true;
+
+      if (redis) {
+        try {
+          const cooldownKey = `sms:cooldown:${normType}:${vehicleKey}`;
+          const acquired = await redis.set(cooldownKey, '1', 'EX', env.SMS_COOLDOWN_SEC || 600, 'NX');
+          if (!acquired) {
+            console.log(`[SMS-ALERTS] Cooldown active: skipping duplicate ${normType} SMS for ${vehicleKey}`);
+            canSendSms = false;
+          }
+        } catch (_) {}
+      }
+
+      if (canSendSms) {
+        const smsCfg = SmsService.resolveConfig(s);
+        const dayKey = new Date().toISOString().slice(0, 10);
+        const dailyCounterKey = `sms:daily:${org.id}:${dayKey}`;
+        let withinQuota = true;
+
+        if (redis && smsCfg.dailyLimit > 0) {
+          try {
+            const count = await redis.incr(dailyCounterKey);
+            if (count === 1) await redis.expire(dailyCounterKey, 86400);
+            if (count > smsCfg.dailyLimit) {
+              console.warn(`[SMS-ALERTS] Daily SMS limit (${smsCfg.dailyLimit}) reached for org ${org.id}`);
+              withinQuota = false;
+            }
+          } catch (_) {}
+        }
+
+        if (withinQuota) {
+          const smsMsg = SmsService.formatAlertMessage(alertType, vehicleInfo, alertText);
+          let anyOk = false;
+          for (const phone of smsRecipients.slice(0, 5)) {
+            const ok = await this.sendSMS(phone, smsMsg, s, {
+              alertType: normType,
+              orgId: org.id,
+              vehicleId: vehicleInfo.id || null,
+            });
+            if (ok) anyOk = true;
+          }
+          results.sms = anyOk;
+        }
+      }
     }
 
     // 3. Telegram Channel

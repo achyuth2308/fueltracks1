@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import axiosInstance from '../../api/axios';
+import SearchableSelect from '../ui/SearchableSelect';
 
 const fmtINR = (n) => `₹${Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 0 })}`;
 
@@ -111,19 +112,28 @@ export default function TripExpensesTab({
           </div>
           <div className="md:col-span-2">
             <label className="block text-xs text-slate-500 mb-1">Trip ID *</label>
-            <select
-              required
+            <SearchableSelect
               value={form.trip_id}
-              onChange={(e) => setForm({ ...form, trip_id: e.target.value })}
-              className="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 text-sm"
-            >
-              <option value="">Select trip...</option>
-              {trips.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.trip_code} · {t.vehicle_number} · {[t.from_location, t.to_location].filter(Boolean).join('→') || t.party_name || ''}
-                </option>
-              ))}
-            </select>
+              onChange={(val) => setForm({ ...form, trip_id: val })}
+              options={trips.map((t) => ({
+                value: t.id,
+                label: `${t.trip_code} · ${t.vehicle_number} · ${[t.from_location, t.to_location].filter(Boolean).join('→') || t.party_name || ''}`,
+              }))}
+              placeholder="Select trip..."
+              searchPlaceholder="Search trip or vehicle..."
+              emptyMessage="No matching trips"
+              usePortal={true}
+              listMaxHeight="320px"
+              searchIconSize={16}
+              searchBoxStyle={{ padding: '8px 12px', gap: '8px', borderRadius: '8px' }}
+              searchInputStyle={{ fontSize: '14px' }}
+              triggerStyle={{
+                padding: '6px 10px',
+                fontSize: '14px',
+                borderRadius: '8px',
+                color: form.trip_id ? '#0F172A' : '#64748B',
+              }}
+            />
           </div>
           <div>
             <label className="block text-xs text-slate-500 mb-1">Expense Head *</label>
