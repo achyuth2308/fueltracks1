@@ -16,6 +16,103 @@ const { redis } = require('../config/redis');
 const AuditService = require('../services/auditService');
 const WhatsAppService = require('../services/whatsappService');
 
+const ROOT_PLATFORM_ORG_ID = 'a0000000-0000-0000-0000-000000000001';
+
+/**
+ * Transactional cascade: move selected customer users (plus their groups, vehicles,
+ * and devices) into a dealer's organization, and move any unchecked users back to the
+ * root platform organization. Never checks or enforces license/device quotas.
+ */
+async function syncDealerAssignedUsers(dealerOrgId, assignedUserIds = []) {
+  if (!dealerOrgId) return;
+
+  const dealerRes = await db.query(
+    `SELECT id FROM organizations WHERE id = $1 AND type = 'dealer'`,
+    [dealerOrgId]
+  );
+  if (dealerRes.rows.length === 0) return;
+
+  const cleanIds = Array.from(new Set((assignedUserIds || []).filter(Boolean).map(String)));
+
+  const currentRes = await db.query(
+    `SELECT id FROM users
+     WHERE (org_id = $1 OR org_id IN (SELECT id FROM organizations WHERE parent_id = $1))
+       AND role NOT IN ('superadmin', 'dealer')`,
+    [dealerOrgId]
+  );
+  const currentSet = new Set(currentRes.rows.map(r => String(r.id)));
+  const desiredSet = new Set(cleanIds);
+
+  const toAssign = cleanIds.filter(uid => !currentSet.has(uid));
+  const toUnassign = Array.from(currentSet).filter(uid => !desiredSet.has(uid));
+
+  if (toAssign.length === 0 && toUnassign.length === 0) return;
+
+  const moveUsersAndAssets = async (client, userIds, targetOrgId) => {
+    if (!userIds || userIds.length === 0) return;
+
+    await client.query(
+      `UPDATE users
+       SET org_id = $1, updated_at = NOW()
+       WHERE id = ANY($2::uuid[]) AND role NOT IN ('superadmin', 'dealer')`,
+      [targetOrgId, userIds]
+    );
+
+    const grpRes = await client.query(
+      `SELECT DISTINCT group_id FROM user_groups WHERE user_id = ANY($1::uuid[])`,
+      [userIds]
+    );
+    const groupIds = grpRes.rows.map(r => r.group_id);
+    if (groupIds.length === 0) return;
+
+    await client.query(
+      `UPDATE groups SET org_id = $1 WHERE id = ANY($2::uuid[])`,
+      [targetOrgId, groupIds]
+    );
+
+    const vehRes = await client.query(
+      `SELECT DISTINCT vehicle_id FROM vehicle_groups WHERE group_id = ANY($1::uuid[])`,
+      [groupIds]
+    );
+    const vehicleIds = vehRes.rows.map(r => r.vehicle_id);
+    if (vehicleIds.length === 0) return;
+
+    const movedVehs = await client.query(
+      `UPDATE vehicles SET org_id = $1 WHERE id = ANY($2::uuid[]) RETURNING imei, plate`,
+      [targetOrgId, vehicleIds]
+    );
+
+    const imeis = movedVehs.rows.map(v => v.imei).filter(Boolean);
+    const plates = movedVehs.rows.map(v => v.plate).filter(Boolean);
+    if (imeis.length > 0 || plates.length > 0) {
+      await client.query(
+        `UPDATE devices
+         SET org_id = $1
+         WHERE ($2::text[] IS NOT NULL AND device_id = ANY($2::text[]))
+            OR ($3::text[] IS NOT NULL AND vehicle_id = ANY($3::text[]))`,
+        [targetOrgId, imeis.length > 0 ? imeis : null, plates.length > 0 ? plates : null]
+      );
+    }
+  };
+
+  const client = await db.getClient();
+  try {
+    await client.query('BEGIN');
+    await moveUsersAndAssets(client, toAssign, dealerOrgId);
+    await moveUsersAndAssets(client, toUnassign, ROOT_PLATFORM_ORG_ID);
+    await client.query('COMMIT');
+  } catch (err) {
+    await client.query('ROLLBACK');
+    throw err;
+  } finally {
+    client.release();
+  }
+
+  if (redis) {
+    try { await redis.del('admin:dealers:list'); } catch (e) { /* ignore */ }
+  }
+}
+
 const AdminController = {
   // ============================================================
   // ORGANIZATIONS
@@ -606,6 +703,10 @@ const AdminController = {
         await GroupModel.assignUserToGroups(newUser.id, Array.from(allGroupIds));
       }
 
+      if (req.user.role === 'superadmin' && role === 'dealer' && Array.isArray(req.body.assignedUserIds) && req.body.assignedUserIds.length > 0) {
+        await syncDealerAssignedUsers(targetOrgId, req.body.assignedUserIds);
+      }
+
       res.status(201).json({
         success: true,
         data: newUser,
@@ -758,10 +859,18 @@ const AdminController = {
         }
       }
 
-      // Update user group assignments
-      if (groupIds && Array.isArray(groupIds)) {
+      // Update user group assignments (skip for superadmin dealer user-assignment saves; guard against stale group IDs)
+      const isDealerAssignedSave = req.user.role === 'superadmin' && (updated.role === 'dealer' || role === 'dealer') && Array.isArray(req.body.assignedUserIds);
+      if (!isDealerAssignedSave && groupIds && Array.isArray(groupIds)) {
+        const cleanGroupIds = groupIds.filter(Boolean);
+        let existingGroupSet = new Set();
+        if (cleanGroupIds.length > 0) {
+          const exRes = await db.query('SELECT id FROM groups WHERE id = ANY($1::uuid[])', [cleanGroupIds]);
+          existingGroupSet = new Set(exRes.rows.map(r => String(r.id)));
+        }
         const validGroupIds = [];
-        for (const gId of groupIds) {
+        for (const gId of cleanGroupIds) {
+          if (!existingGroupSet.has(String(gId))) continue;
           if (req.user.role === 'superadmin') {
             validGroupIds.push(gId);
           } else {
@@ -779,6 +888,11 @@ const AdminController = {
         const hashed = await bcrypt.hash(customPass, salt);
         await UserModel.updatePassword(id, hashed, customPass);
         updated.temp_password = customPass;
+      }
+
+      // Sync dealer's assigned customer users (cascades groups, vehicles, and devices without license checks)
+      if (req.user.role === 'superadmin' && (updated.role === 'dealer' || role === 'dealer') && Array.isArray(req.body.assignedUserIds)) {
+        await syncDealerAssignedUsers(updated.org_id, req.body.assignedUserIds);
       }
 
       res.status(200).json({

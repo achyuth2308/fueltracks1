@@ -10,7 +10,7 @@ const QUOTA_TIERS = [
   { key: 'Premium', label: 'Premium' },
 ];
 
-const AddUserModal = ({ isOpen, onClose, onSave, editingUser = null, orgs = [] }) => {
+const AddUserModal = ({ isOpen, onClose, onSave, editingUser = null, orgs = [], users = [] }) => {
   const { user: currentUser } = useAuth();
   const isSuperAdmin = currentUser?.role === 'superadmin';
   const [name, setName] = useState('');
@@ -42,6 +42,8 @@ const AddUserModal = ({ isOpen, onClose, onSave, editingUser = null, orgs = [] }
   const [assetUser, setAssetUser] = useState(false);
   const [virtualAccount, setVirtualAccount] = useState(true);
   const [groupSearch, setGroupSearch] = useState('');
+  const [selectedUserIds, setSelectedUserIds] = useState([]);
+  const [userSearch, setUserSearch] = useState('');
 
   useEffect(() => {
     if (editingUser) {
@@ -54,6 +56,23 @@ const AddUserModal = ({ isOpen, onClose, onSave, editingUser = null, orgs = [] }
       setRole(editingUser.role || 'customer');
       setOrgId(editingUser.org_id || '');
       setSelectedGroups(editingUser.groups ? editingUser.groups.map(g => g.id) : []);
+      if (editingUser.role === 'dealer') {
+        const childOrgIds = new Set(
+          (orgs || []).filter(o => o.parent_id === editingUser.org_id).map(o => o.id)
+        );
+        const preAssigned = (users || [])
+          .filter(u =>
+            u.id !== editingUser.id &&
+            u.role !== 'superadmin' &&
+            u.role !== 'dealer' &&
+            (u.org_id === editingUser.org_id || childOrgIds.has(u.org_id))
+          )
+          .map(u => u.id);
+        setSelectedUserIds(preAssigned);
+      } else {
+        setSelectedUserIds([]);
+      }
+      setUserSearch('');
       setNoDataMinutes(editingUser.no_data_minutes !== undefined && editingUser.no_data_minutes !== null ? Number(editingUser.no_data_minutes) : 30);
       setDealerValidityDays(
         editingUser.metadata?.dealer_validity_days !== undefined && editingUser.metadata?.dealer_validity_days !== null
@@ -90,6 +109,8 @@ const AddUserModal = ({ isOpen, onClose, onSave, editingUser = null, orgs = [] }
       setNewOrgName('');
       setAutoCreateGroup(true);
       setSelectedGroups([]);
+      setSelectedUserIds([]);
+      setUserSearch('');
       setDeviceLimits({ Starter: 0, Basic: 0, Advanced: 0, Premium: 0 });
       setNoDataMinutes(30);
       setDealerValidityDays('');
@@ -113,6 +134,25 @@ const AddUserModal = ({ isOpen, onClose, onSave, editingUser = null, orgs = [] }
       fetchGroups();
     }
   }, [orgId, editingUser, isOpen]);
+
+  const payloadOrgsAndUsers = role === 'dealer' && isSuperAdmin;
+  useEffect(() => {
+    if (!isOpen || !payloadOrgsAndUsers) return;
+    if (editingUser && editingUser.role === 'dealer') {
+      const childOrgIds = new Set(
+        (orgs || []).filter(o => o.parent_id === editingUser.org_id).map(o => o.id)
+      );
+      const preAssigned = (users || [])
+        .filter(u =>
+          u.id !== editingUser.id &&
+          u.role !== 'superadmin' &&
+          u.role !== 'dealer' &&
+          (u.org_id === editingUser.org_id || childOrgIds.has(u.org_id))
+        )
+        .map(u => u.id);
+      setSelectedUserIds(preAssigned);
+    }
+  }, [users, editingUser, isOpen, payloadOrgsAndUsers, orgs]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -160,12 +200,15 @@ const AddUserModal = ({ isOpen, onClose, onSave, editingUser = null, orgs = [] }
       role,
       orgId: isNewOrg ? undefined : (orgId && orgId.trim() ? orgId.trim() : undefined),
       newOrgName: isNewOrg ? newOrgName.trim() : undefined,
-      groupIds: selectedGroups,
+      ...(role === 'dealer' && isSuperAdmin ? {} : { groupIds: selectedGroups }),
       autoCreateGroup: true,
       noDataMinutes: Number(noDataMinutes) || 30,
       deviceLimits: finalDeviceLimits,
       ...(role === 'dealer'
-        ? { dealerValidityDays: dealerValidityDays ? Number(dealerValidityDays) : (editingUser ? '' : undefined) }
+        ? {
+            dealerValidityDays: dealerValidityDays ? Number(dealerValidityDays) : (editingUser ? '' : undefined),
+            ...(isSuperAdmin ? { assignedUserIds: selectedUserIds } : {})
+          }
         : {})
     };
 
@@ -203,6 +246,8 @@ const AddUserModal = ({ isOpen, onClose, onSave, editingUser = null, orgs = [] }
       setSelectedGroups(availableGroups.map(g => g.id));
     } else {
       setSelectedGroups([]);
+      setSelectedUserIds([]);
+      setUserSearch('');
     }
   };
 
@@ -210,6 +255,38 @@ const AddUserModal = ({ isOpen, onClose, onSave, editingUser = null, orgs = [] }
   const selectedGroupsList = filteredGroups.filter(g => selectedGroups.includes(g.id));
   const unselectedGroupsList = filteredGroups.filter(g => !selectedGroups.includes(g.id));
   const isAllSelected = availableGroups.length > 0 && selectedGroups.length === availableGroups.length;
+
+  const isDealerUserMode = role === 'dealer' && isSuperAdmin;
+  const assignableUsers = (users || []).filter(
+    u => u.role !== 'superadmin' && u.role !== 'dealer' && (!editingUser || u.id !== editingUser.id)
+  );
+  const filteredAssignableUsers = assignableUsers.filter(u => {
+    const q = userSearch.toLowerCase().trim();
+    if (!q) return true;
+    return (
+      (u.name || '').toLowerCase().includes(q) ||
+      (u.username || '').toLowerCase().includes(q) ||
+      (u.email || '').toLowerCase().includes(q) ||
+      (u.group_names || '').toLowerCase().includes(q)
+    );
+  });
+  const selectedUsersList = filteredAssignableUsers.filter(u => selectedUserIds.includes(u.id));
+  const unselectedUsersList = filteredAssignableUsers.filter(u => !selectedUserIds.includes(u.id));
+  const isAllUsersSelected = assignableUsers.length > 0 && selectedUserIds.length === assignableUsers.length;
+
+  const handleUserToggle = (uid) => {
+    setSelectedUserIds(prev =>
+      prev.includes(uid) ? prev.filter(id => id !== uid) : [...prev, uid]
+    );
+  };
+
+  const handleSelectAllUsers = (e) => {
+    if (e.target.checked) {
+      setSelectedUserIds(assignableUsers.map(u => u.id));
+    } else {
+      setSelectedUserIds([]);
+    }
+  };
 
   if (!isOpen) return null;
 
@@ -835,7 +912,185 @@ const AddUserModal = ({ isOpen, onClose, onSave, editingUser = null, orgs = [] }
             </button>
           </div>
 
-          {/* Groups Section */}
+          {/* Users Assignment (for Dealer accounts) OR Groups Section (for Customer/Admin accounts) */}
+          {isDealerUserMode ? (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+              <div className="user-modal-groups-bar" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', paddingBottom: '6px', borderBottom: '1px solid #F1F5F9' }}>
+                <label style={{ display: 'flex', alignItems: 'center', gap: '6px', cursor: 'pointer', fontSize: '12.5px', fontWeight: 600, color: '#111827' }}>
+                  <input
+                    type="checkbox"
+                    checked={isAllUsersSelected}
+                    onChange={handleSelectAllUsers}
+                    style={{ width: '14px', height: '14px', accentColor: '#f97316', cursor: 'pointer' }}
+                  />
+                  <span>Select All Users</span>
+                </label>
+
+                <div className="user-modal-search-wrap" style={{ display: 'flex', alignItems: 'center' }}>
+                  <input
+                    type="text"
+                    value={userSearch}
+                    onChange={(e) => setUserSearch(e.target.value)}
+                    placeholder="Search users..."
+                    className="user-modal-search-input"
+                    style={{
+                      width: '180px',
+                      height: '30px',
+                      padding: '0 10px',
+                      fontSize: '12px',
+                      border: '1px solid #CBD5E1',
+                      borderTopLeftRadius: '6px',
+                      borderBottomLeftRadius: '6px',
+                      outline: 'none',
+                      color: '#111827',
+                      background: '#FFFFFF',
+                      boxSizing: 'border-box'
+                    }}
+                  />
+                  <button
+                    type="button"
+                    style={{
+                      height: '30px',
+                      padding: '0 10px',
+                      background: '#f97316',
+                      color: '#FFFFFF',
+                      border: '1px solid #f97316',
+                      borderTopRightRadius: '6px',
+                      borderBottomRightRadius: '6px',
+                      cursor: 'pointer',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center'
+                    }}
+                  >
+                    <Search size={13} />
+                  </button>
+                </div>
+              </div>
+
+              {assignableUsers.length === 0 ? (
+                <div style={{ fontSize: '11.5px', color: '#94A3B8', fontStyle: 'italic', padding: '6px 0' }}>
+                  No customer users available to assign.
+                </div>
+              ) : (
+                <>
+                  {selectedUsersList.length > 0 && (
+                    <div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '6px' }}>
+                        <h4 style={{ fontSize: '12px', fontWeight: 700, color: '#ea580c', margin: 0 }}>
+                          Selected Users :
+                        </h4>
+                        <span style={{
+                          fontSize: '10.5px',
+                          fontWeight: 700,
+                          color: '#c2410c',
+                          background: '#ffedd5',
+                          padding: '1px 7px',
+                          borderRadius: '10px'
+                        }}>
+                          {selectedUsersList.length}
+                        </span>
+                      </div>
+
+                      <div className="user-modal-groups-grid">
+                        {selectedUsersList.map(u => (
+                          <label
+                            key={u.id}
+                            title={`${u.name || ''} (@${u.username || ''})${u.group_names ? ' • Groups: ' + u.group_names : ''}`}
+                            style={{
+                              display: 'flex',
+                              alignItems: 'center',
+                              gap: '6px',
+                              padding: '5px 8px',
+                              background: '#fff7ed',
+                              border: '1px solid #fed7aa',
+                              borderRadius: '6px',
+                              cursor: 'pointer',
+                              fontSize: '11.5px',
+                              userSelect: 'none'
+                            }}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={true}
+                              onChange={() => handleUserToggle(u.id)}
+                              style={{ width: '13px', height: '13px', accentColor: '#f97316', cursor: 'pointer' }}
+                            />
+                            <span style={{ fontWeight: 700, color: '#9a3412', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                              {u.username || u.name || u.email}
+                            </span>
+                          </label>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  <div style={{ marginTop: selectedUsersList.length > 0 ? '6px' : '0' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '6px' }}>
+                      <h4 style={{ fontSize: '12px', fontWeight: 700, color: '#475569', margin: 0 }}>
+                        Unselected Users :
+                      </h4>
+                      <span style={{
+                        fontSize: '10.5px',
+                        fontWeight: 700,
+                        color: '#475569',
+                        background: '#f1f5f9',
+                        padding: '1px 7px',
+                        borderRadius: '10px'
+                      }}>
+                        {unselectedUsersList.length}
+                      </span>
+                    </div>
+
+                    {unselectedUsersList.length === 0 ? (
+                      <div style={{
+                        padding: '8px 12px',
+                        background: '#f8fafc',
+                        borderRadius: '6px',
+                        border: '1px dashed #cbd5e1',
+                        color: '#64748b',
+                        fontSize: '11.5px',
+                        fontStyle: 'italic'
+                      }}>
+                        All available users are currently selected.
+                      </div>
+                    ) : (
+                      <div className="user-modal-groups-grid">
+                        {unselectedUsersList.map(u => (
+                          <label
+                            key={u.id}
+                            title={`${u.name || ''} (@${u.username || ''})${u.group_names ? ' • Groups: ' + u.group_names : ''}`}
+                            style={{
+                              display: 'flex',
+                              alignItems: 'center',
+                              gap: '6px',
+                              padding: '5px 8px',
+                              background: '#FFFFFF',
+                              border: '1px solid #E2E8F0',
+                              borderRadius: '6px',
+                              cursor: 'pointer',
+                              fontSize: '11.5px',
+                              userSelect: 'none'
+                            }}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={false}
+                              onChange={() => handleUserToggle(u.id)}
+                              style={{ width: '13px', height: '13px', accentColor: '#f97316', cursor: 'pointer' }}
+                            />
+                            <span style={{ fontWeight: 600, color: '#334155', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                              {u.username || u.name || u.email}
+                            </span>
+                          </label>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </>
+              )}
+            </div>
+          ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
             <div className="user-modal-groups-bar" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', paddingBottom: '6px', borderBottom: '1px solid #F1F5F9' }}>
               <label style={{ display: 'flex', alignItems: 'center', gap: '6px', cursor: 'pointer', fontSize: '12.5px', fontWeight: 600, color: '#111827' }}>
@@ -1012,6 +1267,7 @@ const AddUserModal = ({ isOpen, onClose, onSave, editingUser = null, orgs = [] }
               </>
             )}
           </div>
+          )}
         </form>
       </div>
     </div>
