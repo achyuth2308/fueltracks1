@@ -4,6 +4,7 @@
 // internal notes, status/assignment updates, and attachments.
 // ============================================================
 
+const env = require('../config/env');
 const fs = require('fs');
 const path = require('path');
 const db = require('../config/db');
@@ -990,8 +991,170 @@ async function deleteAlertContact(req, res) {
   }
 }
 
+async function createBotTicket(req, res) {
+  try {
+    const secret = req.headers['x-bot-secret'] || req.query.secret;
+    const expectedSecret = env.WHATSAPP_APP_SECRET;
+    if (!expectedSecret) {
+      return res.status(503).json({ success: false, error: 'Bot authentication is not configured' });
+    }
+    if (!secret || secret !== expectedSecret) {
+      return res.status(401).json({ success: false, error: 'Unauthorized bot access' });
+    }
+
+    await ensureTicketTables();
+    const {
+      phone,
+      subject,
+      description,
+      category = 'other',
+      priority = 'medium',
+      vehicle_number: vehicleNumberRaw,
+    } = req.body || {};
+
+    if (!phone || !subject || !String(subject).trim() || !description || !String(description).trim()) {
+      return res.status(400).json({
+        success: false,
+        error: 'phone, subject, and description are required.',
+      });
+    }
+
+    const cleanDigits = String(phone).replace(/\D/g, '');
+    const last10 = cleanDigits.slice(-10);
+    if (last10.length < 10) {
+      return res.status(400).json({ success: false, error: 'Valid phone number is required.' });
+    }
+
+    const uRes = await db.query(
+      `SELECT id, name, org_id FROM users
+       WHERE regexp_replace(COALESCE(phone, ''), '\\D', '', 'g') LIKE $1
+       LIMIT 1`,
+      [`%${last10}`]
+    );
+    if (uRes.rows.length === 0) {
+      return res.status(404).json({
+        success: false,
+        error: 'No FuelTracks account found for this phone number.',
+      });
+    }
+
+    const user = uRes.rows[0];
+    const userId = user.id;
+    const orgId = user.org_id || null;
+    const safeCategory = VALID_CATEGORIES.has(category) ? category : 'other';
+    const safePriority = VALID_PRIORITIES.has(priority) ? priority : 'medium';
+
+    let vehicleId = null;
+    let imei = null;
+    let vehicleNumber = vehicleNumberRaw ? String(vehicleNumberRaw).trim() : null;
+
+    if (vehicleNumber && orgId) {
+      const cleanPlate = vehicleNumber.replace(/\s+/g, '').toUpperCase();
+      const vRes = await db.query(
+        `SELECT id, imei, COALESCE(NULLIF(plate, ''), name) AS vehicle_number
+         FROM vehicles
+         WHERE org_id = $1
+           AND (UPPER(REPLACE(COALESCE(plate, ''), ' ', '')) = $2 OR UPPER(COALESCE(name, '')) LIKE $3)
+         LIMIT 1`,
+        [orgId, cleanPlate, `%${cleanPlate}%`]
+      );
+      if (vRes.rows.length > 0) {
+        vehicleId = vRes.rows[0].id;
+        imei = vRes.rows[0].imei;
+        vehicleNumber = vRes.rows[0].vehicle_number || vehicleNumber;
+      }
+    }
+
+    const client = await db.pool.connect();
+    try {
+      await client.query('BEGIN');
+      const ticketNumber = await generateTicketNumber(client);
+      const { rows } = await client.query(
+        `INSERT INTO support_tickets
+          (ticket_number, user_id, org_id, vehicle_id, imei, vehicle_number,
+           category, priority, status, subject, description, source_platform)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'open', $9, $10, 'web')
+         RETURNING *`,
+        [
+          ticketNumber,
+          userId,
+          orgId,
+          vehicleId,
+          imei,
+          vehicleNumber,
+          safeCategory,
+          safePriority,
+          String(subject).trim().slice(0, 255),
+          `[WhatsApp AI Bot]\n${String(description).trim()}`,
+        ]
+      );
+      const ticket = rows[0];
+      await client.query('COMMIT');
+
+      (async () => {
+        try {
+          await ticketSlaMonitor.emitToSupport(
+            'ticket:new',
+            {
+              type: 'new_ticket',
+              ticketId: ticket.id,
+              ticketNumber: ticket.ticket_number,
+              subject: ticket.subject,
+              priority: ticket.priority,
+              slaDueAt: ticket.sla_due_at,
+              message: `New WhatsApp ${ticket.priority} ticket ${ticket.ticket_number}: ${ticket.subject}`,
+            },
+            orgId
+          );
+          const emails = await ticketSlaMonitor.getSupportEmails(orgId);
+          await EmailService.sendSupportTicketAlert({
+            toEmails: emails,
+            subject: `[WhatsApp Ticket] ${ticket.ticket_number}: ${ticket.subject}`,
+            title: `New Support Ticket — ${ticket.ticket_number}`,
+            bodyLines: [
+              `<strong>Source:</strong> WhatsApp AI Bot (${phone})`,
+              `<strong>Category:</strong> ${ticket.category}`,
+              `<strong>Priority:</strong> ${ticket.priority.toUpperCase()}`,
+              `<strong>Subject:</strong> ${ticket.subject}`,
+              ...(vehicleNumber ? [`<strong>Vehicle:</strong> ${vehicleNumber} (${imei || ''})`] : []),
+              `<strong>24h SLA Due:</strong> ${new Date(ticket.sla_due_at).toLocaleString()}`,
+            ],
+          });
+          await ticketSlaMonitor.sendSupportWhatsAppAlert(
+            `🎫 New WhatsApp Ticket ${ticket.ticket_number} (${ticket.priority.toUpperCase()})\nSubject: ${ticket.subject}${vehicleNumber ? `\nVehicle: ${vehicleNumber}` : ''}`,
+            orgId
+          );
+        } catch (_) {}
+      })();
+
+      return res.status(201).json({
+        success: true,
+        ticket: {
+          id: ticket.id,
+          ticket_number: ticket.ticket_number,
+          subject: ticket.subject,
+          category: ticket.category,
+          priority: ticket.priority,
+          status: ticket.status,
+          vehicle_number: ticket.vehicle_number,
+          sla_due_at: ticket.sla_due_at,
+        },
+      });
+    } catch (err) {
+      await client.query('ROLLBACK');
+      throw err;
+    } finally {
+      client.release();
+    }
+  } catch (err) {
+    console.error('[TICKETS] createBotTicket error:', err);
+    return res.status(500).json({ success: false, error: 'Failed to create support ticket.' });
+  }
+}
+
 module.exports = {
   createTicket,
+  createBotTicket,
   listTickets,
   getTicketById,
   addTicketMessage,

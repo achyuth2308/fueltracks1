@@ -9,6 +9,9 @@ const ticketController = require('../controllers/ticketController');
 
 const router = express.Router();
 
+// Bot-authenticated endpoint for WhatsApp AI ticket creation
+router.post('/bot-create', ticketController.createBotTicket);
+
 router.use(authenticate);
 
 router.get('/support-agents', ticketController.listSupportAgents);
