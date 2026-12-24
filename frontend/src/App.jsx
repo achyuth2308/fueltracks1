@@ -1,6 +1,6 @@
-import React, { useState, lazy, Suspense } from 'react';
+import { useState, lazy, Suspense } from 'react';
 
-import { BrowserRouter, Routes, Route, Navigate, Outlet } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider } from './context/AuthContext';
 import { SocketProvider } from './context/SocketContext';
 import ProtectedRoute from './components/layout/ProtectedRoute';
@@ -36,12 +36,8 @@ const MigrationPage = lazy(() => import('./pages/admin/MigrationPage'));
 const AddUserVehiclePage = lazy(() => import('./pages/admin/AddUserVehiclePage'));
 const EditCalibratePage = lazy(() => import('./pages/admin/EditCalibratePage'));
 const RenameVehiclePage = lazy(() => import('./pages/admin/RenameVehiclePage'));
-const DeviceOnboardingPage = lazy(() => import('./pages/admin/DeviceOnboardingPage'));
 const OnBoardDevicePage = lazy(() => import('./pages/admin/OnBoardDevicePage'));
-const FuelAdminPage = lazy(() => import('./pages/admin/FuelAdminPage'));
 const AlertsAdminPage = lazy(() => import('./pages/admin/AlertsAdminPage'));
-const GeofencesAdminPage = lazy(() => import('./pages/admin/GeofencesAdminPage'));
-const RoutesAdminPage = lazy(() => import('./pages/admin/RoutesAdminPage'));
 const ReportsAdminPage = lazy(() => import('./pages/admin/ReportsAdminPage'));
 const TripReportPage = lazy(() => import('./pages/reports/TripReportPage'));
 const DailyTripReportPage = lazy(() => import('./pages/reports/DailyTripReportPage'));
@@ -72,7 +68,6 @@ const DealerProfileDetailsPage = lazy(() => import('./pages/admin/DealerProfileD
 const AuditLogsAdminPage = lazy(() => import('./pages/admin/AuditLogsAdminPage'));
 const SettingsAdminPage = lazy(() => import('./pages/admin/SettingsAdminPage'));
 const BillingAdminPage = lazy(() => import('./pages/admin/BillingAdminPage'));
-const AdminRenewalsPage = lazy(() => import('./pages/admin/AdminRenewalsPage'));
 const CustomerRenewalsPage = lazy(() => import('./pages/user/CustomerRenewalsPage'));
 const AlertsPage = lazy(() => import('./pages/user/AlertsPage'));
 const TripManagerPage = lazy(() => import('./pages/user/TripManagerPage'));
@@ -98,145 +93,149 @@ function App() {
       <AuthProvider>
         <SocketProvider>
           <Suspense fallback={<div className="flex h-screen items-center justify-center text-gray-500">Loading...</div>}>
-          <Routes>
-            {/* Public authentication and verification routes */}
-            <Route path="/switch-login/:userId" element={<SwitchLoginPage />} />
-            <Route path="/login" element={<LoginPage />} />
-            <Route path="/forgot-password" element={<ForgotPasswordPage />} />
-            <Route path="/reset-password" element={<ResetPasswordPage />} />
-            <Route path="/privacy-policy" element={<PrivacyPolicyPage />} />
-            <Route path="/verify/certificate" element={<CertificateVerifyPage />} />
-            <Route path="/verify/certificate/:id" element={<CertificateVerifyPage />} />
-            <Route path="/verify" element={<CertificateVerifyPage />} />
-            <Route path="/verify/:id" element={<CertificateVerifyPage />} />
-            <Route path="/certificate" element={<CertificateVerifyPage />} />
-            <Route path="/certificate/verify" element={<CertificateVerifyPage />} />
-            <Route path="/certificate/:id" element={<CertificateVerifyPage />} />
-            <Route path="/ShowVehDetails.html" element={<CertificateVerifyPage />} />
+            <Routes>
+              {/* Public authentication and verification routes */}
+              <Route path="/switch-login/:userId" element={<SwitchLoginPage />} />
+              <Route path="/login" element={<LoginPage />} />
+              <Route path="/login/:dealerSlug" element={<LoginPage />} />
+              <Route path="/public/login" element={<LoginPage />} />
+              <Route path="/:dealerSlug/login" element={<LoginPage />} />
+              <Route path="/:dealerSlug/public/login" element={<LoginPage />} />
+              <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+              <Route path="/reset-password" element={<ResetPasswordPage />} />
+              <Route path="/privacy-policy" element={<PrivacyPolicyPage />} />
+              <Route path="/verify/certificate" element={<CertificateVerifyPage />} />
+              <Route path="/verify/certificate/:id" element={<CertificateVerifyPage />} />
+              <Route path="/verify" element={<CertificateVerifyPage />} />
+              <Route path="/verify/:id" element={<CertificateVerifyPage />} />
+              <Route path="/certificate" element={<CertificateVerifyPage />} />
+              <Route path="/certificate/verify" element={<CertificateVerifyPage />} />
+              <Route path="/certificate/:id" element={<CertificateVerifyPage />} />
+              <Route path="/ShowVehDetails.html" element={<CertificateVerifyPage />} />
 
-            {/* Guarded dashboard route layout shell */}
-            <Route path="/" element={<DashboardLayout vehicles={vehicles} setVehicles={setVehicles} />}>
-              <Route index element={<Navigate to="/dashboard" replace />} />
-              <Route path="dashboard" element={<DashboardPage setAppVehicles={setVehicles} />} />
-              <Route path="tracking" element={<TrackingPage setAppVehicles={setVehicles} />} />
-              <Route path="fuel-overview" element={<FleetFuelOverviewPage />} />
-              <Route path="fuel-graph" element={<NonSensorFuelGraphPage />} />
-              <Route path="fuel-trend" element={<NonSensorFuelGraphPage />} />
-              <Route path="fuel-analytics" element={<FuelAnalyticsPage />} />
-              <Route path="vehicle-compliance" element={<VehicleCompliancePage vehicles={vehicles} />} />
-              <Route path="party-ledger" element={<PartyLedgerPage />} />
-              <Route path="fuel-raw-data" element={<FuelRawDataPage />} />
-              <Route path="fuel-entry" element={<ManualFuelEntryPage />} />
-              <Route path="manual-fuel-entry" element={<ManualFuelEntryPage />} />
-              <Route path="fuel-report" element={<NonSensorFuelReportPage />} />
-              <Route path="non-sensor-fuel-report" element={<NonSensorFuelReportPage />} />
-              <Route path="device-data" element={<DeviceDataPage />} />
-              <Route path="device-data/:id" element={<DeviceDataPage />} />
+              {/* Guarded dashboard route layout shell */}
+              <Route path="/" element={<DashboardLayout vehicles={vehicles} setVehicles={setVehicles} />}>
+                <Route index element={<Navigate to="/dashboard" replace />} />
+                <Route path="dashboard" element={<DashboardPage setAppVehicles={setVehicles} />} />
+                <Route path="tracking" element={<TrackingPage setAppVehicles={setVehicles} />} />
+                <Route path="fuel-overview" element={<FleetFuelOverviewPage />} />
+                <Route path="fuel-graph" element={<NonSensorFuelGraphPage />} />
+                <Route path="fuel-trend" element={<NonSensorFuelGraphPage />} />
+                <Route path="fuel-analytics" element={<FuelAnalyticsPage />} />
+                <Route path="vehicle-compliance" element={<VehicleCompliancePage vehicles={vehicles} />} />
+                <Route path="party-ledger" element={<PartyLedgerPage />} />
+                <Route path="fuel-raw-data" element={<FuelRawDataPage />} />
+                <Route path="fuel-entry" element={<ManualFuelEntryPage />} />
+                <Route path="manual-fuel-entry" element={<ManualFuelEntryPage />} />
+                <Route path="fuel-report" element={<NonSensorFuelReportPage />} />
+                <Route path="non-sensor-fuel-report" element={<NonSensorFuelReportPage />} />
+                <Route path="device-data" element={<DeviceDataPage />} />
+                <Route path="device-data/:id" element={<DeviceDataPage />} />
 
-              {/* Individual Vehicle details */}
-              <Route path="vehicles/:id" element={<VehicleDetailPage />} />
-              <Route path="history" element={<HistoryPage setAppVehicles={setVehicles} />} />
-              <Route path="vehicles/:id/history" element={<HistoryPage setAppVehicles={setVehicles} />} />
-              <Route path="vehicles/:id/report" element={<ReportPage />} />
-              <Route path="vehicles/:id/messages" element={<SensorLogsPage />} />
+                {/* Individual Vehicle details */}
+                <Route path="vehicles/:id" element={<VehicleDetailPage />} />
+                <Route path="history" element={<HistoryPage setAppVehicles={setVehicles} />} />
+                <Route path="vehicles/:id/history" element={<HistoryPage setAppVehicles={setVehicles} />} />
+                <Route path="vehicles/:id/report" element={<ReportPage />} />
+                <Route path="vehicles/:id/messages" element={<SensorLogsPage />} />
 
-              {/* Admin Protected Routes */}
-              <Route path="admin">
-                {/* Strictly Superadmin/Dealer */}
-                <Route element={<ProtectedRoute allowedRoles={['superadmin', 'dealer']} />}>
-                  {/* Admin roster management grids */}
-                  <Route path="organizations" element={<OrgsAdminPage />} />
-                  <Route path="organizations/edit/:id" element={<EditOrganizationPage />} />
-                  <Route path="organizations/alerts/:id" element={<EditOrgAlertsPage />} />
-                  <Route path="organizations/site-notifications/:id" element={<SiteNotificationPage />} />
-                  <Route path="organizations/track/:id" element={<OrgTrackAdminPage />} />
-                  <Route path="users" element={<UsersAdminPage />} />
-                  <Route path="groups" element={<GroupsAdminPage />} />
-                  <Route path="vehicles" element={<VehiclesAdminPage />} />
-                  <Route path="vehicles/add" element={<EditVehiclePage />} />
-                  <Route path="vehicles/new" element={<EditVehiclePage />} />
-                  <Route path="vehicles/edit/:id" element={<EditVehiclePage />} />
-                  <Route path="vehicles/migration/:id" element={<MigrationPage />} />
-                  <Route path="vehicles/add-user/:id" element={<AddUserVehiclePage />} />
-                  <Route path="vehicles/:id/add-user" element={<AddUserVehiclePage />} />
-                  <Route path="vehicles/add-user" element={<AddUserVehiclePage />} />
-                  <Route path="users/add" element={<AddUserVehiclePage />} />
-                  <Route path="vehicles/calibrate/:id" element={<EditCalibratePage />} />
-                  <Route path="vehicles/edit-calibrate/:id" element={<EditCalibratePage />} />
-                  <Route path="vehicles/rename/:id" element={<RenameVehiclePage />} />
-                  <Route path="vehicles/:id/rename" element={<RenameVehiclePage />} />
-                  <Route path="devices" element={<DevicesAdminPage />} />
-                  <Route path="billing" element={<BillingAdminPage />} />
+                {/* Admin Protected Routes */}
+                <Route path="admin">
+                  {/* Strictly Superadmin/Dealer */}
+                  <Route element={<ProtectedRoute allowedRoles={['superadmin', 'dealer']} />}>
+                    {/* Admin roster management grids */}
+                    <Route path="organizations" element={<OrgsAdminPage />} />
+                    <Route path="organizations/edit/:id" element={<EditOrganizationPage />} />
+                    <Route path="organizations/alerts/:id" element={<EditOrgAlertsPage />} />
+                    <Route path="organizations/site-notifications/:id" element={<SiteNotificationPage />} />
+                    <Route path="organizations/track/:id" element={<OrgTrackAdminPage />} />
+                    <Route path="users" element={<UsersAdminPage />} />
+                    <Route path="groups" element={<GroupsAdminPage />} />
+                    <Route path="vehicles" element={<VehiclesAdminPage />} />
+                    <Route path="vehicles/add" element={<EditVehiclePage />} />
+                    <Route path="vehicles/new" element={<EditVehiclePage />} />
+                    <Route path="vehicles/edit/:id" element={<EditVehiclePage />} />
+                    <Route path="vehicles/migration/:id" element={<MigrationPage />} />
+                    <Route path="vehicles/add-user/:id" element={<AddUserVehiclePage />} />
+                    <Route path="vehicles/:id/add-user" element={<AddUserVehiclePage />} />
+                    <Route path="vehicles/add-user" element={<AddUserVehiclePage />} />
+                    <Route path="users/add" element={<AddUserVehiclePage />} />
+                    <Route path="vehicles/calibrate/:id" element={<EditCalibratePage />} />
+                    <Route path="vehicles/edit-calibrate/:id" element={<EditCalibratePage />} />
+                    <Route path="vehicles/rename/:id" element={<RenameVehiclePage />} />
+                    <Route path="vehicles/:id/rename" element={<RenameVehiclePage />} />
+                    <Route path="devices" element={<DevicesAdminPage />} />
+                    <Route path="billing" element={<BillingAdminPage />} />
 
-                  <Route path="profile" element={<OrganizationProfilePage />} />
-                  <Route path="dealers" element={<DealersDashboardPage />} />
-                  <Route path="dealers/:id" element={<DealerProfileDetailsPage />} />
-                  <Route path="dealer-profile" element={<DealerProfilePage />} />
-                  <Route path="audit-logs" element={<AuditLogsAdminPage />} />
-                  <Route path="settings" element={<SettingsAdminPage />} />
-                  <Route path="whatsapp" element={<WhatsAppSettingsPage />} />
-                  <Route path="mining-registrations" element={<MiningRegistrationsAdminPage />} />
-                  <Route path="terminal" element={<AdminTerminalPage />} />
-                  <Route path="obd-terminal" element={<ObdTerminalPage />} />
-                  <Route path="fuel-watcher" element={<FuelWatcherPage />} />
-                  <Route path="support-tickets" element={<SupportTicketsAdminPage />} />
-                  <Route path="fuel-overview" element={<FleetFuelOverviewPage />} />
-                  <Route path="fuel-analytics" element={<FuelAnalyticsPage />} />
-              <Route path="vehicle-compliance" element={<VehicleCompliancePage vehicles={vehicles} />} />
-              <Route path="party-ledger" element={<PartyLedgerPage />} />
-                  <Route path="fuel-raw-data" element={<FuelRawDataPage />} />
-                </Route>
+                    <Route path="profile" element={<OrganizationProfilePage />} />
+                    <Route path="dealers" element={<DealersDashboardPage />} />
+                    <Route path="dealers/:id" element={<DealerProfileDetailsPage />} />
+                    <Route path="dealer-profile" element={<DealerProfilePage />} />
+                    <Route path="audit-logs" element={<AuditLogsAdminPage />} />
+                    <Route path="settings" element={<SettingsAdminPage />} />
+                    <Route path="whatsapp" element={<WhatsAppSettingsPage />} />
+                    <Route path="mining-registrations" element={<MiningRegistrationsAdminPage />} />
+                    <Route path="terminal" element={<AdminTerminalPage />} />
+                    <Route path="obd-terminal" element={<ObdTerminalPage />} />
+                    <Route path="fuel-watcher" element={<FuelWatcherPage />} />
+                    <Route path="support-tickets" element={<SupportTicketsAdminPage />} />
+                    <Route path="fuel-overview" element={<FleetFuelOverviewPage />} />
+                    <Route path="fuel-analytics" element={<FuelAnalyticsPage />} />
+                    <Route path="vehicle-compliance" element={<VehicleCompliancePage vehicles={vehicles} />} />
+                    <Route path="party-ledger" element={<PartyLedgerPage />} />
+                    <Route path="fuel-raw-data" element={<FuelRawDataPage />} />
+                  </Route>
 
-                {/* Shared Protected Routes (All authenticated users including customers) */}
-                <Route element={<ProtectedRoute allowedRoles={['superadmin', 'dealer', 'customer']} />}>
-                  {/* System and Integrations */}
-                  <Route path="fuel" element={<FuelAnalyticsPage />} />
-                  <Route path="alerts" element={<AlertsAdminPage />} />
-                  <Route path="geofences" element={<Navigate to="/dashboard" replace />} />
-                  <Route path="routes" element={<Navigate to="/dashboard" replace />} />
-                  <Route path="reports" element={<ReportsAdminPage />}>
-                    <Route index element={<Navigate to="dashboard" replace />} />
-                    <Route path="dashboard" element={null} />
-                    <Route path="trip" element={<TripReportPage />} />
-                    <Route path="daily-trip" element={<DailyTripReportPage />} />
-                    <Route path="distance" element={<DailyDistanceReportPage />} />
-                    <Route path="route" element={<RouteHistoryReportPage />} />
-                    <Route path="overspeeding" element={<OverspeedingReportPage />} />
-                    <Route path="stoppage" element={<StoppageReportPage />} />
-                    <Route path="idle" element={<IdleReportPage />} />
-                    <Route path="consolidated" element={<ConsolidatedReportPage defaultMode="vehicle" />} />
-                    <Route path="fuel-refill" element={<FuelRefillReportPage />} />
-                    <Route path="fuel-consumption" element={<FuelConsumptionReportPage />} />
-                    <Route path="fuel-theft" element={<FuelTheftReportPage />} />
-                    <Route path="fuel-consolidated" element={<FuelReportsPage type="consolidated" />} />
-                    <Route path="fuel-graph" element={<div className="flex-1 min-h-0 overflow-y-auto"><FuelAnalyticsPage /></div>} />
-                    <Route path="kmpl-mileage" element={<KmplMileageReportPage />} />
-                    <Route path="lph-burn-rate" element={<Navigate to="/admin/reports/kmpl-mileage" replace />} />
-                    <Route path="individual" element={<IndividualReportPage />} />
-                    <Route path="manual-trips" element={<ManualTripsReportPage />} />
-                    <Route path="non-sensor-fuel" element={<NonSensorFuelReportPage />} />
-                    <Route path="ignition" element={<IgnitionReportPage />} />
-                    <Route path="activity" element={<VehicleActivityReportPage />} />
-                    <Route path="geofence-transit" element={<GeofenceTransitReportPage />} />
-                    <Route path="geofence-two-way" element={<GeofenceTwoWayReportPage />} />
-                    <Route path="geofence-one-way" element={<GeofenceOneWayReportPage />} />
-                    <Route path="geofence-round-trip" element={<GeofenceRoundTripReportPage />} />
-                    <Route path="geofence-single-place" element={<GeofenceSinglePlaceReportPage />} />
+                  {/* Shared Protected Routes (All authenticated users including customers) */}
+                  <Route element={<ProtectedRoute allowedRoles={['superadmin', 'dealer', 'customer']} />}>
+                    {/* System and Integrations */}
+                    <Route path="fuel" element={<FuelAnalyticsPage />} />
+                    <Route path="alerts" element={<AlertsAdminPage />} />
+                    <Route path="geofences" element={<Navigate to="/dashboard" replace />} />
+                    <Route path="routes" element={<Navigate to="/dashboard" replace />} />
+                    <Route path="reports" element={<ReportsAdminPage />}>
+                      <Route index element={<Navigate to="dashboard" replace />} />
+                      <Route path="dashboard" element={null} />
+                      <Route path="trip" element={<TripReportPage />} />
+                      <Route path="daily-trip" element={<DailyTripReportPage />} />
+                      <Route path="distance" element={<DailyDistanceReportPage />} />
+                      <Route path="route" element={<RouteHistoryReportPage />} />
+                      <Route path="overspeeding" element={<OverspeedingReportPage />} />
+                      <Route path="stoppage" element={<StoppageReportPage />} />
+                      <Route path="idle" element={<IdleReportPage />} />
+                      <Route path="consolidated" element={<ConsolidatedReportPage defaultMode="vehicle" />} />
+                      <Route path="fuel-refill" element={<FuelRefillReportPage />} />
+                      <Route path="fuel-consumption" element={<FuelConsumptionReportPage />} />
+                      <Route path="fuel-theft" element={<FuelTheftReportPage />} />
+                      <Route path="fuel-consolidated" element={<FuelReportsPage type="consolidated" />} />
+                      <Route path="fuel-graph" element={<div className="flex-1 min-h-0 overflow-y-auto"><FuelAnalyticsPage /></div>} />
+                      <Route path="kmpl-mileage" element={<KmplMileageReportPage />} />
+                      <Route path="lph-burn-rate" element={<Navigate to="/admin/reports/kmpl-mileage" replace />} />
+                      <Route path="individual" element={<IndividualReportPage />} />
+                      <Route path="manual-trips" element={<ManualTripsReportPage />} />
+                      <Route path="non-sensor-fuel" element={<NonSensorFuelReportPage />} />
+                      <Route path="ignition" element={<IgnitionReportPage />} />
+                      <Route path="activity" element={<VehicleActivityReportPage />} />
+                      <Route path="geofence-transit" element={<GeofenceTransitReportPage />} />
+                      <Route path="geofence-two-way" element={<GeofenceTwoWayReportPage />} />
+                      <Route path="geofence-one-way" element={<GeofenceOneWayReportPage />} />
+                      <Route path="geofence-round-trip" element={<GeofenceRoundTripReportPage />} />
+                      <Route path="geofence-single-place" element={<GeofenceSinglePlaceReportPage />} />
+                    </Route>
                   </Route>
                 </Route>
+
+                {/* These are not strictly /admin paths but act like it, keeping them unprotected or as is based on existing paths */}
+                <Route path="renewals" element={<CustomerRenewalsPage />} />
+                <Route path="alerts" element={<AlertsPage />} />
+                <Route path="support-tickets" element={<SupportTicketsPage vehicles={vehicles} />} />
+                <Route path="trips" element={<TripManagerPage />} />
+                <Route path="onBoardDevice" element={<OnBoardDevicePage />} />
               </Route>
 
-              {/* These are not strictly /admin paths but act like it, keeping them unprotected or as is based on existing paths */}
-              <Route path="renewals" element={<CustomerRenewalsPage />} />
-              <Route path="alerts" element={<AlertsPage />} />
-              <Route path="support-tickets" element={<SupportTicketsPage vehicles={vehicles} />} />
-              <Route path="trips" element={<TripManagerPage />} />
-              <Route path="onBoardDevice" element={<OnBoardDevicePage />} />
-            </Route>
-
-            {/* Catch-all redirect */}
-            <Route path="*" element={<Navigate to="/dashboard" replace />} />
-          </Routes>
+              {/* Catch-all redirect */}
+              <Route path="*" element={<Navigate to="/dashboard" replace />} />
+            </Routes>
           </Suspense>
         </SocketProvider>
       </AuthProvider>

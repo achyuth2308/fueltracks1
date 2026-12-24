@@ -294,7 +294,11 @@ class ProfileService {
       delete updateData.api_key;
     }
 
-    const targetUserId = user?.userId || user?.id;
+    // Only target the logged-in user when editing their own organization's profile.
+    // When a superadmin/parent edits a dealer's profile, leave targetUserId null so
+    // profileRepository updates the dealer's own user in organizationId, never the superadmin.
+    const isEditingOwnOrg = !organizationId || (user?.orgId && String(organizationId) === String(user.orgId));
+    const targetUserId = isEditingOwnOrg ? (user?.userId || user?.id) : null;
     let oldUser = null;
     if (targetUserId) {
       try {

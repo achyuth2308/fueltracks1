@@ -1778,15 +1778,15 @@ const AdminController = {
    */
   async setDeviceLimits(req, res, next) {
     try {
+      const { id } = req.params;
+      const { deviceLimits } = req.body;
+
       if (req.user.role !== 'superadmin') {
         const targetOrg = await OrgModel.findById(id);
         if (!targetOrg || targetOrg.parent_id !== req.user.orgId) {
           return res.status(403).json({ success: false, error: 'Access denied to set device limits for this organization.', code: 'FORBIDDEN' });
         }
       }
-
-      const { id } = req.params;
-      const { deviceLimits } = req.body;
 
       if (!deviceLimits || typeof deviceLimits !== 'object') {
         return res.status(400).json({ success: false, error: 'deviceLimits is required and must be an object.' });

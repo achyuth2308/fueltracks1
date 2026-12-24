@@ -1,10 +1,11 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { 
-  Building2, Users, Truck, Cpu, Search, Sparkles, 
-  ExternalLink, ArrowRight, ShieldCheck, Mail, Phone, 
-  Globe, KeyRound, CheckCircle2, ChevronRight, Download,
-  Layers, Key
+  Building2, Truck, Search, Sparkles, 
+  ShieldCheck, Mail, Phone, 
+  Globe, KeyRound, ChevronRight, Download,
+  Layers
 } from 'lucide-react';
+import { getFullImageUrl } from '../../../utils/branding';
 
 const DealerDirectoryTab = ({ dealers = [], onSelectDealer, onTabChange }) => {
   const [searchQuery, setSearchQuery] = useState('');
@@ -179,9 +180,10 @@ const DealerDirectoryTab = ({ dealers = [], onSelectDealer, onTabChange }) => {
                       <div className="flex items-center gap-3.5 min-w-0">
                         {logo ? (
                           <img 
-                            src={logo} 
+                            src={getFullImageUrl(logo)} 
                             alt={displayName} 
-                            className="w-12 h-12 rounded-2xl object-contain bg-slate-50 border border-slate-200 p-1.5 flex-shrink-0 shadow-2xs" 
+                            className="w-12 h-12 rounded-2xl object-contain bg-slate-50 border border-slate-200 p-1.5 flex-shrink-0 shadow-2xs"
+                            onError={(e) => { e.currentTarget.style.display = 'none'; }}
                           />
                         ) : (
                           <div 

@@ -13,6 +13,23 @@ const sendgridService = require('../services/sendgrid.service');
 const profileService = require('../modules/profile/services/profileService');
 const db = require('../config/db');
 
+const verifyBotSecret = (req) => {
+  const expectedSecret = env.WHATSAPP_APP_SECRET;
+  if (!expectedSecret) {
+    return { ok: false, status: 503, error: 'Bot authentication secret is not configured' };
+  }
+  const secret = req.headers['x-bot-secret'] || req.query.secret;
+  if (!secret || typeof secret !== 'string') {
+    return { ok: false, status: 401, error: 'Unauthorized bot access' };
+  }
+  const a = Buffer.from(secret);
+  const b = Buffer.from(String(expectedSecret));
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+    return { ok: false, status: 401, error: 'Unauthorized bot access' };
+  }
+  return { ok: true };
+};
+
 const AuthController = {
   /**
    * Log in user and return JWT
@@ -363,13 +380,9 @@ const AuthController = {
 
   async getCustomerCredentialsByPhone(req, res, next) {
     try {
-      const secret = req.headers['x-bot-secret'] || req.query.secret;
-      const expectedSecret = env.WHATSAPP_APP_SECRET;
-      if (!expectedSecret) {
-        return res.status(503).json({ success: false, error: 'Bot authentication is not configured' });
-      }
-      if (!secret || secret !== expectedSecret) {
-        return res.status(401).json({ success: false, error: 'Unauthorized bot access' });
+      const authCheck = verifyBotSecret(req);
+      if (!authCheck.ok) {
+        return res.status(authCheck.status).json({ success: false, error: authCheck.error });
       }
 
       const rawPhone = req.query.phone;
@@ -414,13 +427,9 @@ const AuthController = {
 
   async getBotVehicleStatus(req, res, next) {
     try {
-      const secret = req.headers['x-bot-secret'] || req.query.secret;
-      const expectedSecret = env.WHATSAPP_APP_SECRET;
-      if (!expectedSecret) {
-        return res.status(503).json({ success: false, error: 'Bot authentication is not configured' });
-      }
-      if (!secret || secret !== expectedSecret) {
-        return res.status(401).json({ success: false, error: 'Unauthorized bot access' });
+      const authCheck = verifyBotSecret(req);
+      if (!authCheck.ok) {
+        return res.status(authCheck.status).json({ success: false, error: authCheck.error });
       }
 
       const rawPhone = req.query.phone;

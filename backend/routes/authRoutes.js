@@ -19,7 +19,7 @@ router.get('/bot-vehicle-status', AuthController.getBotVehicleStatus);
 
 router.get('/shift-report-config', authenticate, async (req, res) => {
   try {
-    const orgId = req.user?.organization_id;
+    const orgId = req.user?.orgId || req.user?.org_id || req.user?.organization_id;
     if (!orgId) return res.status(400).json({ error: 'No organization found' });
     const result = await db.query(
       'SELECT shift_start, shift_end, email_reports_enabled FROM organizations WHERE id = $1',
@@ -40,8 +40,8 @@ router.get('/shift-report-config', authenticate, async (req, res) => {
 
 router.put('/shift-report-config', authenticate, async (req, res) => {
   try {
-    const orgId = req.user?.organization_id;
-    const userId = req.user?.id;
+    const orgId = req.user?.orgId || req.user?.org_id || req.user?.organization_id;
+    const userId = req.user?.id || req.user?.userId;
     if (!orgId) return res.status(400).json({ error: 'No organization found' });
     const { shift_start, shift_end, daily_report_time, daily_report_channels } = req.body || {};
     await db.query(

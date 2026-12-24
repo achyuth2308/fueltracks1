@@ -2,6 +2,7 @@ const express = require('express');
 const router = express.Router();
 const profileController = require('../controllers/profileController');
 const { authenticate } = require('../../../middleware/auth');
+const { authorize } = require('../../../middleware/rbac');
 const multer = require('multer');
 const path = require('path');
 const fs = require('fs');
@@ -45,7 +46,7 @@ router.get('/public/:identifier', (req, res, next) => profileController.getPubli
 router.use(authenticate);
 
 // Dealers list (for superadmin switcher)
-router.get('/dealers', (req, res, next) => profileController.getAllDealers(req, res, next));
+router.get('/dealers', authorize('superadmin'), (req, res, next) => profileController.getAllDealers(req, res, next));
 
 // Profile data
 router.get('/', (req, res, next) => profileController.getProfile(req, res, next));

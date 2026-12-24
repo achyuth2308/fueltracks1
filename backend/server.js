@@ -233,9 +233,11 @@ app.use('/api', sclenRoutes); // Mounts /api/GET_INFORMATION_BY_RTO
 
 
 const tunnelService = require('./services/tunnelService');
+const { authenticate } = require('./middleware/auth');
+const { authorize } = require('./middleware/rbac');
 
 // Dynamic Network Info for QR Code verification
-app.get('/api/network-info', async (req, res) => {
+app.get('/api/network-info', authenticate, async (req, res) => {
   try {
     const lanIp = tunnelService.getLanIp();
     const tunnelUrl = await tunnelService.getTunnelUrl(5173);
@@ -261,7 +263,7 @@ app.get('/api/network-info', async (req, res) => {
   }
 });
 
-app.post('/api/tunnel/restart', async (req, res) => {
+app.post('/api/tunnel/restart', authenticate, authorize('superadmin'), async (req, res) => {
   try {
     tunnelService.cleanup();
     const newUrl = await tunnelService.startTunnel(5173);

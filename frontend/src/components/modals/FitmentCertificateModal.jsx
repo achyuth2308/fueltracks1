@@ -1,5 +1,6 @@
 import React, { useRef, useState, useEffect } from 'react';
 import { X, Printer, Download, Edit3, Check, RotateCcw, ExternalLink, Globe, Wifi, CheckCircle2, Copy, RefreshCw, Upload, Save, Sparkles, Image as ImageIcon, AlertCircle, FileCheck, Loader2, ClipboardPaste, Cpu, ArrowLeft } from 'lucide-react';
+import axiosInstance from '../../api/axios';
 import * as vehicleApi from '../../api/vehicleApi';
 import jsPDF from 'jspdf';
 import html2canvas from 'html2canvas';
@@ -430,9 +431,9 @@ const FitmentCertificateModal = ({ isOpen, onClose, vehicle, onSaved }) => {
 
   // Discover local Wi-Fi IP for optional local testing
   useEffect(() => {
-    fetch('/api/network-info')
-      .then(res => res.json())
-      .then(info => {
+    axiosInstance.get('/api/network-info')
+      .then(res => {
+        const info = res.data;
         if (info && info.success && info.lanIp) {
           setLanIp(info.lanIp);
         }

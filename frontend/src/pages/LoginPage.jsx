@@ -1,21 +1,16 @@
 
-import React, { useState, useEffect } from 'react';
-import { useNavigate, useSearchParams, Link } from 'react-router-dom';
-import { Truck, ArrowRight, Loader2, AlertCircle, Lock, User, Users, EyeOff, Eye, Car, Package, Clock, Gauge, Activity, Sparkles } from 'lucide-react';
+ import { useState, useEffect } from 'react';
+import { useNavigate, useParams, useSearchParams, Link } from 'react-router-dom';
+import { Truck, ArrowRight, Loader2, AlertCircle, Lock, User, Users, EyeOff, Eye, Car, Package, Clock, Gauge } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { useAuth } from '../hooks/useAuth';
 import axiosInstance from '../api/axios';
 import { applyBrowserBranding, getFullImageUrl } from '../utils/branding';
 import VkTrackingLoginPage from '../components/auth/VkTrackingLoginPage';
 
-const DEMO_ACCOUNTS = [
-  { label: 'Super Admin', email: 'admin@fueltracks.in', color: '#f97316' },
-  { label: 'Dealer', email: 'dealer@abclogistics.com', color: '#f97316' },
-  { label: 'Customer', email: 'customer@abcfleet.com', color: '#f97316' },
-];
-
 const LoginPage = () => {
   const { login, isAuthenticated, user, error: authError } = useAuth();
+  const { dealerSlug } = useParams();
   const [searchParams] = useSearchParams();
   const [dealerBranding, setDealerBranding] = useState(null);
   const [isCustomDomain, setIsCustomDomain] = useState(false);
@@ -28,8 +23,8 @@ const LoginPage = () => {
   const navigate = useNavigate();
 
   useEffect(() => {
-    // Check if dealer query parameter or custom host subdomain is present
-    let dealerParam = searchParams.get('dealer') || searchParams.get('org');
+    // Check if dealer path slug, query parameter, or custom host subdomain is present
+    let dealerParam = dealerSlug || searchParams.get('dealer') || searchParams.get('org');
     let customDomain = false;
 
     if (!dealerParam && typeof window !== 'undefined' && window.location.hostname) {
@@ -60,6 +55,11 @@ const LoginPage = () => {
     if (dealerParam) {
       // Save to sessionStorage (tab-scoped, clears on tab close — safe for N dealers)
       sessionStorage.setItem('activeDealerParam', dealerParam);
+      if (dealerSlug && typeof window !== 'undefined' && window.location?.pathname) {
+        sessionStorage.setItem('activeDealerLoginPath', window.location.pathname);
+      } else {
+        sessionStorage.removeItem('activeDealerLoginPath');
+      }
       // Clear any old localStorage remnant from previous implementation
       localStorage.removeItem('lastDealerParam');
       axiosInstance.get(`/api/profile/public/${dealerParam}`).then(res => {
@@ -71,10 +71,11 @@ const LoginPage = () => {
     } else {
       // No dealer param in URL — clear branding and session context
       sessionStorage.removeItem('activeDealerParam');
+      sessionStorage.removeItem('activeDealerLoginPath');
       localStorage.removeItem('lastDealerParam');
       setDealerBranding(null);
     }
-  }, [searchParams]);
+  }, [dealerSlug, searchParams]);
 
   useEffect(() => {
     if (isAuthenticated && user) {
@@ -99,7 +100,7 @@ const LoginPage = () => {
         try {
           const payload = JSON.parse(atob(token.split('.')[1]));
           role = payload.role || role;
-        } catch (err) { }
+        } catch { /* ignore malformed JWT */ }
       }
       if (role === 'customer') {
         navigate('/tracking', { replace: true });
@@ -111,7 +112,7 @@ const LoginPage = () => {
     }
   };
 
-  const activeSlug = (detectedDealerSlug || searchParams.get('dealer') || searchParams.get('org') || '').toLowerCase();
+  const activeSlug = (detectedDealerSlug || dealerSlug || searchParams.get('dealer') || searchParams.get('org') || '').toLowerCase();
   const currentHost = typeof window !== 'undefined' && window.location?.hostname
     ? window.location.hostname.toLowerCase()
     : '';
