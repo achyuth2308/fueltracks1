@@ -135,6 +135,25 @@ const AddUserModal = ({ isOpen, onClose, onSave, editingUser = null, orgs = [], 
     }
   }, [orgId, editingUser, isOpen]);
 
+  const payloadOrgsAndUsers = role === 'dealer' && isSuperAdmin;
+  useEffect(() => {
+    if (!isOpen || !payloadOrgsAndUsers) return;
+    if (editingUser && editingUser.role === 'dealer') {
+      const childOrgIds = new Set(
+        (orgs || []).filter(o => o.parent_id === editingUser.org_id).map(o => o.id)
+      );
+      const preAssigned = (users || [])
+        .filter(u =>
+          u.id !== editingUser.id &&
+          u.role !== 'superadmin' &&
+          u.role !== 'dealer' &&
+          (u.org_id === editingUser.org_id || childOrgIds.has(u.org_id))
+        )
+        .map(u => u.id);
+      setSelectedUserIds(preAssigned);
+    }
+  }, [users, editingUser, isOpen, payloadOrgsAndUsers, orgs]);
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (!username || username.trim() === '') {
@@ -181,7 +200,7 @@ const AddUserModal = ({ isOpen, onClose, onSave, editingUser = null, orgs = [], 
       role,
       orgId: isNewOrg ? undefined : (orgId && orgId.trim() ? orgId.trim() : undefined),
       newOrgName: isNewOrg ? newOrgName.trim() : undefined,
-      groupIds: selectedGroups,
+      ...(role === 'dealer' && isSuperAdmin ? {} : { groupIds: selectedGroups }),
       autoCreateGroup: true,
       noDataMinutes: Number(noDataMinutes) || 30,
       deviceLimits: finalDeviceLimits,

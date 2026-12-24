@@ -859,10 +859,18 @@ const AdminController = {
         }
       }
 
-      // Update user group assignments
-      if (groupIds && Array.isArray(groupIds)) {
+      // Update user group assignments (skip for superadmin dealer user-assignment saves; guard against stale group IDs)
+      const isDealerAssignedSave = req.user.role === 'superadmin' && (updated.role === 'dealer' || role === 'dealer') && Array.isArray(req.body.assignedUserIds);
+      if (!isDealerAssignedSave && groupIds && Array.isArray(groupIds)) {
+        const cleanGroupIds = groupIds.filter(Boolean);
+        let existingGroupSet = new Set();
+        if (cleanGroupIds.length > 0) {
+          const exRes = await db.query('SELECT id FROM groups WHERE id = ANY($1::uuid[])', [cleanGroupIds]);
+          existingGroupSet = new Set(exRes.rows.map(r => String(r.id)));
+        }
         const validGroupIds = [];
-        for (const gId of groupIds) {
+        for (const gId of cleanGroupIds) {
+          if (!existingGroupSet.has(String(gId))) continue;
           if (req.user.role === 'superadmin') {
             validGroupIds.push(gId);
           } else {
