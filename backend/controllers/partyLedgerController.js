@@ -4,13 +4,31 @@
 // ============================================================
 
 const model = require('../models/partyLedgerModel');
+const db = require('../config/db');
 const AuditService = require('../services/auditService');
 
-function resolveOrgId(req) {
+async function resolveOrgId(req) {
   const userOrgId = req.user?.orgId || req.user?.organization_id || req.user?.org_id || null;
-  if (req.user?.role === 'superadmin' || req.user?.role === 'dealer') {
-    return req.query?.organization_id || req.body?.organization_id || userOrgId;
+  const requestedOrgId = req.query?.organization_id || req.body?.organization_id || null;
+
+  if (req.user?.role === 'superadmin') {
+    return requestedOrgId || userOrgId;
   }
+
+  if (req.user?.role === 'dealer') {
+    if (!requestedOrgId || requestedOrgId === userOrgId) {
+      return userOrgId;
+    }
+    const check = await db.query(
+      'SELECT id FROM organizations WHERE id = $1 AND (id = $2 OR parent_id = $2) LIMIT 1',
+      [requestedOrgId, userOrgId]
+    );
+    if (check.rows.length === 0) {
+      throw makeError('Access denied for this organization', 403, 'FORBIDDEN');
+    }
+    return requestedOrgId;
+  }
+
   return userOrgId;
 }
 
@@ -48,7 +66,7 @@ async function logAudit(req, { entityType, entityId, entityName, action, oldData
 
 async function getDashboard(req, res, next) {
   try {
-    const orgId = resolveOrgId(req);
+    const orgId = await resolveOrgId(req);
     if (!orgId) return next(makeError('Organization context is required', 400, 'ORG_REQUIRED'));
     const data = await model.getDashboard(orgId);
     res.json({ success: true, data });
@@ -59,7 +77,7 @@ async function getDashboard(req, res, next) {
 
 async function getSettings(req, res, next) {
   try {
-    const orgId = resolveOrgId(req);
+    const orgId = await resolveOrgId(req);
     if (!orgId) return next(makeError('Organization context is required', 400, 'ORG_REQUIRED'));
     const data = await model.getSettings(orgId);
     res.json({ success: true, data });
@@ -70,7 +88,7 @@ async function getSettings(req, res, next) {
 
 async function updateSettings(req, res, next) {
   try {
-    const orgId = resolveOrgId(req);
+    const orgId = await resolveOrgId(req);
     if (!orgId) return next(makeError('Organization context is required', 400, 'ORG_REQUIRED'));
     const prev = await model.getSettings(orgId);
     const data = await model.saveSettings(orgId, req.body || {});
@@ -91,7 +109,7 @@ async function updateSettings(req, res, next) {
 
 async function getParties(req, res, next) {
   try {
-    const orgId = resolveOrgId(req);
+    const orgId = await resolveOrgId(req);
     if (!orgId) return next(makeError('Organization context is required', 400, 'ORG_REQUIRED'));
     const data = await model.listParties(orgId, {
       search: req.query.search || '',
@@ -106,7 +124,7 @@ async function getParties(req, res, next) {
 
 async function createParty(req, res, next) {
   try {
-    const orgId = resolveOrgId(req);
+    const orgId = await resolveOrgId(req);
     if (!orgId) return next(makeError('Organization context is required', 400, 'ORG_REQUIRED'));
     if (!req.body?.name || !String(req.body.name).trim()) {
       return next(makeError('Party name is required', 400, 'VALIDATION_ERROR'));
@@ -128,7 +146,7 @@ async function createParty(req, res, next) {
 
 async function updateParty(req, res, next) {
   try {
-    const orgId = resolveOrgId(req);
+    const orgId = await resolveOrgId(req);
     if (!orgId) return next(makeError('Organization context is required', 400, 'ORG_REQUIRED'));
     const prev = await model.getPartyById(orgId, req.params.id);
     if (!prev) return next(makeError('Party not found', 404, 'NOT_FOUND'));
@@ -150,7 +168,7 @@ async function updateParty(req, res, next) {
 
 async function deleteParty(req, res, next) {
   try {
-    const orgId = resolveOrgId(req);
+    const orgId = await resolveOrgId(req);
     if (!orgId) return next(makeError('Organization context is required', 400, 'ORG_REQUIRED'));
     const deleted = await model.deleteParty(orgId, req.params.id);
     if (!deleted) return next(makeError('Party not found', 404, 'NOT_FOUND'));
@@ -170,7 +188,7 @@ async function deleteParty(req, res, next) {
 
 async function getBills(req, res, next) {
   try {
-    const orgId = resolveOrgId(req);
+    const orgId = await resolveOrgId(req);
     if (!orgId) return next(makeError('Organization context is required', 400, 'ORG_REQUIRED'));
     const data = await model.listBills(orgId, {
       partyId: req.query.party_id || null,
@@ -187,7 +205,7 @@ async function getBills(req, res, next) {
 
 async function createBill(req, res, next) {
   try {
-    const orgId = resolveOrgId(req);
+    const orgId = await resolveOrgId(req);
     if (!orgId) return next(makeError('Organization context is required', 400, 'ORG_REQUIRED'));
     if (!req.body?.party_id || !req.body?.bill_date) {
       return next(makeError('party_id and bill_date are required', 400, 'VALIDATION_ERROR'));
@@ -209,7 +227,7 @@ async function createBill(req, res, next) {
 
 async function updateBill(req, res, next) {
   try {
-    const orgId = resolveOrgId(req);
+    const orgId = await resolveOrgId(req);
     if (!orgId) return next(makeError('Organization context is required', 400, 'ORG_REQUIRED'));
     const prev = await model.getBillById(orgId, req.params.id);
     if (!prev) return next(makeError('Bill not found', 404, 'NOT_FOUND'));
@@ -231,7 +249,7 @@ async function updateBill(req, res, next) {
 
 async function deleteBill(req, res, next) {
   try {
-    const orgId = resolveOrgId(req);
+    const orgId = await resolveOrgId(req);
     if (!orgId) return next(makeError('Organization context is required', 400, 'ORG_REQUIRED'));
     const deleted = await model.deleteBill(orgId, req.params.id);
     if (!deleted) return next(makeError('Bill not found', 404, 'NOT_FOUND'));
@@ -251,7 +269,7 @@ async function deleteBill(req, res, next) {
 
 async function getReceipts(req, res, next) {
   try {
-    const orgId = resolveOrgId(req);
+    const orgId = await resolveOrgId(req);
     if (!orgId) return next(makeError('Organization context is required', 400, 'ORG_REQUIRED'));
     const data = await model.listReceipts(orgId, {
       partyId: req.query.party_id || null,
@@ -268,7 +286,7 @@ async function getReceipts(req, res, next) {
 
 async function createReceipt(req, res, next) {
   try {
-    const orgId = resolveOrgId(req);
+    const orgId = await resolveOrgId(req);
     if (!orgId) return next(makeError('Organization context is required', 400, 'ORG_REQUIRED'));
     if (!req.body?.bill_id || !req.body?.receipt_date) {
       return next(makeError('bill_id and receipt_date are required', 400, 'VALIDATION_ERROR'));
@@ -290,7 +308,7 @@ async function createReceipt(req, res, next) {
 
 async function updateReceipt(req, res, next) {
   try {
-    const orgId = resolveOrgId(req);
+    const orgId = await resolveOrgId(req);
     if (!orgId) return next(makeError('Organization context is required', 400, 'ORG_REQUIRED'));
     const prev = await model.getReceiptById(orgId, req.params.id);
     if (!prev) return next(makeError('Receipt not found', 404, 'NOT_FOUND'));
@@ -312,7 +330,7 @@ async function updateReceipt(req, res, next) {
 
 async function deleteReceipt(req, res, next) {
   try {
-    const orgId = resolveOrgId(req);
+    const orgId = await resolveOrgId(req);
     if (!orgId) return next(makeError('Organization context is required', 400, 'ORG_REQUIRED'));
     const deleted = await model.deleteReceipt(orgId, req.params.id);
     if (!deleted) return next(makeError('Receipt not found', 404, 'NOT_FOUND'));

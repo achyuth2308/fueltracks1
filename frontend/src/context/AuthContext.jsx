@@ -1,4 +1,4 @@
-import React, { createContext, useState, useEffect, useCallback, useContext } from 'react';
+import { createContext, useState, useEffect, useCallback, useContext } from 'react';
 import * as authApi from '../api/authApi';
 import { impersonateUser } from '../api/adminApi';
 import { setNoDataThresholdHours } from '../utils/markerUtils';
@@ -112,7 +112,7 @@ export const AuthProvider = ({ children }) => {
       const response = await authApi.login(identifier, password);
       if (response.success && response.data.accessToken) {
         sessionStorage.setItem('activeOrgName', response.data.user.orgName || '');
-      localStorage.setItem('token', response.data.accessToken);
+        localStorage.setItem('token', response.data.accessToken);
         const fromToken = userFromToken(response.data.accessToken);
         const userData = { ...fromToken, ...response.data.user, id: fromToken?.id || response.data.user?.id };
         if (userData.noDataMinutes !== undefined && userData.noDataMinutes !== null) {
@@ -137,16 +137,21 @@ export const AuthProvider = ({ children }) => {
   };
 
   const logout = async () => {
-    try { await authApi.logout(); } catch { }
+    try { await authApi.logout(); } catch { /* ignore logout request errors */ }
     // Read dealer context from sessionStorage (set when they logged in via a dealer link)
     const activeDealerParam = sessionStorage.getItem('activeDealerParam');
+    const activeDealerLoginPath = sessionStorage.getItem('activeDealerLoginPath');
     localStorage.removeItem('token');
     localStorage.removeItem('adminToken');
     localStorage.removeItem('lastDealerParam'); // cleanup old key
     sessionStorage.removeItem('activeDealerParam');
+    sessionStorage.removeItem('activeDealerLoginPath');
     setHasAdminSession(false);
     setUser(null);
-    if (activeDealerParam) {
+    if (activeDealerLoginPath && activeDealerLoginPath.startsWith('/')) {
+      // Redirect back to the exact path-based dealer login URL (e.g. /vts/public/login)
+      window.location.href = activeDealerLoginPath;
+    } else if (activeDealerParam) {
       // Redirect back to their specific dealer-branded login page
       window.location.href = `/login?dealer=${activeDealerParam}`;
     } else {
@@ -229,10 +234,10 @@ const fallbackAuth = {
   isAuthenticated: false,
   hasAdminSession: false,
   login: async () => ({ success: false, error: 'Auth initializing' }),
-  logout: async () => {},
+  logout: async () => { },
   impersonate: async () => ({ success: false }),
   restoreAdmin: async () => ({ success: false }),
-  refreshUser: async () => {}
+  refreshUser: async () => { }
 };
 
 export const useAuth = () => {
