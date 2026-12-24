@@ -2935,17 +2935,13 @@ const EditCalibratePage = () => {
         setVehicle(res.data);
       }
       setSuccess('Vehicle fuel configuration and calibration saved successfully.');
-      setShowSuccessModal(true);
-      setTimeout(() => {
-        navigate('/admin/vehicles');
-      }, 1500);
-
       setLiveModalConfig({
         tankCapacity: totalCapacity > 0 ? totalCapacity : (parseFloat(tank1Data.tankSize) || 0),
         fuelType: tank1Data.fuelType || 'LLS Fuel 1(Serial)',
         sensorType: sensorType || '',
         activeTank: 1
       });
+      setShowLiveFuelModal(true);
     } catch (err) {
       console.error('Calibration save error:', err);
       setError(err.response?.data?.error || err.message || 'Failed to save calibration.');
