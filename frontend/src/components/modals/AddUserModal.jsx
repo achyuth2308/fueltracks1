@@ -1072,7 +1072,6 @@ const AddUserModal = ({ isOpen, onClose, onSave, editingUser = null, orgs = [], 
               )}
             </div>
           ) : (
-          {/* Groups Section */}
           <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
             <div className="user-modal-groups-bar" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', paddingBottom: '6px', borderBottom: '1px solid #F1F5F9' }}>
               <label style={{ display: 'flex', alignItems: 'center', gap: '6px', cursor: 'pointer', fontSize: '12.5px', fontWeight: 600, color: '#111827' }}>
