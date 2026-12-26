@@ -1475,16 +1475,6 @@ const AdminController = {
         noDataMinutes = Math.max(1, Math.round((parseFloat(req.query.thresholdHours) || 0.5) * 60));
       }
 
-      const cacheKey = `admin:devices:${req.user.role}:${req.user.orgId}:${noDataMinutes}`;
-      if (redis) {
-        try {
-          const cached = await redis.get(cacheKey);
-          if (cached) {
-            return res.json({ success: true, data: JSON.parse(cached) });
-          }
-        } catch (_) { /* fail open */ }
-      }
-
       const cacheKey = `${req.user?.role || 'user'}:${req.user?.orgId || 'root'}:${noDataMinutes}`;
       const now = Date.now();
       const cached = AdminController._statsCache.get(cacheKey);
