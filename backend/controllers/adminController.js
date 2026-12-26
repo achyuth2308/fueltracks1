@@ -2026,11 +2026,24 @@ const AdminController = {
         [targetOrgId]
       );
 
+      // Also count licenses allocated to active child sub-dealers
+      const childAllocResult = await db.query(
+        `SELECT
+           COALESCE(SUM((device_limits->>'Starter')::int), 0) AS "Starter",
+           COALESCE(SUM((device_limits->>'Basic')::int), 0) AS "Basic",
+           COALESCE(SUM((device_limits->>'Advanced')::int), 0) AS "Advanced",
+           COALESCE(SUM((device_limits->>'Premium')::int), 0) AS "Premium"
+         FROM organizations
+         WHERE parent_id = $1 AND is_active IS NOT FALSE`,
+        [targetOrgId]
+      );
+      const childAlloc = childAllocResult.rows[0] || {};
+
       const used = {
-        Starter: parseInt(usedResult.rows[0]?.Starter || 0, 10),
-        Basic: parseInt(usedResult.rows[0]?.Basic || 0, 10),
-        Advanced: parseInt(usedResult.rows[0]?.Advanced || 0, 10),
-        Premium: parseInt(usedResult.rows[0]?.Premium || 0, 10),
+        Starter: parseInt(usedResult.rows[0]?.Starter || 0, 10) + parseInt(childAlloc.Starter || 0, 10),
+        Basic: parseInt(usedResult.rows[0]?.Basic || 0, 10) + parseInt(childAlloc.Basic || 0, 10),
+        Advanced: parseInt(usedResult.rows[0]?.Advanced || 0, 10) + parseInt(childAlloc.Advanced || 0, 10),
+        Premium: parseInt(usedResult.rows[0]?.Premium || 0, 10) + parseInt(childAlloc.Premium || 0, 10),
       };
 
       const available = {
