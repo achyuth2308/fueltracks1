@@ -6,8 +6,10 @@ import {
 } from 'lucide-react';
 import * as vehicleApi from '../../api/vehicleApi';
 import * as adminApi from '../../api/adminApi';
+import { useAuth } from '../../hooks/useAuth';
+import { useSocket } from '../../hooks/useSocket';
 import { expandScientificNotation } from '../../utils/formatUtils';
-import { getVehicleLicenseTier } from '../../utils/licenseUtils';
+import { getVehicleLicenseTier, LICENSE_TIER_PREFIXES } from '../../utils/licenseUtils';
 import ComboboxInput from '../../components/ui/ComboboxInput';
 
 // FuelTracks Design System Theme Tokens
@@ -57,7 +59,7 @@ const InputField = ({ label, type = "text", value, onChange, disabled, placehold
   </div>
 );
 
-const SelectField = ({ label, value, onChange, options, placeholder = "-- Select --" }) => {
+const SelectField = ({ label, value, onChange, options, placeholder = "-- Select --", disabled = false }) => {
   const [isOpen, setIsOpen] = useState(false);
   const [search, setSearch] = useState('');
   const containerRef = useRef(null);
@@ -101,17 +103,18 @@ const SelectField = ({ label, value, onChange, options, placeholder = "-- Select
 
       {/* Trigger Button */}
       <div
-        onClick={() => setIsOpen(!isOpen)}
+        onClick={() => { if (!disabled) setIsOpen(!isOpen); }}
         style={{
           ...inputBaseStyle,
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
-          cursor: 'pointer',
+          cursor: disabled ? 'not-allowed' : 'pointer',
           userSelect: 'none',
           borderColor: isOpen ? '#f97316' : '#cbd5e1',
           boxShadow: isOpen ? '0 0 0 3px rgba(249, 115, 22, 0.15)' : 'none',
-          background: '#ffffff'
+          background: disabled ? '#f1f5f9' : '#ffffff',
+          opacity: disabled ? 0.85 : 1
         }}
       >
         <span style={{
@@ -439,6 +442,12 @@ const EditVehiclePage = () => {
   const { id } = useParams();
   const navigate = useNavigate();
   const isEditing = Boolean(id);
+  const { user } = useAuth();
+  const isSuperAdmin = user?.role === 'superadmin';
+  const { socket, connected, joinVehicleRoom, leaveVehicleRoom } = useSocket();
+  const initialOdoBaselineRef = useRef('0');
+  const initialOdoSnapshotRef = useRef('0');
+  const isOdoEditedRef = useRef(false);
 
   const handleGoBack = () => {
     if (window.history.length > 1) {
@@ -658,6 +667,7 @@ const EditVehiclePage = () => {
       onboardDate: '',
       licenceId: '',
       licenceNo: '',
+      licenceType: '',
       // Fuel Sensor Details
       fuelMode: 'Auto Calibrate',
       sensorCount: '1',
@@ -779,7 +789,12 @@ const EditVehiclePage = () => {
               telecomOperator: meta.telecomOperator || 'AIRCEL',
               installationDate: meta.installationDate || meta.installedDate || (v.licence_issued_date ? new Date(v.licence_issued_date).toISOString().split('T')[0] : (meta.licenceIssuedDate ? new Date(meta.licenceIssuedDate).toISOString().split('T')[0] : '')),
               onboardDate: meta.onboardDate || meta.onboardingDate || (v.created_at ? new Date(v.created_at).toISOString().split('T')[0] : ''),
-              licenceId: meta.licenceId || meta.licenceNo || v.licenceId || v.licence_no || '',
+              licenceId: v.licenceId || v.licence_id || meta.licenceId || meta.licenceNo || '',
+              licenceType: (() => {
+                const licIdVal = v.licenceId || v.licence_id || meta.licenceId || meta.licenceNo || '';
+                const tier = getVehicleLicenseTier({ ...v, licenceId: licIdVal, metadata: meta });
+                return tier && tier !== 'Other' ? tier : '';
+              })(),
               // Fuel Sensor Details
               fuelMode: meta.fuelMode || 'Auto Calibrate',
               sensorCount: meta.sensorCount || '1',
@@ -806,7 +821,18 @@ const EditVehiclePage = () => {
               secondaryEngine: meta.secondaryEngine || 'Digital Input 2',
               engineOnStatus: meta.engineOnStatus || meta.engineOn || 'Ignition',
               vehicleVoltage: meta.vehicleVoltage || meta.batteryVoltage || '',
-              odometerReading: meta.odometerReading || meta.odoDistance || '0',
+              odometerReading: (() => {
+                const storedBase = meta.odometerReading || meta.odoDistance || '0';
+                const storedSnap = meta.odometerSnapshot || '0';
+                initialOdoBaselineRef.current = storedBase;
+                initialOdoSnapshotRef.current = storedSnap;
+                isOdoEditedRef.current = false;
+                const liveOdo = Number(v.current_odometer);
+                if (Number.isFinite(liveOdo) && liveOdo > 0) {
+                  return String(Math.round(liveOdo));
+                }
+                return storedBase;
+              })(),
               odometerSnapshot: meta.odometerSnapshot || '0',
               overSpeedLimit: meta.overSpeedLimit || '60',
               expectedMileage: meta.expectedMileage || '0',
@@ -841,6 +867,30 @@ const EditVehiclePage = () => {
     }
   }, [id, isEditing]);
 
+  // Keep displayed Odometer Reading synced live with incoming packets while page is open (unless admin edits it)
+  useEffect(() => {
+    if (!isEditing || !socket || !connected || !id) return;
+    joinVehicleRoom(id);
+    const handleLiveOdo = (data) => {
+      if (data?.vehicleId !== id || isOdoEditedRef.current) return;
+      if (data.odometer !== undefined && data.odometer !== null && !Number.isNaN(Number(data.odometer))) {
+        const nextOdo = String(Math.round(Number(data.odometer)));
+        setForm(prev => (
+          prev.metadata.odometerReading === nextOdo
+            ? prev
+            : { ...prev, metadata: { ...prev.metadata, odometerReading: nextOdo } }
+        ));
+      }
+    };
+    socket.on('location:update', handleLiveOdo);
+    socket.on('fleet:update', handleLiveOdo);
+    return () => {
+      socket.off('location:update', handleLiveOdo);
+      socket.off('fleet:update', handleLiveOdo);
+      leaveVehicleRoom(id);
+    };
+  }, [isEditing, socket, connected, id, joinVehicleRoom, leaveVehicleRoom]);
+
   const updateField = (field, value) => setForm(prev => ({ ...prev, [field]: value }));
   const updateMeta = (field, value) => setForm(prev => ({ ...prev, metadata: { ...prev.metadata, [field]: value } }));
 
@@ -871,6 +921,10 @@ const EditVehiclePage = () => {
         licenceExpireDate: form.licenceExpireDate,
         driverName: form.metadata.driverName || form.driverName,
         driverPhone: form.metadata.driverPhone || form.driverPhone,
+        ...(isSuperAdmin ? {
+          licenceType: form.metadata.licenceType || undefined,
+          licenceId: form.metadata.licenceId || undefined,
+        } : {}),
         metadata: {
           ...form.metadata,
           vehicleCategory: form.metadata.vehicleCategory || 'moving',
@@ -883,10 +937,20 @@ const EditVehiclePage = () => {
           sim2: form.metadata.sim2 || '',
           gpsSimNo2: form.metadata.sim2 || '',
           licenceId: form.metadata.licenceId,
+          licenceType: form.metadata.licenceType,
           licenceIssuedDate: form.licenceIssuedDate,
           licenceExpireDate: form.licenceExpireDate,
           driverName: form.metadata.driverName || form.driverName,
-          driverPhone: form.metadata.driverPhone || form.driverPhone
+          driverPhone: form.metadata.driverPhone || form.driverPhone,
+          ...(isEditing && !isOdoEditedRef.current
+            ? {
+                odometerReading: initialOdoBaselineRef.current,
+                odometerSnapshot: initialOdoSnapshotRef.current,
+              }
+            : {
+                odometerReading: form.metadata.odometerReading,
+                ...(isEditing ? { odometerEdited: true } : {}),
+              })
         }
       };
 
@@ -1612,10 +1676,53 @@ const EditVehiclePage = () => {
             onFocus={() => setFocusedField('licIss')}
             onBlur={() => setFocusedField(null)}
           />
+          <SelectField
+            label={isSuperAdmin ? 'Licence Type' : 'Licence Type (Super Admin Only)'}
+            value={form.metadata.licenceType || (getVehicleLicenseTier(form) !== 'Other' ? getVehicleLicenseTier(form) : '')}
+            disabled={!isSuperAdmin}
+            options={[
+              { value: 'Standard', label: 'Standard (BC)' },
+              { value: 'Standard Pro', label: 'Standard Pro / Starter (ST)' },
+              { value: 'Advanced', label: 'Advanced (AD)' },
+              { value: 'Premium', label: 'Premium (EN)' },
+            ]}
+            placeholder="-- Select Licence Type --"
+            onChange={e => {
+              if (!isSuperAdmin) return;
+              const val = e?.target?.value ?? e;
+              if (!val || typeof val !== 'string') return;
+              const nextPrefix = LICENSE_TIER_PREFIXES[val] || 'ST';
+              setForm(prev => {
+                const curId = String(prev.metadata.licenceId || '').trim();
+                let nextId = curId;
+                const match = curId.match(/^(BC|ST|AD|EN|PR)(.+)$/i);
+                if (match && match[2]) {
+                  nextId = `${nextPrefix}${match[2].toUpperCase()}`;
+                } else if (curId && !/^(BC|ST|AD|EN|PR)$/i.test(curId)) {
+                  nextId = `${nextPrefix}${curId.toUpperCase()}`;
+                } else {
+                  nextId = `${nextPrefix}${Date.now().toString(36).toUpperCase()}${Math.random().toString(36).substring(2, 6).toUpperCase()}`;
+                }
+                return {
+                  ...prev,
+                  metadata: {
+                    ...prev.metadata,
+                    licenceType: val,
+                    licenceId: nextId,
+                    licenceNo: nextId,
+                  }
+                };
+              });
+            }}
+          />
           <InputField
             label="Licence"
             value={form.metadata.licenceId}
-            onChange={e => updateMeta('licenceId', e.target.value)}
+            disabled={!isSuperAdmin}
+            onChange={e => {
+              if (!isSuperAdmin) return;
+              updateMeta('licenceId', e.target.value);
+            }}
             placeholder="Licence ID"
             focused={focusedField === 'lic'}
             onFocus={() => setFocusedField('lic')}
@@ -1841,7 +1948,10 @@ const EditVehiclePage = () => {
             label="Odometer Reading"
             type="number"
             value={form.metadata.odometerReading}
-            onChange={e => updateMeta('odometerReading', e.target.value)}
+            onChange={e => {
+              isOdoEditedRef.current = true;
+              updateMeta('odometerReading', e.target.value);
+            }}
             placeholder="0"
             focused={focusedField === 'odoRead'}
             onFocus={() => setFocusedField('odoRead')}

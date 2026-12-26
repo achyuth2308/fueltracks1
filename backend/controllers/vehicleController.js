@@ -24,6 +24,7 @@ const {
   invalidateVehicleLicenseCaches,
   emitVehicleLicenseChange,
 } = require('../utils/licenseExpiry');
+const { resolveLicenseTierUpdate } = require('../utils/licenseTier');
 
 async function guardExpiredVehicleForCustomer(req, res, vehicleIdOrRecord) {
   if (!isRoleSubjectToLicenseBlock(req.user?.role)) return null;
@@ -245,6 +246,35 @@ const VehicleController = {
 
       // Prepare final metadata and initialize odometerSnapshot
       let finalMetadata = metadata ? { ...metadata } : {};
+      const licenseUpdate = resolveLicenseTierUpdate({
+        userRole: req.user.role,
+        oldLicenceId: oldVehicle.licence_id || oldVehicle.licenceId || oldVehicle.metadata?.licenceId || oldVehicle.metadata?.licenceNo,
+        oldMetadata: oldVehicle.metadata,
+        requestedLicenceType: licenceType ?? metadata?.licenceType,
+        requestedLicenceId: licenceId !== undefined ? licenceId : metadata?.licenceId,
+      });
+
+      if (licenseUpdate.forbidden) {
+        return res.status(403).json({
+          success: false,
+          error: licenseUpdate.error,
+          code: 'FORBIDDEN'
+        });
+      }
+
+      if (licenseUpdate.changed) {
+        finalMetadata.licenceType = licenseUpdate.nextTier;
+        finalMetadata.licenceId = licenseUpdate.nextLicenceId;
+        finalMetadata.licenceNo = licenseUpdate.nextLicenceId;
+      } else if (req.user.role !== 'superadmin') {
+        if (oldVehicle.metadata?.licenceType !== undefined) {
+          finalMetadata.licenceType = oldVehicle.metadata.licenceType;
+        }
+        const existingLicId = oldVehicle.licence_id || oldVehicle.licenceId || oldVehicle.metadata?.licenceId;
+        if (existingLicId) {
+          finalMetadata.licenceId = existingLicId;
+        }
+      }
       if (finalMetadata.engineOnStatus) {
         finalMetadata.engineOn = finalMetadata.engineOnStatus;
       } else if (finalMetadata.engineOn) {
@@ -340,7 +370,7 @@ const VehicleController = {
   async updateVehicle(req, res, next) {
     try {
       const { id } = req.params;
-      const { name, plate, model, driverName, driverPhone, isActive, orgId, groupIds, serverName, gpsSimNo, deviceVersion, timezone, apn, licenceIssuedDate, licenceExpireDate, metadata, category, isSandMining } = req.body;
+      const { name, plate, model, driverName, driverPhone, isActive, orgId, groupIds, serverName, gpsSimNo, deviceVersion, timezone, apn, licenceIssuedDate, licenceExpireDate, licenceType, licenceId, metadata, category, isSandMining } = req.body;
 
       if (!name || name.trim() === '') {
         return res.status(400).json({
@@ -412,6 +442,8 @@ const VehicleController = {
         isActive: oldVehicle.is_active,
         serverName: oldVehicle.server_name,
         gpsSimNo: oldVehicle.gps_sim_no,
+        licenceId: oldVehicle.licence_id || oldVehicle.licenceId || oldVehicle.metadata?.licenceId || null,
+        licenceType: oldVehicle.metadata?.licenceType || null,
         metadata: oldVehicle.metadata,
         category: oldVehicle.category,
         groupNames: oldGroupNames
@@ -421,6 +453,35 @@ const VehicleController = {
       // compute: displayed_odo = baseline + (current_gps_odo - snapshot_gps_odo)
       // Synchronize engineOn / engineOnStatus and batteryVoltage / vehicleVoltage
       let finalMetadata = metadata ? { ...metadata } : {};
+      const licenseUpdate = resolveLicenseTierUpdate({
+        userRole: req.user.role,
+        oldLicenceId: oldVehicle.licence_id || oldVehicle.licenceId || oldVehicle.metadata?.licenceId || oldVehicle.metadata?.licenceNo,
+        oldMetadata: oldVehicle.metadata,
+        requestedLicenceType: licenceType ?? metadata?.licenceType,
+        requestedLicenceId: licenceId !== undefined ? licenceId : metadata?.licenceId,
+      });
+
+      if (licenseUpdate.forbidden) {
+        return res.status(403).json({
+          success: false,
+          error: licenseUpdate.error,
+          code: 'FORBIDDEN'
+        });
+      }
+
+      if (licenseUpdate.changed) {
+        finalMetadata.licenceType = licenseUpdate.nextTier;
+        finalMetadata.licenceId = licenseUpdate.nextLicenceId;
+        finalMetadata.licenceNo = licenseUpdate.nextLicenceId;
+      } else if (req.user.role !== 'superadmin') {
+        if (oldVehicle.metadata?.licenceType !== undefined) {
+          finalMetadata.licenceType = oldVehicle.metadata.licenceType;
+        }
+        const existingLicId = oldVehicle.licence_id || oldVehicle.licenceId || oldVehicle.metadata?.licenceId;
+        if (existingLicId) {
+          finalMetadata.licenceId = existingLicId;
+        }
+      }
       if (finalMetadata.engineOnStatus) {
         finalMetadata.engineOn = finalMetadata.engineOnStatus;
       } else if (finalMetadata.engineOn) {
@@ -432,14 +493,19 @@ const VehicleController = {
         finalMetadata.vehicleVoltage = finalMetadata.batteryVoltage;
       }
 
+      const odometerEditedFlag = Boolean(finalMetadata.odometerEdited);
+      if ('odometerEdited' in finalMetadata) {
+        delete finalMetadata.odometerEdited;
+      }
+
       if (metadata && metadata.odometerReading !== undefined) {
         const oldBaseline = String(oldVehicle.metadata?.odometerReading || '0');
         const newBaseline = String(metadata.odometerReading || '0');
         const oldSnapshot = String(oldVehicle.metadata?.odometerSnapshot || '0');
         const hasPositiveBaseline = parseFloat(newBaseline) > 0;
 
-        // Snapshot if baseline changed, or if baseline > 0 but snapshot was 0/missing
-        if (oldBaseline !== newBaseline || (hasPositiveBaseline && (oldSnapshot === '0' || !oldSnapshot))) {
+        // Snapshot if baseline changed, user explicitly edited odometer, or baseline > 0 but snapshot was 0/missing
+        if (odometerEditedFlag || oldBaseline !== newBaseline || (hasPositiveBaseline && (oldSnapshot === '0' || !oldSnapshot))) {
           // Fetch current GPS device odometer from vehicle_latest_state
           // Prefer today_start_odometer (more stable) over raw odometer (can be 0 if device never sent CAN odo)
           const vls = await db.query(
@@ -504,6 +570,28 @@ const VehicleController = {
         isSandMining
       });
 
+      // Sync devices.licence_id when Super Admin updates license type / ID
+      if (licenseUpdate.changed && licenseUpdate.nextLicenceId) {
+        let updatedDev = { rowCount: 0 };
+        if (oldVehicle.imei) {
+          updatedDev = await db.query(
+            `UPDATE devices SET licence_id = $1 WHERE device_id = $2`,
+            [licenseUpdate.nextLicenceId, oldVehicle.imei]
+          );
+        }
+        if (updatedDev.rowCount === 0) {
+          await db.query(
+            `UPDATE devices SET licence_id = $1 WHERE vehicle_id = $2`,
+            [licenseUpdate.nextLicenceId, id]
+          );
+        }
+        try {
+          await redis.del('admin:dealers:list');
+          await redis.del('vehicles:all');
+          await redis.del(`vehicle:obj:${id}`);
+        } catch (_) {}
+      }
+
       // Sync device_type in devices table to match the updated deviceVersion
       // (The vehicle list reads device_type from the devices table via JOIN)
       if (deviceVersion !== undefined && oldVehicle.imei) {
@@ -550,12 +638,23 @@ const VehicleController = {
       });
 
       const io = req.app?.get('io');
-      if (io && licenceExpireDate !== undefined) {
+      const odoChanged = odometerEditedFlag || (metadata?.odometerReading !== undefined && String(oldVehicle.metadata?.odometerReading || '0') !== String(finalMetadata.odometerReading || '0'));
+      if (io && (licenceExpireDate !== undefined || odoChanged)) {
         try {
           const freshVehicle = await VehicleModel.findById(id);
-          await emitVehicleLicenseChange(io, freshVehicle || updated);
+          if (licenceExpireDate !== undefined) {
+            await emitVehicleLicenseChange(io, freshVehicle || updated);
+          }
+          if (odoChanged && freshVehicle) {
+            const odoPayload = { vehicleId: id, odometer: freshVehicle.current_odometer };
+            io.to(`vehicle:${id}`).emit('location:update', odoPayload);
+            io.to(`org:${freshVehicle.org_id}`).emit('fleet:update', odoPayload);
+            if (!isVehicleLicenseExpired(freshVehicle)) {
+              io.to(`customer:vehicle:${id}`).emit('location:update', odoPayload);
+            }
+          }
         } catch (socketErr) {
-          console.warn('[SOCKET] Failed to broadcast license update:', socketErr.message);
+          console.warn('[SOCKET] Failed to broadcast vehicle update:', socketErr.message);
         }
       }
 
@@ -577,6 +676,8 @@ const VehicleController = {
         isActive: updated.is_active !== undefined ? updated.is_active : isActive,
         serverName: updated.server_name !== undefined ? updated.server_name : serverName,
         gpsSimNo: updated.gps_sim_no !== undefined ? updated.gps_sim_no : gpsSimNo,
+        licenceId: licenseUpdate.changed ? licenseUpdate.nextLicenceId : oldData.licenceId,
+        licenceType: licenseUpdate.changed ? licenseUpdate.nextTier : oldData.licenceType,
         metadata: updated.metadata !== undefined ? updated.metadata : metadata,
         groupNames: finalGroupNames
       };

@@ -1909,6 +1909,9 @@ async function start(io) {
               [JSON.stringify(String(finalOdometer)), vehicleId]
             ).catch(err => console.error(`[SUBSCRIBER] Failed to auto-persist odometerSnapshot for vehicle ${vehicleId}:`, err.message));
 
+            if (imei) {
+              redis.del(`vehicle:imei:${imei}`).catch(() => {});
+            }
             if (!vehicle.metadata) vehicle.metadata = {};
             vehicle.metadata.odometerSnapshot = String(finalOdometer);
           }

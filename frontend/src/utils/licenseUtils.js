@@ -16,8 +16,12 @@ export const getVehicleLicenseTier = (v) => {
   if (!v) return 'Other';
   const meta = v.metadata || {};
 
-  // 1. Explicit licenceType check (case-insensitive)
-  const explicitType = (meta.licenceType || v.licenceType || v.licence_type || '').trim().toLowerCase();
+  // 1. Explicit licenceType check (case-insensitive, safe against non-string values)
+  const rawExplicit = meta.licenceType || v.licenceType || v.licence_type || '';
+  const explicitType = (typeof rawExplicit === 'string'
+    ? rawExplicit
+    : String(rawExplicit?.target?.value ?? '')
+  ).trim().toLowerCase();
   if (
     explicitType === 'standard pro' ||
     explicitType === 'starter' ||

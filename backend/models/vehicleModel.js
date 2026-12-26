@@ -190,7 +190,7 @@ const VehicleModel = {
     const result = await db.query(
       `SELECT v.*, v.metadata,
               o.name as org_name,
-              d.device_type, d.licence_id,
+              d.device_type, d.licence_id, d.licence_id as "licenceId",
               vls.lat, vls.lng, vls.speed as current_speed,
               COALESCE((SELECT s.level_litres FROM obd_fuel_states s JOIN obd_fuel_configs c ON c.vehicle_id = s.vehicle_id AND c.enabled = TRUE WHERE s.vehicle_id = v.id), vls.fuel, vfs.current_fuel) as current_fuel,
               COALESCE(vfc.tank_capacity, NULL) as manual_tank_capacity,
