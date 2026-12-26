@@ -7,7 +7,13 @@ export const getVehicles = async (params = {}) => {
 export const fetchVehicles = getVehicles;
 
 export const getTodayMetrics = async () => {
-  const response = await axiosInstance.get('/api/vehicles/today-metrics');
+  if (getTodayMetrics._cache && (Date.now() - getTodayMetrics._cacheTs) < 3000) return getTodayMetrics._cache;
+  if (!getTodayMetrics._inflight) {
+    getTodayMetrics._inflight = axiosInstance.get('/api/vehicles/today-metrics')
+      .then((r) => { getTodayMetrics._cache = r.data; getTodayMetrics._cacheTs = Date.now(); return r; })
+      .finally(() => { getTodayMetrics._inflight = null; });
+  }
+  const response = await getTodayMetrics._inflight;
   return response.data;
 };
 
