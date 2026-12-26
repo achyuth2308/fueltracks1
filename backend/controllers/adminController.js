@@ -22,6 +22,70 @@ const {
 
 const ROOT_PLATFORM_ORG_ID = 'a0000000-0000-0000-0000-000000000001';
 
+const QUOTA_TIER_LABELS = {
+  Basic: 'Standard',
+  Starter: 'Standard Pro',
+  Advanced: 'Advanced',
+  Premium: 'Premium',
+};
+
+/**
+ * Ensures a parent dealer cannot allocate more licenses to sub-dealers than
+ * their own remaining pool: parentLimit - ownDirectDevices - sum(otherChildLimits).
+ */
+async function validateParentDealerQuota(parentOrgId, targetChildOrgId, requestedLimits) {
+  if (!parentOrgId || !requestedLimits || typeof requestedLimits !== 'object') {
+    return { ok: true };
+  }
+
+  const parentRes = await db.query(
+    `SELECT device_limits FROM organizations WHERE id = $1`,
+    [parentOrgId]
+  );
+  const parentLimits = parentRes.rows[0]?.device_limits || { Starter: 0, Basic: 0, Advanced: 0, Premium: 0 };
+
+  const ownUsedRes = await db.query(
+    `SELECT
+       COUNT(*) FILTER (WHERE licence_id LIKE 'ST%') AS "Starter",
+       COUNT(*) FILTER (WHERE licence_id LIKE 'BC%') AS "Basic",
+       COUNT(*) FILTER (WHERE licence_id LIKE 'AD%') AS "Advanced",
+       COUNT(*) FILTER (WHERE licence_id LIKE 'EN%') AS "Premium"
+     FROM devices
+     WHERE org_id = $1`,
+    [parentOrgId]
+  );
+  const ownUsed = ownUsedRes.rows[0] || {};
+
+  const childAllocRes = await db.query(
+    `SELECT
+       COALESCE(SUM((device_limits->>'Starter')::int), 0) AS "Starter",
+       COALESCE(SUM((device_limits->>'Basic')::int), 0) AS "Basic",
+       COALESCE(SUM((device_limits->>'Advanced')::int), 0) AS "Advanced",
+       COALESCE(SUM((device_limits->>'Premium')::int), 0) AS "Premium"
+     FROM organizations
+     WHERE parent_id = $1
+       AND is_active IS NOT FALSE
+       AND ($2::text IS NULL OR id::text != $2::text)`,
+    [parentOrgId, targetChildOrgId ? String(targetChildOrgId) : null]
+  );
+  const otherChildren = childAllocRes.rows[0] || {};
+
+  for (const tier of ['Basic', 'Starter', 'Advanced', 'Premium']) {
+    const requested = Math.max(0, parseInt(requestedLimits[tier] || 0, 10));
+    const parentLimit = parseInt(parentLimits[tier] || 0, 10);
+    const usedByParent = parseInt(ownUsed[tier] || 0, 10);
+    const usedByOthers = parseInt(otherChildren[tier] || 0, 10);
+    const available = Math.max(0, parentLimit - usedByParent - usedByOthers);
+    if (requested > available) {
+      return {
+        ok: false,
+        error: `Insufficient ${QUOTA_TIER_LABELS[tier]} licenses. Available in your quota: ${available}, requested: ${requested}.`
+      };
+    }
+  }
+  return { ok: true };
+}
+
 /**
  * Transactional cascade: move selected customer users (plus their groups, vehicles,
  * and devices) into a dealer's organization, and move any unchecked users back to the
@@ -558,10 +622,28 @@ const AdminController = {
             code: 'FORBIDDEN'
           });
         }
+        // Validate parent dealer's available quota before creating org/user
+        if (role === 'dealer' && deviceLimits && typeof deviceLimits === 'object') {
+          const explicitOrg = (orgId && typeof orgId === 'string' && orgId.trim() && orgId !== 'auto' && orgId.trim() !== ROOT_PLATFORM_ORG_ID) ? orgId.trim() : null;
+          if (explicitOrg && explicitOrg === req.user.orgId) {
+            return res.status(403).json({
+              success: false,
+              error: 'Dealers can only assign licenses to their sub-dealers, not their own organization.',
+              code: 'FORBIDDEN'
+            });
+          }
+          const quotaCheck = await validateParentDealerQuota(req.user.orgId, explicitOrg, deviceLimits);
+          if (!quotaCheck.ok) {
+            return res.status(400).json({
+              success: false,
+              error: quotaCheck.error,
+              code: 'INSUFFICIENT_QUOTA'
+            });
+          }
+        }
       }
 
       // Check if an existing org was explicitly provided (ignoring root platform org):
-      const ROOT_PLATFORM_ORG_ID = 'a0000000-0000-0000-0000-000000000001';
       let targetOrgId = (orgId && typeof orgId === 'string' && orgId.trim() && orgId !== 'auto' && orgId.trim() !== ROOT_PLATFORM_ORG_ID) ? orgId.trim() : null;
 
       // If NO organization was chosen (empty, null, 'auto', or root org) OR a newOrgName was explicitly provided:
@@ -618,6 +700,14 @@ const AdminController = {
         }
       }
 
+      if (req.user.role !== 'superadmin' && targetOrgId === req.user.orgId && ((deviceLimits && typeof deviceLimits === 'object') || req.body.dealerValidityDays)) {
+        return res.status(403).json({
+          success: false,
+          error: 'Dealers can only assign licenses to their sub-dealers, not their own organization.',
+          code: 'FORBIDDEN'
+        });
+      }
+
       const salt = await bcrypt.genSalt(10);
       const hashedPassword = await bcrypt.hash(password, salt);
 
@@ -634,7 +724,15 @@ const AdminController = {
       });
 
       // Persist dealer device limits / quota if provided
+      // Non-superadmins (dealers) may only set limits for child/sub-dealer orgs, never their own org
       if (role === 'dealer' && deviceLimits && typeof deviceLimits === 'object' && targetOrgId) {
+        if (req.user.role !== 'superadmin' && targetOrgId === req.user.orgId) {
+          return res.status(403).json({
+            success: false,
+            error: 'Dealers can only assign licenses to their sub-dealers, not their own organization.',
+            code: 'FORBIDDEN'
+          });
+        }
         const sanitizedLimits = {
           Starter: Math.max(0, parseInt(deviceLimits.Starter || 0, 10)),
           Basic: Math.max(0, parseInt(deviceLimits.Basic || 0, 10)),
@@ -647,8 +745,8 @@ const AdminController = {
         );
       }
 
-      // Persist dealer validity duration (days) if provided
-      if (role === 'dealer' && req.body.dealerValidityDays) {
+      // Persist dealer validity duration (days) if provided (only superadmin or child org)
+      if (role === 'dealer' && req.body.dealerValidityDays && (req.user.role === 'superadmin' || targetOrgId !== req.user.orgId)) {
         const days = Math.max(1, parseInt(req.body.dealerValidityDays, 10));
         if (!Number.isNaN(days)) {
           const expiresAt = new Date(Date.now() + days * 86400000).toISOString();
@@ -756,12 +854,39 @@ const AdminController = {
             code: 'FORBIDDEN'
           });
         }
+        if (user.id === req.user.userId || (user.role === 'dealer' && user.org_id === req.user.orgId)) {
+          return res.status(403).json({
+            success: false,
+            error: 'This dealer account is managed by Super Admin and cannot be modified.',
+            code: 'FORBIDDEN'
+          });
+        }
         if (role === 'superadmin') {
           return res.status(403).json({
             success: false,
             error: 'Dealers cannot elevate users to superadmin.',
             code: 'FORBIDDEN'
           });
+        }
+        // Dealers can only assign licenses/validity to child sub-dealers, never their own account or own org
+        if ((deviceLimits !== undefined && deviceLimits !== null) || req.body.dealerValidityDays !== undefined) {
+          if (!userOrg || userOrg.parent_id !== req.user.orgId || user.id === req.user.userId) {
+            return res.status(403).json({
+              success: false,
+              error: 'Dealers can only assign licenses to their sub-dealers, not their own account.',
+              code: 'FORBIDDEN'
+            });
+          }
+          if (deviceLimits && typeof deviceLimits === 'object') {
+            const quotaCheck = await validateParentDealerQuota(req.user.orgId, user.org_id, deviceLimits);
+            if (!quotaCheck.ok) {
+              return res.status(400).json({
+                success: false,
+                error: quotaCheck.error,
+                code: 'INSUFFICIENT_QUOTA'
+              });
+            }
+          }
         }
       }
 
@@ -1032,6 +1157,13 @@ const AdminController = {
           return res.status(403).json({
             success: false,
             error: 'Access denied.',
+            code: 'FORBIDDEN'
+          });
+        }
+        if (user.id === req.user.userId || (user.role === 'dealer' && user.org_id === req.user.orgId)) {
+          return res.status(403).json({
+            success: false,
+            error: 'This dealer account is managed by Super Admin and cannot be deleted.',
             code: 'FORBIDDEN'
           });
         }
@@ -1769,6 +1901,13 @@ const AdminController = {
             code: 'FORBIDDEN'
           });
         }
+        if (user.id === req.user.userId || (user.role === 'dealer' && user.org_id === req.user.orgId)) {
+          return res.status(403).json({
+            success: false,
+            error: 'This dealer account is managed by Super Admin and cannot be switched into.',
+            code: 'FORBIDDEN'
+          });
+        }
       }
 
       const user = await UserModel.findById(id);
@@ -1933,6 +2072,17 @@ const AdminController = {
         Advanced: Math.max(0, parseInt(deviceLimits.Advanced || 0, 10)),
         Premium: Math.max(0, parseInt(deviceLimits.Premium || 0, 10)),
       };
+
+      if (req.user.role !== 'superadmin') {
+        const quotaCheck = await validateParentDealerQuota(req.user.orgId, id, sanitized);
+        if (!quotaCheck.ok) {
+          return res.status(400).json({
+            success: false,
+            error: quotaCheck.error,
+            code: 'INSUFFICIENT_QUOTA'
+          });
+        }
+      }
 
       const result = await db.query(
         `UPDATE organizations SET device_limits = $1::jsonb, updated_at = NOW() WHERE id = $2 RETURNING id, name, device_limits`,
