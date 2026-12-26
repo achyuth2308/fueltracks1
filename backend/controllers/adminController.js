@@ -187,7 +187,19 @@ const AdminController = {
   // ============================================================
   async getAllOrgs(req, res, next) {
     try {
+      const cacheKey = `admin:orgs:${req.user.role}:${req.user.orgId}`;
+      if (redis) {
+        try {
+          const cached = await redis.get(cacheKey);
+          if (cached) {
+            return res.status(200).json({ success: true, data: JSON.parse(cached) });
+          }
+        } catch (_) { /* fail open */ }
+      }
       const orgs = await OrgModel.findAll(req.user.orgId, req.user.role);
+      if (redis) {
+        try { await redis.set(cacheKey, JSON.stringify(orgs), 'EX', 20); } catch (_) { /* fail open */ }
+      }
       res.status(200).json({
         success: true,
         data: orgs
@@ -1223,7 +1235,19 @@ const AdminController = {
   // ============================================================
   async getAllGroups(req, res, next) {
     try {
+      const cacheKey = `admin:groups:${req.user.role}:${req.user.orgId}:${req.user.userId}`;
+      if (redis) {
+        try {
+          const cached = await redis.get(cacheKey);
+          if (cached) {
+            return res.status(200).json({ success: true, data: JSON.parse(cached) });
+          }
+        } catch (_) { /* fail open */ }
+      }
       const groups = await GroupModel.findAll(req.user.orgId, req.user.role, req.user.userId);
+      if (redis) {
+        try { await redis.set(cacheKey, JSON.stringify(groups), 'EX', 10); } catch (_) { /* fail open */ }
+      }
       res.status(200).json({
         success: true,
         data: groups

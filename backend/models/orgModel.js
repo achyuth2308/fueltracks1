@@ -78,52 +78,89 @@ const OrgModel = {
     }
 
     const query = `
+      WITH primary_users AS (
+        SELECT DISTINCT ON (org_id) org_id, name, phone, email
+        FROM users
+        ORDER BY org_id, created_at ASC
+      ),
+      user_counts AS (
+        SELECT org_id,
+               COUNT(*) FILTER (WHERE is_active = TRUE)::int AS user_count,
+               COUNT(*) FILTER (WHERE role = 'superadmin')::int AS superadmin_count
+        FROM users
+        GROUP BY org_id
+      ),
+      vehicle_counts AS (
+        SELECT org_id, COUNT(DISTINCT v_id)::int AS vehicle_count
+        FROM (
+          SELECT org_id, id AS v_id FROM vehicles WHERE is_active = TRUE
+          UNION ALL
+          SELECT u.org_id, vg.vehicle_id AS v_id
+          FROM vehicle_groups vg
+          JOIN user_groups ug ON vg.group_id = ug.group_id
+          JOIN users u ON ug.user_id = u.id
+          JOIN vehicles v ON vg.vehicle_id = v.id
+          WHERE u.is_active = TRUE AND v.is_active = TRUE
+        ) sv
+        GROUP BY org_id
+      ),
+      group_counts AS (
+        SELECT org_id, COUNT(DISTINCT g_id)::int AS groups_count
+        FROM (
+          SELECT org_id, id AS g_id FROM groups
+          UNION ALL
+          SELECT u.org_id, ug.group_id AS g_id
+          FROM user_groups ug
+          JOIN users u ON ug.user_id = u.id
+          WHERE u.is_active = TRUE
+        ) sg
+        GROUP BY org_id
+      ),
+      device_counts AS (
+        SELECT org_id, COUNT(DISTINCT d_id)::int AS devices_count
+        FROM (
+          SELECT org_id, id AS d_id FROM devices
+          UNION ALL
+          SELECT u.org_id, d.id AS d_id
+          FROM devices d
+          JOIN users u ON d.assigned_user_id = u.id
+          WHERE u.is_active = TRUE
+          UNION ALL
+          SELECT u.org_id, d.id AS d_id
+          FROM devices d
+          JOIN user_groups ug ON d.assigned_group_id = ug.group_id
+          JOIN users u ON ug.user_id = u.id
+          WHERE u.is_active = TRUE
+          UNION ALL
+          SELECT u.org_id, d.id AS d_id
+          FROM devices d
+          JOIN vehicles v ON (d.device_id = v.imei OR d.vehicle_id = v.id::text)
+          JOIN vehicle_groups vg ON vg.vehicle_id = v.id
+          JOIN user_groups ug ON vg.group_id = ug.group_id
+          JOIN users u ON ug.user_id = u.id
+          WHERE u.is_active = TRUE AND v.is_active = TRUE
+        ) sd
+        GROUP BY org_id
+      )
       SELECT o.*,
-             p.name as parent_name,
-             (SELECT name FROM users WHERE org_id = o.id ORDER BY created_at ASC LIMIT 1) AS primary_user_name,
-             (SELECT phone FROM users WHERE org_id = o.id ORDER BY created_at ASC LIMIT 1) AS primary_user_phone,
-             (SELECT email FROM users WHERE org_id = o.id ORDER BY created_at ASC LIMIT 1) AS primary_user_email,
-             (SELECT COUNT(DISTINCT v_id)::int FROM (
-                SELECT id AS v_id FROM vehicles WHERE org_id = o.id AND is_active = TRUE
-                UNION
-                SELECT vg.vehicle_id AS v_id FROM vehicle_groups vg
-                JOIN user_groups ug ON vg.group_id = ug.group_id
-                JOIN users u ON ug.user_id = u.id
-                JOIN vehicles v ON vg.vehicle_id = v.id
-                WHERE u.org_id = o.id AND u.is_active = TRUE AND v.is_active = TRUE
-              ) sub_v) AS vehicle_count,
-             (SELECT COUNT(id)::int FROM users WHERE org_id = o.id AND is_active = TRUE) AS user_count,
-             (SELECT COUNT(DISTINCT g_id)::int FROM (
-                SELECT id AS g_id FROM groups WHERE org_id = o.id
-                UNION
-                SELECT ug.group_id AS g_id FROM user_groups ug
-                JOIN users u ON ug.user_id = u.id
-                WHERE u.org_id = o.id AND u.is_active = TRUE
-              ) sub_g) AS groups_count,
-             (SELECT COUNT(DISTINCT d_id)::int FROM (
-                SELECT id AS d_id FROM devices WHERE org_id = o.id
-                UNION
-                SELECT d.id AS d_id FROM devices d
-                JOIN users u ON d.assigned_user_id = u.id
-                WHERE u.org_id = o.id AND u.is_active = TRUE
-                UNION
-                SELECT d.id AS d_id FROM devices d
-                JOIN user_groups ug ON d.assigned_group_id = ug.group_id
-                JOIN users u ON ug.user_id = u.id
-                WHERE u.org_id = o.id AND u.is_active = TRUE
-                UNION
-                SELECT d.id AS d_id FROM devices d
-                JOIN vehicles v ON (d.device_id = v.imei OR d.vehicle_id = v.id::text)
-                JOIN vehicle_groups vg ON vg.vehicle_id = v.id
-                JOIN user_groups ug ON vg.group_id = ug.group_id
-                JOIN users u ON ug.user_id = u.id
-                WHERE u.org_id = o.id AND u.is_active = TRUE AND v.is_active = TRUE
-              ) sub_d) AS devices_count,
-             (SELECT COUNT(id)::int FROM users WHERE org_id = o.id AND role = 'superadmin') AS superadmin_count
+             p.name AS parent_name,
+             pu.name AS primary_user_name,
+             pu.phone AS primary_user_phone,
+             pu.email AS primary_user_email,
+             COALESCE(vc.vehicle_count, 0)::int AS vehicle_count,
+             COALESCE(uc.user_count, 0)::int AS user_count,
+             COALESCE(gc.groups_count, 0)::int AS groups_count,
+             COALESCE(dc.devices_count, 0)::int AS devices_count,
+             COALESCE(uc.superadmin_count, 0)::int AS superadmin_count
       FROM organizations o
       LEFT JOIN organizations p ON o.parent_id = p.id
+      LEFT JOIN primary_users pu ON pu.org_id = o.id
+      LEFT JOIN user_counts uc ON uc.org_id = o.id
+      LEFT JOIN vehicle_counts vc ON vc.org_id = o.id
+      LEFT JOIN group_counts gc ON gc.org_id = o.id
+      LEFT JOIN device_counts dc ON dc.org_id = o.id
       ${whereClause}
-      ORDER BY o.type, o.name
+      ORDER BY o.type, o.name, o.id
     `;
 
     const result = await db.query(query, params);
