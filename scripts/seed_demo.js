@@ -28,10 +28,18 @@ const pool = new Pool({
   password: process.env.DB_PASS || 'postgres',
 });
 
+const DEMO_WHITELABEL_ORG_ID = '99999999-9999-4999-8999-999999999900';
+const DEMO_DEALER_ORG_ID = '99999999-9999-4999-8999-999999999902';
 const DEMO_ORG_ID = '99999999-9999-4999-8999-999999999901';
+
+const DEMO_WHITELABEL_USER_ID = '99999999-9999-4999-8999-999999999910';
+const DEMO_DEALER_USER_ID = '99999999-9999-4999-8999-999999999912';
 const DEMO_USER_ID = '99999999-9999-4999-8999-999999999911';
+
 const DEMO_GROUP_ID = '99999999-9999-4999-8999-999999999999';
 
+const DEMO_WHITELABEL_EMAIL = process.env.DEMO_WHITELABEL_EMAIL || 'whitelabel.demo@fueltracks.in';
+const DEMO_DEALER_EMAIL = process.env.DEMO_DEALER_EMAIL || 'dealer.demo@fueltracks.in';
 const DEMO_EMAIL = process.env.DEMO_EMAIL || 'demo@fueltracks.in';
 const DEMO_PASSWORD = process.env.DEMO_PASSWORD || 'FuelDemo@2026';
 
@@ -125,14 +133,59 @@ const DEMO_VEHICLES = [
 ];
 
 async function ensureDemoOrgAndUser() {
+  // 1. Whitelabel parent org (dealer tier)
   await pool.query(
-    `INSERT INTO organizations (id, name, type)
-     VALUES ($1, 'FuelTracks Live Demo', 'customer')
-     ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name`,
-    [DEMO_ORG_ID]
+    `INSERT INTO organizations (id, name, type, parent_id)
+     VALUES ($1, 'FuelTracks Demo Whitelabel', 'dealer', NULL)
+     ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, type = 'dealer'`,
+    [DEMO_WHITELABEL_ORG_ID]
+  );
+
+  // 2. Dealer org under Whitelabel
+  await pool.query(
+    `INSERT INTO organizations (id, name, type, parent_id)
+     VALUES ($1, 'FuelTracks Demo Dealer', 'dealer', $2)
+     ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, type = 'dealer', parent_id = EXCLUDED.parent_id`,
+    [DEMO_DEALER_ORG_ID, DEMO_WHITELABEL_ORG_ID]
+  );
+
+  // 3. Customer org under Dealer (holds the 6 demo vehicles)
+  await pool.query(
+    `INSERT INTO organizations (id, name, type, parent_id)
+     VALUES ($1, 'FuelTracks Live Demo', 'customer', $2)
+     ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, type = 'customer', parent_id = EXCLUDED.parent_id`,
+    [DEMO_ORG_ID, DEMO_DEALER_ORG_ID]
   );
 
   const passwordHash = await bcrypt.hash(DEMO_PASSWORD, 10);
+
+  // Whitelabel demo login
+  await pool.query(
+    `INSERT INTO users (id, org_id, name, email, password, role, is_active)
+     VALUES ($1, $2, 'Whitelabel Demo', $3, $4, 'dealer', true)
+     ON CONFLICT (email) DO UPDATE
+       SET org_id = EXCLUDED.org_id,
+           name = EXCLUDED.name,
+           password = EXCLUDED.password,
+           role = 'dealer',
+           is_active = true`,
+    [DEMO_WHITELABEL_USER_ID, DEMO_WHITELABEL_ORG_ID, DEMO_WHITELABEL_EMAIL, passwordHash]
+  );
+
+  // Dealer demo login
+  await pool.query(
+    `INSERT INTO users (id, org_id, name, email, password, role, is_active)
+     VALUES ($1, $2, 'Dealer Demo', $3, $4, 'dealer', true)
+     ON CONFLICT (email) DO UPDATE
+       SET org_id = EXCLUDED.org_id,
+           name = EXCLUDED.name,
+           password = EXCLUDED.password,
+           role = 'dealer',
+           is_active = true`,
+    [DEMO_DEALER_USER_ID, DEMO_DEALER_ORG_ID, DEMO_DEALER_EMAIL, passwordHash]
+  );
+
+  // Customer demo login
   await pool.query(
     `INSERT INTO users (id, org_id, name, email, password, role, is_active)
      VALUES ($1, $2, 'Demo User', $3, $4, 'customer', true)
@@ -335,10 +388,11 @@ async function main() {
     );
   }
 
-  console.log('\nFresh demo account ready!');
-  console.log('  URL:      https://app.fueltracks.in');
-  console.log(`  Email:    ${DEMO_EMAIL}`);
-  console.log(`  Password: ${DEMO_PASSWORD}`);
+  console.log('\nFresh demo accounts ready!');
+  console.log('  URL:        https://app.fueltracks.in');
+  console.log(`  Whitelabel: ${DEMO_WHITELABEL_EMAIL} / ${DEMO_PASSWORD}`);
+  console.log(`  Dealer:     ${DEMO_DEALER_EMAIL} / ${DEMO_PASSWORD}`);
+  console.log(`  Customer:   ${DEMO_EMAIL} / ${DEMO_PASSWORD}`);
   await pool.end();
 }
 
