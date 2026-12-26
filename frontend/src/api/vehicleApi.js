@@ -55,9 +55,30 @@ export const getVehicleHistory = async (id, params = {}) => {
 };
 
 export const getVehicleRoute = async (id, params = {}) => {
+  const key = `${id}:${params.startDate || ''}:${params.endDate || ''}`;
+  if (!getVehicleRoute._inflight) getVehicleRoute._inflight = new Map();
+  if (!getVehicleRoute._cache) getVehicleRoute._cache = new Map();
+
+  const cached = getVehicleRoute._cache.get(key);
+  if (cached && (Date.now() - cached.ts) < 5000) {
+    return cached.data;
+  }
+  const existing = getVehicleRoute._inflight.get(key);
+  if (existing) return existing;
+
   // Route data can be 300KB+ — use 60s timeout to prevent false logouts
-  const response = await axiosInstance.get(`/api/vehicles/${id}/route`, { params, timeout: 60000 });
-  return response.data;
+  const req = axiosInstance.get(`/api/vehicles/${id}/route`, { params, timeout: 60000 })
+    .then((response) => {
+      if (getVehicleRoute._cache.size > 50) getVehicleRoute._cache.clear();
+      getVehicleRoute._cache.set(key, { data: response.data, ts: Date.now() });
+      return response.data;
+    })
+    .finally(() => {
+      getVehicleRoute._inflight.delete(key);
+    });
+
+  getVehicleRoute._inflight.set(key, req);
+  return req;
 };
 
 export const getVehicleReport = async (id, params = {}) => {

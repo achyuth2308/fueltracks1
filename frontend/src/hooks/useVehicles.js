@@ -2,8 +2,10 @@ import { useState, useEffect, useCallback } from 'react';
 import * as vehicleApi from '../api/vehicleApi';
 import * as adminApi from '../api/adminApi';
 import { useSocket } from './useSocket';
+import { useAuth } from './useAuth';
 
 export const useVehicles = (initialParams = {}) => {
+  const { user } = useAuth();
   const [vehicles, setVehicles] = useState([]);
   const [groups, setGroups] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -70,9 +72,10 @@ export const useVehicles = (initialParams = {}) => {
 
   const vehicleIdsStr = vehicles.map(v => v.id).sort().join(',');
 
-  // Subscribe to individual vehicle rooms to receive live location updates
+  // Subscribe to individual vehicle rooms (skip for superadmin / huge fleets since org room handles broadcasts)
   useEffect(() => {
     if (!socket || !connected || vehicles.length === 0) return;
+    if (user?.role === 'superadmin' || vehicles.length > 200) return;
 
     vehicles.forEach(vehicle => {
       joinVehicleRoom(vehicle.id);
@@ -83,7 +86,7 @@ export const useVehicles = (initialParams = {}) => {
         leaveVehicleRoom(vehicle.id);
       });
     };
-  }, [socket, connected, vehicleIdsStr, joinVehicleRoom, leaveVehicleRoom]);
+  }, [socket, connected, vehicleIdsStr, joinVehicleRoom, leaveVehicleRoom, user?.role, vehicles.length]);
 
   // Handle Socket.io real-time updates for matching vehicles in the list
   useEffect(() => {

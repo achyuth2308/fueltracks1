@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Users2, ArrowLeft, Plus, Edit, Trash2, Loader2, AlertTriangle, Search, ChevronRight, User, Truck, X } from 'lucide-react';
 import * as adminApi from '../../api/adminApi';
@@ -14,6 +14,8 @@ const GroupsAdminPage = () => {
   const [error, setError] = useState(null);
 
   const [searchQuery, setSearchQuery] = useState('');
+  const [currentPage, setCurrentPage] = useState(1);
+  const pageSize = 50;
   const [viewingGroup, setViewingGroup] = useState(null);
   const [editingGroup, setEditingGroup] = useState(null);
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
@@ -40,24 +42,41 @@ const GroupsAdminPage = () => {
     fetchData();
   }, []);
 
-  const getAssignedUsers = (group) => {
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [searchQuery]);
+
+  // Pre-index users by group id and lowercase group name once (O(U) instead of O(G * U) per render)
+  const { usersByGroupId, usersByGroupName } = useMemo(() => {
+    const byId = new Map();
+    const byName = new Map();
+    if (Array.isArray(users)) {
+      for (const u of users) {
+        if (Array.isArray(u.groups)) {
+          for (const ug of u.groups) {
+            const gid = String(ug.id);
+            if (!byId.has(gid)) byId.set(gid, []);
+            byId.get(gid).push(u);
+          }
+        } else if (typeof u.group_names === 'string' && u.group_names.trim()) {
+          for (const rawName of u.group_names.split(',')) {
+            const key = rawName.trim().toLowerCase();
+            if (!key) continue;
+            if (!byName.has(key)) byName.set(key, []);
+            byName.get(key).push(u);
+          }
+        }
+      }
+    }
+    return { usersByGroupId: byId, usersByGroupName: byName };
+  }, [users]);
+
+  const getAssignedUsers = useCallback((group) => {
     if (group.users && Array.isArray(group.users) && group.users.length > 0) {
       return group.users;
     }
-    if (users && users.length > 0) {
-      return users.filter(u => {
-        if (Array.isArray(u.groups)) {
-          return u.groups.some(ug => String(ug.id) === String(group.id) || String(ug.name).toLowerCase() === String(group.name).toLowerCase());
-        }
-        if (typeof u.group_names === 'string') {
-          const names = u.group_names.split(',').map(s => s.trim().toLowerCase());
-          return names.includes(String(group.name).toLowerCase());
-        }
-        return false;
-      });
-    }
-    return [];
-  };
+    return usersByGroupId.get(String(group.id)) || usersByGroupName.get(String(group.name || '').toLowerCase()) || [];
+  }, [usersByGroupId, usersByGroupName]);
 
   const handleSaveGroup = async (groupData) => {
     if (editingGroup) {
@@ -99,7 +118,7 @@ const GroupsAdminPage = () => {
     });
   };
 
-  const filteredGroups = groups.filter(g => {
+  const filteredGroups = useMemo(() => groups.filter(g => {
     if (!searchQuery.trim()) return true;
     const q = searchQuery.trim().toLowerCase();
 
@@ -131,7 +150,14 @@ const GroupsAdminPage = () => {
     }
 
     return false;
-  });
+  }), [groups, searchQuery, getAssignedUsers]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredGroups.length / pageSize));
+  const safePage = Math.min(currentPage, totalPages);
+  const paginatedGroups = useMemo(() => {
+    const start = (safePage - 1) * pageSize;
+    return filteredGroups.slice(start, start + pageSize);
+  }, [filteredGroups, safePage]);
 
   return (
     <div className="pastel-page-bg" style={{ padding: '16px 20px', height: '100%', display: 'flex', flexDirection: 'column', gap: '10px', boxSizing: 'border-box' }}>
@@ -327,7 +353,8 @@ const GroupsAdminPage = () => {
                         </div>
                       </td>
                     </tr>
-                  ) : filteredGroups.map((g, index) => {
+                  ) : paginatedGroups.map((g, idx) => {
+                    const index = (safePage - 1) * pageSize + idx;
                     const assignedUsers = getAssignedUsers(g);
                     const vCount = g.vehicle_count || (g.vehicles ? g.vehicles.length : 0);
                     const matchingVehicles = getMatchingVehicles(g, searchQuery);
@@ -436,6 +463,32 @@ const GroupsAdminPage = () => {
                   })}
                 </tbody>
               </table>
+              {filteredGroups.length > pageSize && (
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '10px 14px', borderTop: '1px solid #E2E8F0', background: '#F8FAFC', fontSize: '12px', color: '#475569' }}>
+                  <span>
+                    Showing <strong>{(safePage - 1) * pageSize + 1}</strong>–<strong>{Math.min(safePage * pageSize, filteredGroups.length)}</strong> of <strong>{filteredGroups.length}</strong> groups
+                  </span>
+                  <div style={{ display: 'flex', gap: '6px' }}>
+                    <button
+                      type="button"
+                      disabled={safePage <= 1}
+                      onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
+                      style={{ padding: '4px 10px', borderRadius: '6px', border: '1px solid #CBD5E1', background: '#FFFFFF', cursor: safePage <= 1 ? 'not-allowed' : 'pointer', opacity: safePage <= 1 ? 0.5 : 1, fontWeight: 600 }}
+                    >
+                      Prev
+                    </button>
+                    <span style={{ padding: '4px 8px', fontWeight: 700 }}>Page {safePage} / {totalPages}</span>
+                    <button
+                      type="button"
+                      disabled={safePage >= totalPages}
+                      onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
+                      style={{ padding: '4px 10px', borderRadius: '6px', border: '1px solid #CBD5E1', background: '#FFFFFF', cursor: safePage >= totalPages ? 'not-allowed' : 'pointer', opacity: safePage >= totalPages ? 0.5 : 1, fontWeight: 600 }}
+                    >
+                      Next
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </div>
