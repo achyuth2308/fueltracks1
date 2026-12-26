@@ -1,6 +1,7 @@
 const bcrypt = require('bcryptjs');
 const db = require('../config/db');
 const AuditService = require('../services/auditService');
+const { invalidateVehicleLicenseCaches } = require('../utils/licenseExpiry');
 
 const OnboardController = {
   async onboardDevices(req, res, next) {
@@ -386,6 +387,10 @@ const OnboardController = {
       }
 
       await client.query('COMMIT');
+
+      for (const device of devices) {
+        await invalidateVehicleLicenseCaches({ imei: device.deviceId, orgId: targetOrgId }).catch(() => {});
+      }
 
       res.status(201).json({
         success: true,
@@ -935,6 +940,10 @@ const OnboardController = {
       }
 
       await client.query('COMMIT');
+
+      for (const item of onboardedResults) {
+        await invalidateVehicleLicenseCaches({ imei: item.imei }).catch(() => {});
+      }
 
       const totalOnboarded = onboardedResults.length;
       const totalSkipped = skippedResults.length;

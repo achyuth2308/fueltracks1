@@ -18,6 +18,12 @@
 const db = require('../../config/db');
 const { redis } = require('../../config/redis');
 const { stepTank } = require('../../utils/obdTankEstimator');
+const {
+  isRoleSubjectToLicenseBlock,
+  isVehicleLicenseExpired,
+  LICENSE_EXPIRED_CODE,
+  LICENSE_EXPIRED_MESSAGE,
+} = require('../../utils/licenseExpiry');
 
 const CACHE_REFRESH_MS = 60 * 1000;
 const FLUSH_EVERY_MS = 60 * 1000;
@@ -198,13 +204,19 @@ function scopeClause(user, params) {
 async function assertAccess(user, vehicleId) {
   const params = [vehicleId];
   const res = await db.query(
-    `SELECT v.id, v.org_id FROM vehicles v JOIN organizations o ON v.org_id = o.id
+    `SELECT v.id, v.org_id, v.licence_expire_date FROM vehicles v JOIN organizations o ON v.org_id = o.id
       WHERE v.id = $1${scopeClause(user, params)}`,
     params
   );
   if (!res.rows.length) {
     const e = new Error('Vehicle not found or not accessible.');
     e.status = 404;
+    throw e;
+  }
+  if (isRoleSubjectToLicenseBlock(user?.role) && isVehicleLicenseExpired(res.rows[0])) {
+    const e = new Error(LICENSE_EXPIRED_MESSAGE);
+    e.status = 403;
+    e.code = LICENSE_EXPIRED_CODE;
     throw e;
   }
   return res.rows[0];
@@ -249,7 +261,7 @@ async function getState(user, vehicleId) {
 async function listVehicles(user) {
   const params = [];
   const res = await db.query(
-    `SELECT c.*, v.plate, COALESCE(v.name, v.plate) AS vehicle_name
+    `SELECT c.*, v.plate, v.licence_expire_date, COALESCE(v.name, v.plate) AS vehicle_name
        FROM obd_fuel_configs c
        JOIN vehicles v ON v.id = c.vehicle_id
        JOIN organizations o ON v.org_id = o.id
@@ -257,8 +269,10 @@ async function listVehicles(user) {
       ORDER BY v.name ASC`,
     params
   );
+  const blockExpired = isRoleSubjectToLicenseBlock(user?.role);
   const out = [];
   for (const row of res.rows) {
+    if (blockExpired && isVehicleLicenseExpired(row)) continue;
     const st = await readState(row.vehicle_id);
     out.push({ ...buildView(String(row.vehicle_id), row, st), plate: row.plate, vehicleName: row.vehicle_name });
   }

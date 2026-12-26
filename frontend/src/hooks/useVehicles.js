@@ -126,14 +126,20 @@ export const useVehicles = (initialParams = {}) => {
       );
     };
 
+    const handleLicenseUpdated = () => {
+      fetchVehicles();
+    };
+
     socket.on('fleet:update', handleFleetUpdate);
     socket.on('location:update', handleFleetUpdate);
+    socket.on('vehicle:license_updated', handleLicenseUpdated);
 
     return () => {
       socket.off('fleet:update', handleFleetUpdate);
       socket.off('location:update', handleFleetUpdate);
+      socket.off('vehicle:license_updated', handleLicenseUpdated);
     };
-  }, [socket]);
+  }, [socket, fetchVehicles]);
 
   const updateParams = useCallback((newParams) => {
     setParams((prev) => {

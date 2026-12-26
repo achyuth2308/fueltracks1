@@ -15,6 +15,10 @@ const db = require('../config/db');
 const { redis } = require('../config/redis');
 const AuditService = require('../services/auditService');
 const WhatsAppService = require('../services/whatsappService');
+const {
+  invalidateVehicleLicenseCaches,
+  emitVehicleLicenseChange,
+} = require('../utils/licenseExpiry');
 
 const ROOT_PLATFORM_ORG_ID = 'a0000000-0000-0000-0000-000000000001';
 
@@ -1647,7 +1651,7 @@ const AdminController = {
         return res.status(400).json({ success: false, error: 'vehicleId and price are required.' });
       }
 
-      let checkQuery = `SELECT id, org_id, metadata, licence_issued_date, licence_expire_date FROM vehicles WHERE (id::text = $1 OR metadata->>'vehicleId' = $1 OR imei = $1)`;
+      let checkQuery = `SELECT id, org_id, imei, metadata, licence_issued_date, licence_expire_date FROM vehicles WHERE (id::text = $1 OR metadata->>'vehicleId' = $1 OR imei = $1)`;
       let params = [vehicleId];
       if (req.user.role !== 'superadmin') {
         checkQuery += ` AND (org_id = $2 OR org_id IN (SELECT id FROM organizations WHERE parent_id = $2))`;
@@ -1703,6 +1707,23 @@ const AdminController = {
 
       updateSql += ` WHERE id = $2`;
       await db.query(updateSql, updateParams);
+
+      await invalidateVehicleLicenseCaches({
+        vehicleId: vehicle.id,
+        imei: vehicle.imei,
+        orgId: vehicle.org_id,
+        redis,
+      });
+
+      const io = req.app?.get('io');
+      if (io && expiryDate !== undefined) {
+        try {
+          const freshVehicle = await VehicleModel.findById(vehicle.id);
+          await emitVehicleLicenseChange(io, freshVehicle || { ...vehicle, licence_expire_date: expiryDate });
+        } catch (socketErr) {
+          console.warn('[SOCKET] Failed to broadcast license update from billing:', socketErr.message);
+        }
+      }
 
       res.status(200).json({
         success: true,

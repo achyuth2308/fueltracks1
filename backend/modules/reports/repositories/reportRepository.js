@@ -1,4 +1,5 @@
 const db = require('../../../config/db');
+const { isVehicleLicenseExpired } = require('../../../utils/licenseExpiry');
 
 // ─── Shared PostgreSQL Haversine expression ───────────────────────────────────
 // Computes distance in km between consecutive GPS points using LAG().
@@ -881,6 +882,7 @@ class ReportRepository {
           v.id AS vehicle_id,
           v.name AS vehicle_name,
           v.plate,
+          v.licence_expire_date,
           (SELECT string_agg(g.name, ', ') FROM groups g JOIN vehicle_groups vg ON g.id = vg.group_id WHERE vg.vehicle_id = v.id) AS group_name,
           (SELECT o.name FROM organizations o WHERE o.id = v.org_id) AS org_name,
           v.metadata,
@@ -947,6 +949,9 @@ class ReportRepository {
       ORDER BY v.name;
     `;
     const res = await db.query(query, params);
+    if (role === 'customer') {
+      return res.rows.filter((r) => !isVehicleLicenseExpired(r));
+    }
     return res.rows;
   }
 

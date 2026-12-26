@@ -2,6 +2,11 @@ const reportService = require('../services/reportService');
 const geofenceTransitService = require('../services/geofenceTransitService');
 const VehicleModel = require('../../../models/vehicleModel');
 const { runHeavy } = require('../utils/heavyReportGate');
+const {
+  isRoleSubjectToLicenseBlock,
+  isVehicleLicenseExpired,
+  sendLicenseExpiredResponse,
+} = require('../../../utils/licenseExpiry');
 
 // Fuel/consolidated reports are heavy; cap how wide a range one request may ask for.
 const MAX_HEAVY_RANGE_DAYS = 35;
@@ -60,8 +65,25 @@ class ReportController {
     return filters;
   }
 
+  // Blocks customer report requests targeting an explicitly expired vehicle
+  async guardExpiredSingleVehicle(req, res, rawVehicleId = req.query?.vehicleId) {
+    if (!isRoleSubjectToLicenseBlock(req.user?.role)) return false;
+    const cleanId = rawVehicleId && rawVehicleId !== 'ALL' && rawVehicleId !== 'All' && rawVehicleId !== 'all'
+      ? String(rawVehicleId).trim()
+      : null;
+    if (!cleanId || cleanId.includes(',')) return false;
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(cleanId)) return false;
+    const vehicle = await VehicleModel.findById(cleanId);
+    if (vehicle && isVehicleLicenseExpired(vehicle)) {
+      sendLicenseExpiredResponse(res, vehicle);
+      return true;
+    }
+    return false;
+  }
+
   async getTripReport(req, res, next) {
     try {
+      if (await this.guardExpiredSingleVehicle(req, res)) return;
       const { start, end } = this.parseDates(req);
       const filters = this.enrichFilters(req);
       const data = await reportService.getTripReport(filters, start, end);
@@ -73,6 +95,7 @@ class ReportController {
 
   async getDailyTripReport(req, res, next) {
     try {
+      if (await this.guardExpiredSingleVehicle(req, res)) return;
       const { start, end } = this.parseDates(req);
       const filters = this.enrichFilters(req);
       const data = await reportService.getDailyTripReport(filters, start, end);
@@ -84,6 +107,7 @@ class ReportController {
 
   async getDailyDistanceReport(req, res, next) {
     try {
+      if (await this.guardExpiredSingleVehicle(req, res)) return;
       const { start, end } = this.parseDates(req);
       const filters = this.enrichFilters(req);
       const data = await reportService.getDailyDistanceReport(filters, start, end);
@@ -95,6 +119,7 @@ class ReportController {
 
   async getVehicleActivityReport(req, res, next) {
     try {
+      if (await this.guardExpiredSingleVehicle(req, res)) return;
       const { start, end } = this.parseDates(req);
       const filters = this.enrichFilters(req);
       const data = await reportService.getVehicleActivityReport(filters, start, end);
@@ -115,6 +140,7 @@ class ReportController {
         if (!hasAccess) {
           return res.status(403).json({ success: false, error: 'Access denied to vehicle' });
         }
+        if (await this.guardExpiredSingleVehicle(req, res, vehicleId)) return;
       }
       
       const data = await reportService.getRouteHistoryReport(vehicleId, start, end);
@@ -126,6 +152,7 @@ class ReportController {
 
   async getIgnitionReport(req, res, next) {
     try {
+      if (await this.guardExpiredSingleVehicle(req, res)) return;
       const { start, end } = this.parseDates(req);
       const filters = this.enrichFilters(req);
       const data = await reportService.getIgnitionReport(filters, start, end);
@@ -137,6 +164,7 @@ class ReportController {
 
   async getOverspeedingReport(req, res, next) {
     try {
+      if (await this.guardExpiredSingleVehicle(req, res)) return;
       const { start, end } = this.parseDates(req);
       const filters = this.enrichFilters(req);
       const speedLimit = req.query.speedLimit ? parseInt(req.query.speedLimit) : 60;
@@ -149,6 +177,7 @@ class ReportController {
 
   async getStoppagesReport(req, res, next) {
     try {
+      if (await this.guardExpiredSingleVehicle(req, res)) return;
       const { start, end } = this.parseDates(req);
       const filters = this.enrichFilters(req);
       const data = await reportService.getStoppagesReport(filters, start, end);
@@ -160,6 +189,7 @@ class ReportController {
 
   async getConsolidatedReport(req, res, next, includeToday = false) {
     try {
+      if (await this.guardExpiredSingleVehicle(req, res)) return;
       const { start, end } = this.parseDates(req);
       // For consolidated report, orgId must be tied to user or selected by superadmin
       const orgId = req.query.orgId || req.user?.orgId;
@@ -185,6 +215,7 @@ class ReportController {
 
   async getFuelRefillReport(req, res, next) {
     try {
+      if (await this.guardExpiredSingleVehicle(req, res)) return;
       const { start, end } = this.parseDates(req);
       const orgId = req.query.orgId || req.user?.orgId;
       if (!orgId && req.user?.role !== 'customer' && req.user?.role !== 'superadmin') {
@@ -207,6 +238,7 @@ class ReportController {
 
   async getFuelTheftReport(req, res, next) {
     try {
+      if (await this.guardExpiredSingleVehicle(req, res)) return;
       const { start, end } = this.parseDates(req);
       const orgId = req.query.orgId || req.user?.orgId;
       if (!orgId && req.user?.role !== 'customer' && req.user?.role !== 'superadmin') {
@@ -236,12 +268,22 @@ class ReportController {
       if (vehicleIdParam && vehicleIdParam !== 'ALL' && vehicleIdParam !== 'All') {
         vIds = String(vehicleIdParam).split(',').map(id => id.trim()).filter(Boolean);
         if (req.user?.role === 'customer') {
+          const activeIds = [];
           for (const vId of vIds) {
             const hasAccess = await VehicleModel.belongsToOrg(vId, req.user.orgId, req.user.userId, req.user.role);
             if (!hasAccess) {
               return res.status(403).json({ success: false, error: `Access denied to vehicle ${vId}` });
             }
+            const veh = await VehicleModel.findById(vId);
+            if (veh && isVehicleLicenseExpired(veh)) {
+              if (vIds.length === 1) {
+                return sendLicenseExpiredResponse(res, veh);
+              }
+              continue;
+            }
+            activeIds.push(vId);
           }
+          vIds = activeIds;
         }
       } else {
         const filters = this.enrichFilters(req);
@@ -262,7 +304,7 @@ class ReportController {
   async getDashboardStats(req, res, next) {
     try {
       const orgId = req.user?.role === 'superadmin' ? req.query.orgId : req.user?.orgId;
-      const data = await reportService.getDashboardStats(orgId);
+      const data = await reportService.getDashboardStats(orgId, req.user?.role, req.user?.userId);
       res.json({ success: true, data });
     } catch (err) {
       next(err);
@@ -271,6 +313,7 @@ class ReportController {
 
   async getGeofenceTransitReport(req, res, next) {
     try {
+      if (await this.guardExpiredSingleVehicle(req, res)) return;
       const { start, end } = this.parseDates(req);
       const filters = this.enrichFilters(req);
       const data = await geofenceTransitService.getTransitReport(filters, start, end);
@@ -282,6 +325,7 @@ class ReportController {
 
   async getGeofenceSinglePlaceReport(req, res, next) {
     try {
+      if (await this.guardExpiredSingleVehicle(req, res)) return;
       const { start, end } = this.parseDates(req);
       const filters = this.enrichFilters(req);
       if (req.query.geofenceId) {
@@ -296,6 +340,7 @@ class ReportController {
 
   async getGeofenceOneWayReport(req, res, next) {
     try {
+      if (await this.guardExpiredSingleVehicle(req, res)) return;
       const { start, end } = this.parseDates(req);
       const filters = this.enrichFilters(req);
       if (req.query.fromGeofenceId) filters.fromGeofenceId = req.query.fromGeofenceId;
@@ -310,6 +355,7 @@ class ReportController {
 
   async getGeofenceTwoWayReport(req, res, next) {
     try {
+      if (await this.guardExpiredSingleVehicle(req, res)) return;
       const { start, end } = this.parseDates(req);
       const filters = this.enrichFilters(req);
       if (req.query.fromGeofenceId) filters.fromGeofenceId = req.query.fromGeofenceId;
@@ -324,6 +370,7 @@ class ReportController {
 
   async getGeofenceRoundTripReport(req, res, next) {
     try {
+      if (await this.guardExpiredSingleVehicle(req, res)) return;
       const { start, end } = this.parseDates(req);
       const filters = this.enrichFilters(req);
       if (req.query.geofenceId) filters.geofenceId = req.query.geofenceId;

@@ -24,6 +24,7 @@ const minesPushService = require('../services/minesPushService'); // Mines Serve
 const FuelEventAggregator = require('../services/fuelEventAggregator');
 const theftHold = require('../services/theftHold');
 const manualFuelService = require('../modules/fuel/services/manualFuelService');
+const { isVehicleLicenseExpired } = require('../utils/licenseExpiry');
 let subscriber = null;
 
 // Bounded global queue for distance recomputes (concurrency 2, max 1000)
@@ -333,7 +334,7 @@ async function start(io) {
               engineStatus = 'OFF';
             }
 
-            io.to(`vehicle:${vehicle.id}`).emit('raw:update', {
+            const rawPayload = {
               id: `${Date.now()}_${Math.random().toString(36).substr(2, 9)}`,
               imei: vehicle.imei,
               vehicleId: vehicle.id,
@@ -349,7 +350,11 @@ async function start(io) {
               voltage: rawVoltage,
               ignition: rawIgnition,
               engine_status: engineStatus
-            });
+            };
+            io.to(`vehicle:${vehicle.id}`).emit('raw:update', rawPayload);
+            if (!isVehicleLicenseExpired(vehicle)) {
+              io.to(`customer:vehicle:${vehicle.id}`).emit('raw:update', rawPayload);
+            }
           }
         }
       } catch (err) {
@@ -1546,6 +1551,12 @@ async function start(io) {
                 vehicleId,
                 safetyPark: 'NO'
               });
+              if (!isVehicleLicenseExpired(vehicle)) {
+                io.to(`customer:vehicle:${vehicleId}`).emit('vehicle:safety_park', {
+                  vehicleId,
+                  safetyPark: 'NO'
+                });
+              }
               io.to(`org:${orgId}`).emit('vehicle:safety_park', {
                 vehicleId,
                 safetyPark: 'NO'
@@ -1947,6 +1958,9 @@ async function start(io) {
           statusSince
         };
         io.to(`vehicle:${vehicleId}`).emit('location:update', payload);
+        if (!isVehicleLicenseExpired(vehicle)) {
+          io.to(`customer:vehicle:${vehicleId}`).emit('location:update', payload);
+        }
         io.to(`org:${orgId}`).emit('fleet:update', payload);
 
         // 8. Webhook push (Civil Supply / third-party clients)

@@ -43,9 +43,9 @@ function init(io) {
         try {
           const result = await VehicleModel.findAll(orgId, role, { limit: 1000, userId });
           result.vehicles.forEach(v => {
-            socket.join(`vehicle:${v.id}`);
+            socket.join(`customer:vehicle:${v.id}`);
           });
-          console.log(`[SOCKET] Socket ${socket.id} (customer) joined ${result.vehicles.length} vehicle rooms.`);
+          console.log(`[SOCKET] Socket ${socket.id} (customer) joined ${result.vehicles.length} customer vehicle rooms.`);
         } catch (err) {
           console.error('[SOCKET] Error joining customer vehicle rooms:', err.message);
         }
@@ -75,8 +75,9 @@ function init(io) {
           }
         }
 
-        socket.join(`vehicle:${vehicleId}`);
-        console.log(`[SOCKET] Socket ${socket.id} joined room: vehicle:${vehicleId}`);
+        const roomName = role === 'customer' ? `customer:vehicle:${vehicleId}` : `vehicle:${vehicleId}`;
+        socket.join(roomName);
+        console.log(`[SOCKET] Socket ${socket.id} joined room: ${roomName}`);
       } catch (err) {
         console.error('[SOCKET] Join vehicle error:', err.message);
       }
@@ -86,7 +87,8 @@ function init(io) {
     socket.on('leave:vehicle', ({ vehicleId }) => {
       if (!vehicleId) return;
       socket.leave(`vehicle:${vehicleId}`);
-      console.log(`[SOCKET] Socket ${socket.id} left room: vehicle:${vehicleId}`);
+      socket.leave(`customer:vehicle:${vehicleId}`);
+      console.log(`[SOCKET] Socket ${socket.id} left rooms for vehicle:${vehicleId}`);
     });
 
     // Join organization room (specifically for switching views in Superadmin panel or frontend fleet)

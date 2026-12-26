@@ -15,6 +15,7 @@ import { getVehicleTanksInfo } from '../../utils/tankUtils';
 import * as vehicleApi from '../../api/vehicleApi';
 import DummyRazorpayModal from '../../components/modals/DummyRazorpayModal';
 import ImmobilizerModal from '../../components/modals/ImmobilizerModal';
+import ExpiredLicenseCard from '../../components/modals/ExpiredLicenseCard';
 
 const getExpiryWarning = (vehicle) => {
   if (!vehicle) return null;
@@ -552,132 +553,11 @@ const TrackingPage = ({ setAppVehicles }) => {
       fontFamily: "'Inter', system-ui, -apple-system, sans-serif"
     }}>
 
-      {/* ── Middle Expired License Modal ── */}
-      <AnimatePresence>
-        {expiredModalVehicle && (
-          <motion.div
-            initial={{ opacity: 0, scale: 0.95, x: -10 }}
-            animate={{ opacity: 1, scale: 1, x: 0 }}
-            exit={{ opacity: 0, scale: 0.95, x: -10 }}
-            style={{
-              position: 'absolute',
-              top: window.innerWidth > 768 ? `${hoverPosY}px` : '20px',
-              left: window.innerWidth > 768 ? '245px' : '12px',
-              right: window.innerWidth > 768 ? 'auto' : '12px',
-              zIndex: 10000,
-              width: window.innerWidth > 768 ? '360px' : 'auto',
-              maxWidth: 'calc(100vw - 24px)',
-              background: '#FFFFFF',
-              borderRadius: '8px',
-              overflow: 'hidden',
-              boxShadow: '0 10px 25px -5px rgba(0, 0, 0, 0.25), 0 8px 10px -6px rgba(0, 0, 0, 0.1)',
-              border: '1px solid #DC2626'
-            }}
-          >
-              {/* Red Header Bar */}
-              <div style={{
-                background: '#DC2626',
-                color: '#FFFFFF',
-                padding: '12px 16px',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between'
-              }}>
-                <span style={{ fontSize: '15px', fontWeight: 700, letterSpacing: '0.2px' }}>
-                  Licence Expiry Message
-                </span>
-                <button
-                  onClick={() => setExpiredModalVehicle(null)}
-                  style={{
-                    background: 'transparent',
-                    border: 'none',
-                    color: '#FFFFFF',
-                    cursor: 'pointer',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    padding: '2px',
-                    borderRadius: '4px'
-                  }}
-                >
-                  <X size={18} />
-                </button>
-              </div>
-
-              {/* Body Content */}
-              <div style={{ padding: '20px', background: '#FFFFFF' }}>
-                <div style={{ fontWeight: 700, fontSize: '15px', color: '#111827', marginBottom: '4px' }}>
-                  {expiredModalVehicle.name} ({expiredModalVehicle.plate || expiredModalVehicle.imei})
-                </div>
-                <div style={{ fontSize: '13px', color: '#64748B', marginBottom: '14px' }}>
-                  License Expired on: <strong style={{ color: '#DC2626' }}>{formatLocalDate(expiredModalVehicle.licence_expire_date)}</strong>
-                </div>
-                <p style={{
-                  margin: 0,
-                  color: '#991B1B',
-                  fontSize: '13px',
-                  lineHeight: '1.5',
-                  background: '#FEF2F2',
-                  padding: '12px 14px',
-                  borderRadius: '8px',
-                  border: '1px solid #FECACA'
-                }}>
-                  🔒 Live GPS tracking, playback, and reports are locked for this vehicle. Please renew now to unlock immediate access.
-                </p>
-              </div>
-
-              {/* Footer Bar */}
-              <div style={{
-                padding: '12px 16px',
-                background: '#F8FAFC',
-                borderTop: '1px solid #E2E8F0',
-                display: 'flex',
-                justifyContent: 'flex-end',
-                alignItems: 'center',
-                gap: '10px'
-              }}>
-                <button
-                  onClick={() => setExpiredModalVehicle(null)}
-                  style={{
-                    padding: '7px 16px',
-                    background: '#FFFFFF',
-                    color: '#475569',
-                    border: '1px solid #CBD5E1',
-                    borderRadius: '6px',
-                    fontSize: '13px',
-                    fontWeight: 600,
-                    cursor: 'pointer'
-                  }}
-                >
-                  Close
-                </button>
-                <button
-                  onClick={() => {
-                    setVehicleForRenewal(expiredModalVehicle);
-                    setShowRazorpayModal(true);
-                  }}
-                  style={{
-                    padding: '7px 18px',
-                    background: '#f97316',
-                    color: '#FFFFFF',
-                    border: 'none',
-                    borderRadius: '6px',
-                    fontSize: '13px',
-                    fontWeight: 700,
-                    cursor: 'pointer',
-                    boxShadow: '0 2px 6px rgba(249, 115, 22, 0.25)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '6px'
-                  }}
-                >
-                  <CreditCard size={15} />
-                  Renew Now
-                </button>
-              </div>
-            </motion.div>
-          )}
-        </AnimatePresence>
+      {/* ── Horizontal Expired License Card ── */}
+      <ExpiredLicenseCard
+        vehicle={expiredModalVehicle}
+        onClose={() => setExpiredModalVehicle(null)}
+      />
 
       {/* ── Hover Tooltip Card (Matching Reference Legacy Layout) ── */}
       {hoveredVehicle && (

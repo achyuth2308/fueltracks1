@@ -1375,7 +1375,8 @@ const GpsModel = {
     let userFilter = '';
     if (role === 'customer' && userId) {
       params.push(userId);
-      userFilter = ` AND EXISTS (SELECT 1 FROM vehicle_groups vg JOIN user_groups ug ON vg.group_id = ug.group_id WHERE vg.vehicle_id = v.id AND ug.user_id = $${params.length})`;
+      userFilter = ` AND EXISTS (SELECT 1 FROM vehicle_groups vg JOIN user_groups ug ON vg.group_id = ug.group_id WHERE vg.vehicle_id = v.id AND ug.user_id = $${params.length})
+        AND (v.licence_expire_date IS NULL OR (v.licence_expire_date + INTERVAL '5 hours 30 minutes')::date > ((NOW() AT TIME ZONE 'Asia/Kolkata')::date + INTERVAL '1 day')::date)`;
     }
 
     if (alertType) {
@@ -1584,7 +1585,8 @@ const GpsModel = {
     );
   },
 
-  async getFcmTokensForAlert(orgId, vehicleId, alertType) {
+  async getFcmTokensForAlert(orgId, vehicleId, alertType, options = {}) {
+    const { skipCustomers = false } = options;
     let prefKey = alertType;
     if (alertType) {
       const type = alertType.toLowerCase();
@@ -1681,6 +1683,7 @@ const GpsModel = {
 
     let skippedRoutine = 0, skippedOptout = 0, skippedWindow = 0;
     for (const row of result.rows) {
+      if (skipCustomers && row.role === 'customer') continue;
       if (isRoutine) {
         if (row.role === 'superadmin') { skippedRoutine++; continue; } // no operational push spam to superadmins
         const rp = row.preferences;

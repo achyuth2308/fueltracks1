@@ -1,5 +1,26 @@
 const manualFuelService = require('../services/manualFuelService');
 const VehicleModel = require('../../../models/vehicleModel');
+const {
+  isRoleSubjectToLicenseBlock,
+  isVehicleLicenseExpired,
+  sendLicenseExpiredResponse,
+} = require('../../../utils/licenseExpiry');
+
+async function guardExpiredFuelVehicle(req, res, vehicleId) {
+  if (!isRoleSubjectToLicenseBlock(req.user?.role) || !vehicleId || vehicleId === 'all' || vehicleId === 'ALL') {
+    return false;
+  }
+  const cleanId = String(vehicleId).trim();
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(cleanId)) {
+    return false;
+  }
+  const vehicle = await VehicleModel.findById(cleanId);
+  if (vehicle && isVehicleLicenseExpired(vehicle)) {
+    sendLicenseExpiredResponse(res, vehicle);
+    return true;
+  }
+  return false;
+}
 
 class ManualFuelController {
   /**
@@ -8,6 +29,7 @@ class ManualFuelController {
   async getConfig(req, res, next) {
     try {
       const { vehicleId } = req.params;
+      if (await guardExpiredFuelVehicle(req, res, vehicleId)) return;
       const config = await manualFuelService.getVehicleFuelConfig(vehicleId);
       res.json({ success: true, data: config, config: config });
     } catch (err) {
@@ -21,6 +43,7 @@ class ManualFuelController {
   async saveConfig(req, res, next) {
     try {
       const { vehicleId } = req.params;
+      if (await guardExpiredFuelVehicle(req, res, vehicleId)) return;
       const orgId = req.user?.orgId || req.user?.org_id;
       const config = await manualFuelService.upsertVehicleFuelConfig(vehicleId, orgId, req.body);
       res.json({ success: true, message: 'Vehicle fuel configuration saved successfully.', data: config });
@@ -39,6 +62,7 @@ class ManualFuelController {
   async getState(req, res, next) {
     try {
       const { vehicleId } = req.params;
+      if (await guardExpiredFuelVehicle(req, res, vehicleId)) return;
       const state = await manualFuelService.getVehicleFuelState(vehicleId);
       res.json({ success: true, data: state });
     } catch (err) {
@@ -53,6 +77,7 @@ class ManualFuelController {
   async submitEntry(req, res, next) {
     try {
       const { vehicleId } = req.params;
+      if (await guardExpiredFuelVehicle(req, res, vehicleId)) return;
       const driverUser = req.user;
       const result = await manualFuelService.addManualFuelEntry(vehicleId, driverUser, req.body);
       res.json({
@@ -75,6 +100,7 @@ class ManualFuelController {
   async getEntries(req, res, next) {
     try {
       const { vehicleId } = req.params;
+      if (await guardExpiredFuelVehicle(req, res, vehicleId)) return;
       const { page, limit, entryType } = req.query;
       const result = await manualFuelService.getFuelEntries(vehicleId, { page, limit, entryType });
       res.json({ success: true, data: result.entries, pagination: { total: result.total, page: result.page, limit: result.limit } });
@@ -90,6 +116,7 @@ class ManualFuelController {
   async getChartData(req, res, next) {
     try {
       const { vehicleId } = req.params;
+      if (await guardExpiredFuelVehicle(req, res, vehicleId)) return;
       const { range, startDate, endDate, from, to } = req.query;
       const data = await manualFuelService.getFuelChartData(vehicleId, {
         range,
@@ -128,6 +155,7 @@ class ManualFuelController {
       const role = req.user?.role;
       const userId = req.user?.userId || req.user?.id;
       const { vehicleId, startDate, endDate } = req.query;
+      if (await guardExpiredFuelVehicle(req, res, vehicleId)) return;
       const data = await manualFuelService.getNonSensorFuelReport(orgId, role, userId, { vehicleId, startDate, endDate });
       res.json({ success: true, data });
     } catch (err) {

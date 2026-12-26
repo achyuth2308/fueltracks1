@@ -320,16 +320,34 @@ const VehicleDetailPage = () => {
     </div>
   );
 
-  if (error || !vehicle) return (
-    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', height: 'calc(100vh - 56px)', gap: '16px', padding: '24px', textAlign: 'center', background: '#EEF5F8' }}>
-      <AlertOctagon size={48} color="#EF4444" />
-      <h3 style={{ fontSize: '18px', fontWeight: 800, color: '#111827' }}>Vehicle Not Found</h3>
-      <p style={{ fontSize: '14px', color: '#64748B', maxWidth: '340px' }}>{error || 'Vehicle data does not exist or access is denied.'}</p>
-      <button onClick={() => navigate('/dashboard')} style={{ padding: '10px 20px', background: '#f97316', color: '#fff', borderRadius: '8px', border: 'none', fontWeight: 600, cursor: 'pointer', marginTop: '12px' }}>
-        Back to Dashboard
-      </button>
-    </div>
-  );
+  if (error || !vehicle) {
+    const isExpiredErr = /licen[cs]e.*expired|expired/i.test(error || '');
+    return (
+      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', minHeight: 'calc(100vh - 56px)', padding: '24px', background: '#EEF5F8' }}>
+        <div style={{
+          width: '100%', maxWidth: '780px', background: '#FFFFFF', borderRadius: '14px',
+          border: '1.5px solid #FCA5A5', borderLeft: '6px solid #DC2626',
+          padding: '24px 28px', boxShadow: '0 14px 28px -8px rgba(15, 23, 42, 0.14)',
+          display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '20px'
+        }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '16px', flex: 1, minWidth: '240px' }}>
+            <AlertOctagon size={40} color="#DC2626" style={{ flexShrink: 0 }} />
+            <div>
+              <h3 style={{ fontSize: '18px', fontWeight: 800, color: '#991B1B', margin: '0 0 4px 0' }}>
+                {isExpiredErr ? 'Licence Expired' : 'Vehicle Not Found'}
+              </h3>
+              <p style={{ fontSize: '14px', color: '#475569', margin: 0, fontWeight: 600 }}>
+                {error || 'Vehicle data does not exist or access is denied.'}
+              </p>
+            </div>
+          </div>
+          <button onClick={() => navigate('/dashboard')} style={{ padding: '10px 20px', background: '#0F172A', color: '#fff', borderRadius: '8px', border: 'none', fontWeight: 700, cursor: 'pointer', flexShrink: 0 }}>
+            Back to Dashboard
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   const speed = vehicle?.is_online ? (vehicle.current_speed || 0) : 0;
   const ignitionOn = vehicle?.is_online ? !!vehicle.current_ignition : false;

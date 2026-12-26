@@ -2,6 +2,7 @@ const reportRepository = require('../repositories/reportRepository');
 const db = require('../../../config/db');
 const fuelFilterEngine = require('../../../services/fuelFilterEngine');
 const { getAddress } = require('../../../utils/geocodeUtils');
+const { isVehicleLicenseExpired } = require('../../../utils/licenseExpiry');
 
 class ReportService {
   _parseMeta(rawMeta) {
@@ -47,13 +48,15 @@ class ReportService {
     // Customers can only see vehicles explicitly assigned to their groups, regardless of orgId.
     if (role === 'customer' && userId) {
       const res = await db.query(`
-        SELECT DISTINCT vg.vehicle_id 
+        SELECT DISTINCT vg.vehicle_id, v.licence_expire_date 
         FROM vehicle_groups vg
         JOIN user_groups ug ON vg.group_id = ug.group_id
         JOIN vehicles v ON vg.vehicle_id = v.id
         WHERE ug.user_id = $1 AND v.is_active = true
       `, [userId]);
-      const allowedIds = Array.from(new Set(res.rows.map(r => r.vehicle_id)));
+      const allowedIds = Array.from(
+        new Set(res.rows.filter(r => !isVehicleLicenseExpired(r)).map(r => r.vehicle_id))
+      );
 
       if (cleanVehicleId) {
         return allowedIds.filter(id => id === cleanVehicleId);
@@ -976,7 +979,7 @@ class ReportService {
     };
   }
 
-  async getDashboardStats(orgId) {
+  async getDashboardStats(orgId, role = null, userId = null) {
     // Dashboard stats:
     // Today's boundaries
     const todayStart = new Date();
@@ -984,10 +987,10 @@ class ReportService {
     const todayEnd = new Date();
     todayEnd.setHours(23, 59, 59, 999);
 
-    const filters = { orgId }; // For superadmin, orgId might be null, resolveVehicles handles it? 
-    // Wait, if no orgId, resolveVehicles returns []. We need a way to get all vehicles.
     let vehicleIds = [];
-    if (orgId) {
+    if (role === 'customer' && userId) {
+      vehicleIds = await this.resolveVehicles({ orgId, role, userId });
+    } else if (orgId) {
       vehicleIds = await this.resolveVehicles({ orgId });
     } else {
       const res = await db.query('SELECT id as vehicle_id FROM vehicles WHERE is_active = true');

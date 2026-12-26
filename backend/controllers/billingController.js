@@ -3,6 +3,11 @@
 // ============================================================
 
 const db = require('../config/db');
+const VehicleModel = require('../models/vehicleModel');
+const {
+  invalidateVehicleLicenseCaches,
+  emitVehicleLicenseChange,
+} = require('../utils/licenseExpiry');
 
 const BillingController = {
   async getRenewalPlans(req, res, next) {
@@ -142,10 +147,11 @@ const BillingController = {
       }
 
       // Update vehicle licence date (+duration_months from now if expired, or from existing date)
-      const vehicleRes = await client.query('SELECT licence_expire_date FROM vehicles WHERE id = $1', [vehicleId]);
+      const vehicleRes = await client.query('SELECT licence_expire_date, imei, org_id FROM vehicles WHERE id = $1', [vehicleId]);
       if (vehicleRes.rows.length === 0) {
         throw new Error('Vehicle not found.');
       }
+      const { imei: vehicleImei, org_id: vehicleOrgId } = vehicleRes.rows[0];
       
       const currentExpireDate = vehicleRes.rows[0].licence_expire_date ? new Date(vehicleRes.rows[0].licence_expire_date) : new Date();
       const now = new Date();
@@ -170,6 +176,22 @@ const BillingController = {
       `, [req.user.userId, vehicleId, amount, paymentId, dbPlanId, durationMonths]);
 
       await client.query('COMMIT');
+
+      await invalidateVehicleLicenseCaches({
+        vehicleId,
+        imei: vehicleImei,
+        orgId: vehicleOrgId,
+      });
+
+      const io = req.app?.get('io');
+      if (io) {
+        try {
+          const freshVehicle = await VehicleModel.findById(vehicleId);
+          await emitVehicleLicenseChange(io, freshVehicle || { id: vehicleId, imei: vehicleImei, licence_expire_date: newExpireDate });
+        } catch (socketErr) {
+          console.warn('[SOCKET] Failed to broadcast renewal license update:', socketErr.message);
+        }
+      }
 
       res.status(200).json({ 
         success: true, 
