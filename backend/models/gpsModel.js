@@ -394,13 +394,15 @@ const GpsModel = {
     // the day (History showed no data / 0 km). Stationary repeats (same position, speed, fuel, ignition)
     // are collapsed: the first and last point of each identical run are kept, so durations, stops and
     // fuel changes are preserved while the payload shrinks a lot.
-    const result = await db.query(
-      `WITH base AS (
+    const baseWhere = `WHERE vehicle_id = $1 ${dateFilter}`;
+    const routeSql = `WITH base AS (
          SELECT lat, lng, speed, fuel, ignition, odometer, direction, battery, voltage, device_time,
                 obd_data->'tanks' AS tanks,
                 (lat, lng, COALESCE(speed,0), fuel, ignition) AS sig
          FROM gps_points
-         WHERE vehicle_id = $1 ${dateFilter}
+         ${baseWhere}
+         ORDER BY device_time ASC
+         LIMIT 50000
        ), marked AS (
          SELECT *,
                 LAG(sig)  OVER (ORDER BY device_time) AS prev_sig,
@@ -413,11 +415,27 @@ const GpsModel = {
           OR prev_sig IS DISTINCT FROM sig
           OR next_sig IS DISTINCT FROM sig
        ORDER BY device_time ASC
-       LIMIT 40000`, // Hard limit to prevent Node.js Out-Of-Memory crashes
-      params
-    );
+       LIMIT 40000`;
 
-    return result.rows;
+    try {
+      const result = await db.query(routeSql, params);
+      return result.rows;
+    } catch (err) {
+      // Fallback to pure Index-Only Scan (idx_gps_vehicle_time_covering) on statement_timeout
+      if (err && err.code === '57014') {
+        console.warn(`[GPS-MODEL] getRoute timeout for ${vehicleId}, falling back to covering index scan`);
+        const fallback = await db.query(
+          `SELECT lat, lng, speed, ignition, device_time
+           FROM gps_points
+           ${baseWhere}
+           ORDER BY device_time ASC
+           LIMIT 20000`,
+          params
+        );
+        return fallback.rows;
+      }
+      throw err;
+    }
   },
 
   /**
