@@ -13,6 +13,7 @@ const QUOTA_TIERS = [
 const AddUserModal = ({ isOpen, onClose, onSave, editingUser = null, orgs = [], users = [] }) => {
   const { user: currentUser } = useAuth();
   const isSuperAdmin = currentUser?.role === 'superadmin';
+  const currentOrgId = currentUser?.orgId || currentUser?.org_id;
   const [name, setName] = useState('');
   const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
@@ -34,6 +35,7 @@ const AddUserModal = ({ isOpen, onClose, onSave, editingUser = null, orgs = [], 
   const [autoCreateGroup, setAutoCreateGroup] = useState(false);
   const [noDataMinutes, setNoDataMinutes] = useState(30);
   const [dealerValidityDays, setDealerValidityDays] = useState('');
+  const [parentQuota, setParentQuota] = useState(null);
 
   // Extra UI Fields
   const [altEmail, setAltEmail] = useState('');
@@ -135,6 +137,16 @@ const AddUserModal = ({ isOpen, onClose, onSave, editingUser = null, orgs = [], 
     }
   }, [orgId, editingUser, isOpen]);
 
+  useEffect(() => {
+    if (!isOpen || isSuperAdmin || !currentOrgId) {
+      setParentQuota(null);
+      return;
+    }
+    adminApi.getDeviceQuota(currentOrgId)
+      .then(res => { if (res?.success && res.data) setParentQuota(res.data); })
+      .catch(() => setParentQuota(null));
+  }, [isOpen, isSuperAdmin, currentOrgId]);
+
   const payloadOrgsAndUsers = role === 'dealer' && isSuperAdmin;
   useEffect(() => {
     if (!isOpen || !payloadOrgsAndUsers) return;
@@ -173,8 +185,17 @@ const AddUserModal = ({ isOpen, onClose, onSave, editingUser = null, orgs = [], 
     setLoading(true);
     setError(null);
 
+    const isEditingOwnOrg = !isSuperAdmin && (
+      (editingUser && (
+        editingUser.id === currentUser?.id ||
+        (currentOrgId && editingUser.org_id === currentOrgId)
+      )) ||
+      (!editingUser && !isNewOrg && currentOrgId && orgId === currentOrgId)
+    );
+    const canManageDealerQuota = role === 'dealer' && (isSuperAdmin || !isEditingOwnOrg);
+
     let finalDeviceLimits = undefined;
-    if (role === 'dealer') {
+    if (canManageDealerQuota) {
       if (editingUser && quotaMode === 'add') {
         finalDeviceLimits = {
           Starter: Math.max(0, (Number(existingLimits.Starter) || 0) + (parseInt(addedLimits.Starter, 10) || 0)),
@@ -203,13 +224,11 @@ const AddUserModal = ({ isOpen, onClose, onSave, editingUser = null, orgs = [], 
       ...(role === 'dealer' && isSuperAdmin ? {} : { groupIds: selectedGroups }),
       autoCreateGroup: true,
       noDataMinutes: Number(noDataMinutes) || 30,
-      deviceLimits: finalDeviceLimits,
-      ...(role === 'dealer'
-        ? {
-            dealerValidityDays: dealerValidityDays ? Number(dealerValidityDays) : (editingUser ? '' : undefined),
-            ...(isSuperAdmin ? { assignedUserIds: selectedUserIds } : {})
-          }
-        : {})
+      ...(canManageDealerQuota ? {
+        deviceLimits: finalDeviceLimits,
+        dealerValidityDays: dealerValidityDays ? Number(dealerValidityDays) : (editingUser ? '' : undefined),
+      } : {}),
+      ...(role === 'dealer' && isSuperAdmin ? { assignedUserIds: selectedUserIds } : {})
     };
 
     if (password) {
@@ -218,7 +237,7 @@ const AddUserModal = ({ isOpen, onClose, onSave, editingUser = null, orgs = [], 
 
     try {
       await onSave(payload);
-      if (role === 'dealer' && orgId) {
+      if (canManageDealerQuota && orgId) {
         try {
           await adminApi.setDeviceLimits(orgId, finalDeviceLimits);
         } catch (limitErr) {
@@ -708,8 +727,18 @@ const AddUserModal = ({ isOpen, onClose, onSave, editingUser = null, orgs = [], 
             )}
           </div>
 
-          {/* Device Limits — only shown when creating a NEW Dealer role */}
-          {role === 'dealer' && (
+          {/* Device Limits & Validity — hidden when a dealer edits/creates within their own organization */}
+          {(() => {
+            const isEditingOwnOrg = !isSuperAdmin && (
+              (editingUser && (
+                editingUser.id === currentUser?.id ||
+                (currentOrgId && editingUser.org_id === currentOrgId)
+              )) ||
+              (!editingUser && !isNewOrg && currentOrgId && orgId === currentOrgId)
+            );
+            return role === 'dealer' && (isSuperAdmin || !isEditingOwnOrg);
+          })() && (
+            <>
             <div style={{ marginTop: '12px', marginBottom: '12px', padding: '12px', background: '#F8FAFC', borderRadius: '8px', border: '1px solid #E2E8F0' }}>
               <label style={labelStyle}>
                 Dealer Account Validity (Days — leave blank for unlimited)
@@ -723,9 +752,21 @@ const AddUserModal = ({ isOpen, onClose, onSave, editingUser = null, orgs = [], 
                 style={inputStyle}
               />
             </div>
-          )}
-          {role === 'dealer' && (
             <div style={{ marginTop: '4px' }}>
+              {!isSuperAdmin && parentQuota?.available && (
+                <div style={{
+                  marginBottom: '8px',
+                  padding: '8px 10px',
+                  borderRadius: '6px',
+                  background: '#EFF6FF',
+                  border: '1px solid #BFDBFE',
+                  fontSize: '11px',
+                  color: '#1E40AF',
+                  fontWeight: 600
+                }}>
+                  Your Available Pool to Assign — Standard: {parentQuota.available.Basic ?? 0} | Standard Pro: {parentQuota.available.Starter ?? 0} | Advanced: {parentQuota.available.Advanced ?? 0} | Premium: {parentQuota.available.Premium ?? 0}
+                </div>
+              )}
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '6px' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                   <Cpu size={13} color="#f97316" />
@@ -857,6 +898,7 @@ const AddUserModal = ({ isOpen, onClose, onSave, editingUser = null, orgs = [], 
                 </div>
               )}
             </div>
+            </>
           )}
 
           {/* User Mode Checkboxes */}

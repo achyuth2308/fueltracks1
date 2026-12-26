@@ -3,6 +3,7 @@ const router = express.Router();
 const Redis = require('ioredis');
 const reportController = require('../controllers/reportController');
 const { authenticate } = require('../../../middleware/auth'); // Check path
+const { getIstYmd } = require('../../../utils/licenseExpiry');
 
 let reportRedis = null;
 try {
@@ -20,7 +21,8 @@ try {
 
 const reportCacheMiddleware = async (req, res, next) => {
   if (!reportRedis || req.method !== 'GET' || req.query.nocache === '1') return next();
-  const key = `rep_cache:${req.user?.orgId || 'na'}:${req.user?.userId || 'na'}:${req.user?.role || 'na'}:${req.originalUrl}`;
+  const todayIst = getIstYmd(new Date()) || 'na';
+  const key = `rep_cache:${req.user?.orgId || 'na'}:${req.user?.userId || 'na'}:${req.user?.role || 'na'}:${todayIst}:${req.originalUrl}`;
   try {
     if (reportRedis.status === 'wait') await reportRedis.connect().catch(() => {});
     if (reportRedis.status === 'ready') {

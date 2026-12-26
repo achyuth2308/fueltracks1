@@ -1,6 +1,7 @@
 
 const db = require('../../../config/db');
 const { redis } = require('../../../config/redis');
+const { isRoleSubjectToLicenseBlock, isVehicleLicenseExpired } = require('../../../utils/licenseExpiry');
 
 class ManualFuelService {
   /**
@@ -1027,6 +1028,7 @@ class ManualFuelService {
       SELECT
         v.id as vehicle_id,
         v.plate,
+        v.licence_expire_date,
         COALESCE(v.name, v.plate) as vehicle_name,
         v.category,
         vfc.tank_capacity,
@@ -1059,6 +1061,9 @@ class ManualFuelService {
     `;
 
     const res = await db.query(query, params);
+    if (isRoleSubjectToLicenseBlock(role)) {
+      return res.rows.filter((r) => !isVehicleLicenseExpired(r));
+    }
     return res.rows;
   }
 
@@ -1092,6 +1097,7 @@ class ManualFuelService {
       SELECT
         v.id as vehicle_id,
         v.plate,
+        v.licence_expire_date,
         COALESCE(v.name, v.plate) as vehicle_name,
         v.category,
         COALESCE(vfc.tank_capacity, 0) as tank_capacity,
@@ -1189,6 +1195,15 @@ class ManualFuelService {
     `;
 
     const entriesRes = await db.query(entriesQuery, entriesParams);
+
+    if (isRoleSubjectToLicenseBlock(role)) {
+      const allowedVehicles = summaryRes.rows.filter((r) => !isVehicleLicenseExpired(r));
+      const allowedSet = new Set(allowedVehicles.map((r) => String(r.vehicle_id)));
+      return {
+        vehicles: allowedVehicles,
+        entries: entriesRes.rows.filter((e) => allowedSet.has(String(e.vehicle_id)))
+      };
+    }
 
     return {
       vehicles: summaryRes.rows,

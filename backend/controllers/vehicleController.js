@@ -16,6 +16,26 @@ const bcrypt = require('bcryptjs');
 const { redis } = require('../config/redis');
 const db = require('../config/db');
 const fuelFilterEngine = require('../services/fuelFilterEngine');
+const {
+  isRoleSubjectToLicenseBlock,
+  isVehicleLicenseExpired,
+  sendLicenseExpiredResponse,
+  annotateVehicleList,
+  invalidateVehicleLicenseCaches,
+  emitVehicleLicenseChange,
+} = require('../utils/licenseExpiry');
+
+async function guardExpiredVehicleForCustomer(req, res, vehicleIdOrRecord) {
+  if (!isRoleSubjectToLicenseBlock(req.user?.role)) return null;
+  const vehicle = (vehicleIdOrRecord && typeof vehicleIdOrRecord === 'object')
+    ? vehicleIdOrRecord
+    : await VehicleModel.findById(vehicleIdOrRecord);
+  if (vehicle && isVehicleLicenseExpired(vehicle)) {
+    sendLicenseExpiredResponse(res, vehicle);
+    return vehicle;
+  }
+  return null;
+}
 
 const VehicleController = {
   /**
@@ -49,9 +69,11 @@ const VehicleController = {
         userId: req.user.userId
       });
 
+      const vehicles = annotateVehicleList(result.vehicles, req.user.role);
+
       res.status(200).json({
         success: true,
-        data: result.vehicles,
+        data: vehicles,
         pagination: result.pagination
       });
     } catch (err) {
@@ -61,8 +83,22 @@ const VehicleController = {
 
   async getTodayMetrics(req, res, next) {
     try {
+      const isCustomer = isRoleSubjectToLicenseBlock(req.user?.role);
+      const params = [];
+      let whereClause = '';
+      if (isCustomer && req.user?.userId) {
+        params.push(req.user.userId);
+        whereClause = `WHERE v.is_active = TRUE AND v.id IN (
+          SELECT vg.vehicle_id
+          FROM vehicle_groups vg
+          JOIN user_groups ug ON vg.group_id = ug.group_id
+          WHERE ug.user_id = $1
+        )`;
+      }
+
       const result = await db.query(`
         SELECT v.id as vehicle_id,
+               v.licence_expire_date,
                CASE
                  WHEN vls.today_distance_date = (NOW() AT TIME ZONE 'Asia/Kolkata')::date THEN COALESCE(vls.today_distance, 0)
                  ELSE 0
@@ -74,10 +110,14 @@ const VehicleController = {
                END) as dynamic_odo
         FROM vehicles v
         LEFT JOIN vehicle_latest_state vls ON v.id = vls.vehicle_id
-      `);
+        ${whereClause}
+      `, params);
 
       const metrics = {};
       result.rows.forEach(row => {
+        if (isCustomer && isVehicleLicenseExpired(row)) {
+          return;
+        }
         metrics[row.vehicle_id] = {
           cDist: parseFloat(row.cdist || 0),
           dynamicOdo: Math.max(0, parseFloat(row.dynamic_odo || 0))
@@ -118,12 +158,17 @@ const VehicleController = {
         });
       }
 
+      if (await guardExpiredVehicleForCustomer(req, res, vehicle)) {
+        return;
+      }
+
       const groups = await VehicleModel.getGroups(id);
 
       res.status(200).json({
         success: true,
         data: {
           ...vehicle,
+          is_licence_expired: isVehicleLicenseExpired(vehicle),
           groups
         }
       });
@@ -497,6 +542,23 @@ const VehicleController = {
         await VehicleModel.assignToGroups(id, validGroupIds);
       }
 
+      await invalidateVehicleLicenseCaches({
+        vehicleId: id,
+        imei: updated?.imei || oldVehicle?.imei,
+        orgId: updated?.org_id || oldVehicle?.org_id,
+        redis,
+      });
+
+      const io = req.app?.get('io');
+      if (io && licenceExpireDate !== undefined) {
+        try {
+          const freshVehicle = await VehicleModel.findById(id);
+          await emitVehicleLicenseChange(io, freshVehicle || updated);
+        } catch (socketErr) {
+          console.warn('[SOCKET] Failed to broadcast license update:', socketErr.message);
+        }
+      }
+
       res.status(200).json({
         success: true,
         data: updated,
@@ -603,6 +665,10 @@ const VehicleController = {
           error: 'Vehicle not found.',
           code: 'VEHICLE_NOT_FOUND'
         });
+      }
+
+      if (await guardExpiredVehicleForCustomer(req, res, vehicle)) {
+        return;
       }
 
       // Merge new settings into existing metadata
@@ -1463,6 +1529,11 @@ const VehicleController = {
         }
       }
 
+      const vehicle = await VehicleModel.findById(id);
+      if (await guardExpiredVehicleForCustomer(req, res, vehicle)) {
+        return;
+      }
+
       const result = await GpsModel.getHistory(id, {
         startDate,
         endDate,
@@ -1474,7 +1545,6 @@ const VehicleController = {
       });
 
       // Apply Odometer Baseline Offset (baseline + distance driven since snapshot)
-      const vehicle = await VehicleModel.findById(id);
       const baseline = parseFloat(vehicle?.metadata?.odometerReading) || 0;
       const snapshot  = parseFloat(vehicle?.metadata?.odometerSnapshot)  || 0;
       if (baseline > 0 && result.points) {
@@ -1512,6 +1582,10 @@ const VehicleController = {
             code: 'FORBIDDEN'
           });
         }
+      }
+
+      if (await guardExpiredVehicleForCustomer(req, res, id)) {
+        return;
       }
 
       // Quick memory cache to prevent frontend DDoS loops from crashing the server
@@ -1592,6 +1666,10 @@ const VehicleController = {
             code: 'FORBIDDEN'
           });
         }
+      }
+
+      if (await guardExpiredVehicleForCustomer(req, res, id)) {
+        return;
       }
 
       const report = await GpsModel.getReport(id, { startDate, endDate });
@@ -1733,6 +1811,10 @@ const VehicleController = {
         }
       }
 
+      if (await guardExpiredVehicleForCustomer(req, res, id)) {
+        return;
+      }
+
       const report = await GpsModel.getIgnitionReport(id, { startDate, endDate });
 
       res.status(200).json({
@@ -1762,6 +1844,10 @@ const VehicleController = {
             code: 'FORBIDDEN'
           });
         }
+      }
+
+      if (await guardExpiredVehicleForCustomer(req, res, id)) {
+        return;
       }
 
       const result = await GpsModel.getAlerts(id, {
@@ -1797,6 +1883,10 @@ const VehicleController = {
             code: 'FORBIDDEN'
           });
         }
+      }
+
+      if (await guardExpiredVehicleForCustomer(req, res, id)) {
+        return;
       }
 
       const targetOrgId = req.user.role === 'superadmin' ? null : req.user.orgId;
@@ -1897,6 +1987,10 @@ const VehicleController = {
         imei = vehicle.imei;
       }
 
+      if (await guardExpiredVehicleForCustomer(req, res, vehicle)) {
+        return;
+      }
+
       const result = await GpsModel.getRawMessages(imei || vehicle?.imei, {
         page: parseInt(page) || 1,
         limit: parseInt(limit) || 100,
@@ -1960,6 +2054,10 @@ const VehicleController = {
         });
       }
 
+      if (await guardExpiredVehicleForCustomer(req, res, vehicle)) {
+        return;
+      }
+
       if (!vehicle.imei) {
         return res.status(400).json({
           success: false,
@@ -2004,11 +2102,15 @@ const VehicleController = {
       // 4. Emit real-time Socket.io update if available
       const io = req.app.get('io');
       if (io) {
-        io.to(`vehicle:${vehicle.id}`).emit('vehicle:state', {
+        const statePayload = {
           vehicleId: vehicle.id,
           is_immobilized: isImmobilize,
           immobilizer_updated_at: updatedState ? updatedState.immobilizer_updated_at : new Date()
-        });
+        };
+        io.to(`vehicle:${vehicle.id}`).emit('vehicle:state', statePayload);
+        if (!isVehicleLicenseExpired(vehicle)) {
+          io.to(`customer:vehicle:${vehicle.id}`).emit('vehicle:state', statePayload);
+        }
         io.to(`org:${vehicle.org_id}`).emit('fleet:update', {
           vehicleId: vehicle.id,
           is_immobilized: isImmobilize

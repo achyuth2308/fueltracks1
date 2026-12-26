@@ -13,6 +13,7 @@ const profileRepository = require('../modules/profile/repositories/profileReposi
 const NotificationService = require('../services/notificationService');
 const fcmService = require('../services/fcmService');
 const { getAddress } = require('../utils/geocodeUtils');
+const { isVehicleLicenseExpired } = require('../utils/licenseExpiry');
 
 // ---- Push delivery log (tiny rolling table, 7-day retention, fire-and-forget, nothing buffered in RAM) ----
 function logPushDelivery({ alertId, vehicleId, alertType, stats, selected, fcmRes, error }) {
@@ -346,8 +347,13 @@ async function start(io) {
         serverTime: alert.server_time
       };
 
-      // Emit to single vehicle room
+      const vehicleExpired = isVehicleLicenseExpired(vehicle);
+
+      // Emit to single vehicle room (admin/dealer) and customer room (only if active)
       io.to(`vehicle:${vehicleId}`).emit('alert:new', payload);
+      if (!vehicleExpired) {
+        io.to(`customer:vehicle:${vehicleId}`).emit('alert:new', payload);
+      }
 
       // Emit to organization room for general fleet events, but exclude safety_park theft sirens so admins are not spammed
       if (finalAlertType !== 'safety_park') {
@@ -367,7 +373,9 @@ async function start(io) {
 
       // 6. Dispatch FCM push to users who have this alert type enabled
       try {
-        const fcmTokens = await GpsModel.getFcmTokensForAlert(orgId, vehicleId, finalAlertType.toLowerCase());
+        const fcmTokens = await GpsModel.getFcmTokensForAlert(orgId, vehicleId, finalAlertType.toLowerCase(), {
+          skipCustomers: vehicleExpired
+        });
         if (fcmTokens.length === 0) {
           logPushDelivery({ alertId: alert.id, vehicleId, alertType: finalAlertType, stats: fcmTokens.stats, selected: 0 });
         }

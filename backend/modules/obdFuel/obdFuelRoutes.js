@@ -14,7 +14,9 @@ const wrap = (fn) => async (req, res) => {
   } catch (err) {
     const status = err.status || 500;
     if (status >= 500) console.error('[OBD-FUEL] API error:', err.message);
-    res.status(status).json({ success: false, error: status >= 500 ? 'OBD fuel request failed.' : err.message });
+    const body = { success: false, error: status >= 500 ? 'OBD fuel request failed.' : err.message };
+    if (err.code) body.code = err.code;
+    res.status(status).json(body);
   }
 };
 

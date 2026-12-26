@@ -2,6 +2,18 @@
 
 const db = require('../../../config/db');
 const GeofenceModel = require('../../../models/geofenceModel');
+const { isVehicleLicenseExpired } = require('../../../utils/licenseExpiry');
+
+async function getCustomerAllowedVehicleIds(userId) {
+  const res = await db.query(`
+    SELECT vg.vehicle_id, v.licence_expire_date
+    FROM vehicle_groups vg
+    JOIN user_groups ug ON vg.group_id = ug.group_id
+    JOIN vehicles v ON vg.vehicle_id = v.id
+    WHERE ug.user_id = $1 AND v.is_active = true
+  `, [userId]);
+  return res.rows.filter(r => !isVehicleLicenseExpired(r)).map(r => r.vehicle_id);
+}
 
 // Haversine formula in metres
 function getHaversineMeters(lat1, lon1, lat2, lon2) {
@@ -160,14 +172,7 @@ class GeofenceTransitService {
     // 1. Resolve target vehicle(s)
     let vehicleIds = [];
     if (role === 'customer' && userId) {
-      const res = await db.query(`
-        SELECT vg.vehicle_id 
-        FROM vehicle_groups vg
-        JOIN user_groups ug ON vg.group_id = ug.group_id
-        JOIN vehicles v ON vg.vehicle_id = v.id
-        WHERE ug.user_id = $1 AND v.is_active = true
-      `, [userId]);
-      const allowed = res.rows.map(r => r.vehicle_id);
+      const allowed = await getCustomerAllowedVehicleIds(userId);
       if (cleanVehicleId) {
         vehicleIds = allowed.filter(id => id === cleanVehicleId);
       } else if (parsedExplicitIds && parsedExplicitIds.length > 0) {
@@ -498,14 +503,7 @@ class GeofenceTransitService {
     // 1. Resolve target vehicle(s)
     let vehicleIds = [];
     if (role === 'customer' && userId) {
-      const res = await db.query(`
-        SELECT vg.vehicle_id 
-        FROM vehicle_groups vg
-        JOIN user_groups ug ON vg.group_id = ug.group_id
-        JOIN vehicles v ON vg.vehicle_id = v.id
-        WHERE ug.user_id = $1 AND v.is_active = true
-      `, [userId]);
-      const allowed = res.rows.map(r => r.vehicle_id);
+      const allowed = await getCustomerAllowedVehicleIds(userId);
       if (vehicleId) vehicleIds = allowed.filter(id => id === vehicleId);
       else vehicleIds = allowed;
     } else if (vehicleId) {
@@ -693,14 +691,7 @@ class GeofenceTransitService {
     // 1. Resolve target vehicle(s)
     let vehicleIds = [];
     if (role === 'customer' && userId) {
-      const res = await db.query(`
-        SELECT vg.vehicle_id 
-        FROM vehicle_groups vg
-        JOIN user_groups ug ON vg.group_id = ug.group_id
-        JOIN vehicles v ON vg.vehicle_id = v.id
-        WHERE ug.user_id = $1 AND v.is_active = true
-      `, [userId]);
-      const allowed = res.rows.map(r => r.vehicle_id);
+      const allowed = await getCustomerAllowedVehicleIds(userId);
       if (vehicleId) vehicleIds = allowed.filter(id => id === vehicleId);
       else vehicleIds = allowed;
     } else if (vehicleId) {
@@ -1031,14 +1022,7 @@ class GeofenceTransitService {
 
     let vehicleIds = [];
     if (role === 'customer' && userId) {
-      const res = await db.query(`
-        SELECT vg.vehicle_id 
-        FROM vehicle_groups vg
-        JOIN user_groups ug ON vg.group_id = ug.group_id
-        JOIN vehicles v ON vg.vehicle_id = v.id
-        WHERE ug.user_id = $1 AND v.is_active = true
-      `, [userId]);
-      const allowed = res.rows.map(r => r.vehicle_id);
+      const allowed = await getCustomerAllowedVehicleIds(userId);
       if (vehicleId) vehicleIds = allowed.filter(id => id === vehicleId);
       else vehicleIds = allowed;
     } else if (vehicleId) {
@@ -1423,14 +1407,7 @@ class GeofenceTransitService {
 
     let vehicleIds = [];
     if (role === 'customer' && userId) {
-      const res = await db.query(`
-        SELECT vg.vehicle_id 
-        FROM vehicle_groups vg
-        JOIN user_groups ug ON vg.group_id = ug.group_id
-        JOIN vehicles v ON vg.vehicle_id = v.id
-        WHERE ug.user_id = $1 AND v.is_active = true
-      `, [userId]);
-      const allowed = res.rows.map(r => r.vehicle_id);
+      const allowed = await getCustomerAllowedVehicleIds(userId);
       if (vehicleId) vehicleIds = allowed.filter(id => id === vehicleId);
       else vehicleIds = allowed;
     } else if (vehicleId) {

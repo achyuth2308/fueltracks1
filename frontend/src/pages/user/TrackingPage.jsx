@@ -15,6 +15,7 @@ import { getVehicleTanksInfo } from '../../utils/tankUtils';
 import * as vehicleApi from '../../api/vehicleApi';
 import DummyRazorpayModal from '../../components/modals/DummyRazorpayModal';
 import ImmobilizerModal from '../../components/modals/ImmobilizerModal';
+import ExpiredLicenseCard from '../../components/modals/ExpiredLicenseCard';
 
 const getExpiryWarning = (vehicle) => {
   if (!vehicle) return null;
@@ -367,7 +368,7 @@ const TrackingPage = ({ setAppVehicles }) => {
     const isExpired = warning && warning.type === 'expired';
     const isSelected = currentSelectedVehicles.some(sv => sv.id === v.id);
     const statusKey = getVehicleStatus(v);
-    const statusColorsMap = { running: '#10B981', idle: '#F59E0B', parked: '#64748B', offline: '#EF4444', nodata: '#EF4444', unreachable: '#94A3B8', unavailable: '#94A3B8' };
+    const statusColorsMap = { running: '#10B981', idle: '#EAB308', parked: '#64748B', offline: '#EF4444', nodata: '#EF4444', unreachable: '#8B5CF6', unavailable: '#8B5CF6' };
     const statusLabelsMap = { running: 'Running', idle: 'Idle', parked: 'Parked', offline: 'No Data', nodata: 'No Data', unreachable: 'Unreachable', unavailable: 'Unreachable' };
     const sc = isExpired ? '#DC2626' : (statusColorsMap[statusKey] || '#94A3B8');
     const labelText = isExpired ? 'EXPIRED' : (statusLabelsMap[statusKey] || 'Unreachable');
@@ -552,132 +553,11 @@ const TrackingPage = ({ setAppVehicles }) => {
       fontFamily: "'Inter', system-ui, -apple-system, sans-serif"
     }}>
 
-      {/* ── Middle Expired License Modal ── */}
-      <AnimatePresence>
-        {expiredModalVehicle && (
-          <motion.div
-            initial={{ opacity: 0, scale: 0.95, x: -10 }}
-            animate={{ opacity: 1, scale: 1, x: 0 }}
-            exit={{ opacity: 0, scale: 0.95, x: -10 }}
-            style={{
-              position: 'absolute',
-              top: window.innerWidth > 768 ? `${hoverPosY}px` : '20px',
-              left: window.innerWidth > 768 ? '245px' : '12px',
-              right: window.innerWidth > 768 ? 'auto' : '12px',
-              zIndex: 10000,
-              width: window.innerWidth > 768 ? '360px' : 'auto',
-              maxWidth: 'calc(100vw - 24px)',
-              background: '#FFFFFF',
-              borderRadius: '8px',
-              overflow: 'hidden',
-              boxShadow: '0 10px 25px -5px rgba(0, 0, 0, 0.25), 0 8px 10px -6px rgba(0, 0, 0, 0.1)',
-              border: '1px solid #DC2626'
-            }}
-          >
-              {/* Red Header Bar */}
-              <div style={{
-                background: '#DC2626',
-                color: '#FFFFFF',
-                padding: '12px 16px',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between'
-              }}>
-                <span style={{ fontSize: '15px', fontWeight: 700, letterSpacing: '0.2px' }}>
-                  Licence Expiry Message
-                </span>
-                <button
-                  onClick={() => setExpiredModalVehicle(null)}
-                  style={{
-                    background: 'transparent',
-                    border: 'none',
-                    color: '#FFFFFF',
-                    cursor: 'pointer',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    padding: '2px',
-                    borderRadius: '4px'
-                  }}
-                >
-                  <X size={18} />
-                </button>
-              </div>
-
-              {/* Body Content */}
-              <div style={{ padding: '20px', background: '#FFFFFF' }}>
-                <div style={{ fontWeight: 700, fontSize: '15px', color: '#111827', marginBottom: '4px' }}>
-                  {expiredModalVehicle.name} ({expiredModalVehicle.plate || expiredModalVehicle.imei})
-                </div>
-                <div style={{ fontSize: '13px', color: '#64748B', marginBottom: '14px' }}>
-                  License Expired on: <strong style={{ color: '#DC2626' }}>{formatLocalDate(expiredModalVehicle.licence_expire_date)}</strong>
-                </div>
-                <p style={{
-                  margin: 0,
-                  color: '#991B1B',
-                  fontSize: '13px',
-                  lineHeight: '1.5',
-                  background: '#FEF2F2',
-                  padding: '12px 14px',
-                  borderRadius: '8px',
-                  border: '1px solid #FECACA'
-                }}>
-                  🔒 Live GPS tracking, playback, and reports are locked for this vehicle. Please renew now to unlock immediate access.
-                </p>
-              </div>
-
-              {/* Footer Bar */}
-              <div style={{
-                padding: '12px 16px',
-                background: '#F8FAFC',
-                borderTop: '1px solid #E2E8F0',
-                display: 'flex',
-                justifyContent: 'flex-end',
-                alignItems: 'center',
-                gap: '10px'
-              }}>
-                <button
-                  onClick={() => setExpiredModalVehicle(null)}
-                  style={{
-                    padding: '7px 16px',
-                    background: '#FFFFFF',
-                    color: '#475569',
-                    border: '1px solid #CBD5E1',
-                    borderRadius: '6px',
-                    fontSize: '13px',
-                    fontWeight: 600,
-                    cursor: 'pointer'
-                  }}
-                >
-                  Close
-                </button>
-                <button
-                  onClick={() => {
-                    setVehicleForRenewal(expiredModalVehicle);
-                    setShowRazorpayModal(true);
-                  }}
-                  style={{
-                    padding: '7px 18px',
-                    background: '#f97316',
-                    color: '#FFFFFF',
-                    border: 'none',
-                    borderRadius: '6px',
-                    fontSize: '13px',
-                    fontWeight: 700,
-                    cursor: 'pointer',
-                    boxShadow: '0 2px 6px rgba(249, 115, 22, 0.25)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '6px'
-                  }}
-                >
-                  <CreditCard size={15} />
-                  Renew Now
-                </button>
-              </div>
-            </motion.div>
-          )}
-        </AnimatePresence>
+      {/* ── Horizontal Expired License Card ── */}
+      <ExpiredLicenseCard
+        vehicle={expiredModalVehicle}
+        onClose={() => setExpiredModalVehicle(null)}
+      />
 
       {/* ── Hover Tooltip Card (Matching Reference Legacy Layout) ── */}
       {hoveredVehicle && (
@@ -1178,11 +1058,11 @@ const TrackingPage = ({ setAppVehicles }) => {
           display: 'flex', gap: '6px', maxWidth: 'calc(100vw - 24px)', overflowX: 'auto', WebkitOverflowScrolling: 'touch', paddingBottom: '2px'
         }}>
           {[
-            { type: 'running', label: 'Running', count: metrics.running, color: '#10b981' },
-            { type: 'idle', label: 'Idle', count: metrics.idle, color: '#eab308' },
-            { type: 'parked', label: 'Parked', count: metrics.parked, color: '#64748B' },
-            { type: 'offline', label: 'No Data', count: metrics.noData, color: '#ef4444' },
-            { type: 'unreachable', label: 'Unreachable', count: metrics.unreachable, color: '#94a3b8' },
+            { type: 'running', label: 'Running', count: metrics.running, color: '#10b981', border: '#34d399', textColor: '#047857', tint: 'rgba(236, 253, 245, 0.92)' },
+            { type: 'idle', label: 'Idle', count: metrics.idle, color: '#eab308', border: '#facc15', textColor: '#a16207', tint: 'rgba(254, 252, 232, 0.94)' },
+            { type: 'parked', label: 'Parked', count: metrics.parked, color: '#64748b', border: '#94a3b8', textColor: '#334155', tint: 'rgba(248, 250, 252, 0.92)' },
+            { type: 'offline', label: 'No Data', count: metrics.noData, color: '#ef4444', border: '#f87171', textColor: '#b91c1c', tint: 'rgba(254, 242, 242, 0.92)' },
+            { type: 'unreachable', label: 'Unreachable', count: metrics.unreachable, color: '#8b5cf6', border: '#a78bfa', textColor: '#6d28d9', tint: 'rgba(245, 243, 255, 0.92)' },
           ].map(pill => {
             const isActive = statusFilter === pill.type;
             return (
@@ -1190,21 +1070,39 @@ const TrackingPage = ({ setAppVehicles }) => {
                 key={pill.type}
                 onClick={() => handleStatusFilterClick(pill.type)}
                 style={{
-                  display: 'flex', alignItems: 'center', gap: '5px',
-                  padding: '5px 10px', borderRadius: '20px',
-                  border: isActive ? `2px solid ${pill.color}` : '1px solid rgba(255,255,255,0.6)',
-                  background: isActive ? '#fff' : 'rgba(255,255,255,0.85)',
+                  display: 'flex', alignItems: 'center', gap: '6px',
+                  padding: '5px 11px', borderRadius: '999px',
+                  border: isActive ? `2px solid ${pill.color}` : `1.5px solid ${pill.border}`,
+                  background: isActive ? '#ffffff' : pill.tint,
                   backdropFilter: 'blur(8px)',
-                  cursor: 'pointer', fontSize: '11px', fontWeight: 600,
-                  color: '#374151', boxShadow: '0 2px 8px rgba(0,0,0,0.08)',
-                  transition: 'all 0.2s',
+                  cursor: 'pointer', fontSize: '11.5px', fontWeight: 700,
+                  color: isActive ? pill.textColor : '#1e293b',
+                  boxShadow: isActive
+                    ? `0 4px 12px ${pill.color}38`
+                    : '0 2px 6px rgba(15, 23, 42, 0.08)',
+                  transition: 'all 0.18s ease',
                   whiteSpace: 'nowrap',
                   flexShrink: 0
                 }}
               >
-                <span style={{ width: '7px', height: '7px', borderRadius: '50%', background: pill.color, flexShrink: 0 }} />
+                <span style={{
+                  width: '7px', height: '7px', borderRadius: '50%',
+                  background: pill.color,
+                  boxShadow: `0 0 0 2px ${pill.color}25`,
+                  flexShrink: 0
+                }} />
                 <span>{pill.label}</span>
-                <span style={{ fontWeight: 800, color: pill.color, fontFamily: 'monospace' }}>{pill.count}</span>
+                <span style={{
+                  fontWeight: 800,
+                  fontSize: '11px',
+                  color: pill.textColor,
+                  background: `${pill.color}1c`,
+                  padding: '1px 6px',
+                  borderRadius: '999px',
+                  fontFamily: 'monospace'
+                }}>
+                  {pill.count}
+                </span>
               </button>
             );
           })}

@@ -18,6 +18,7 @@ import { getFuelDisplayMode } from '../../utils/licenseUtils';
 import { getVehicleTanksInfo } from '../../utils/tankUtils';
 import * as vehicleApi from '../../api/vehicleApi';
 import ManualFuelEntryModal from '../../components/fuel/ManualFuelEntryModal';
+import ExpiredLicenseCard from '../../components/modals/ExpiredLicenseCard';
 
 const getExpiryWarning = (vehicle) => {
   if (!vehicle || !vehicle.licence_expire_date) return null;
@@ -51,27 +52,27 @@ const formatCardTimestamp = (isoString) => {
   }
 };
 
-const StatusPill = ({ label, count, color, active, onClick }) => (
+const StatusPill = ({ label, count, color, textColor, active, onClick }) => (
   <button
     onClick={onClick}
     className="group inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-semibold transition-all duration-150 cursor-pointer"
     style={{
-      border: `1px solid ${active ? color : '#E2E8F0'}`,
-      background: active ? `${color}14` : '#FFFFFF',
-      color: active ? color : '#475569',
-      boxShadow: active ? `0 2px 8px ${color}20` : '0 1px 2px rgba(15, 23, 42, 0.04)',
+      border: active ? `2px solid ${color}` : `1.5px solid ${color}80`,
+      background: active ? '#FFFFFF' : `${color}12`,
+      color: active ? (textColor || color) : '#1E293B',
+      boxShadow: active ? `0 3px 10px ${color}30` : '0 1px 3px rgba(15, 23, 42, 0.05)',
     }}
   >
     <span
       className="w-2 h-2 rounded-full shrink-0 transition-transform duration-150 group-hover:scale-110"
-      style={{ background: color }}
+      style={{ background: color, boxShadow: `0 0 0 2px ${color}25` }}
     />
     <span>{label}</span>
     <span
       className="px-1.5 py-0.5 rounded-full text-[11px] font-bold tabular-nums leading-none"
       style={{
-        background: active ? `${color}22` : '#F1F5F9',
-        color: active ? color : '#0F172A',
+        background: `${color}22`,
+        color: textColor || color,
       }}
     >
       {count}
@@ -130,6 +131,18 @@ const CustomerDashboard = ({ setAppVehicles }) => {
     const interval = setInterval(fetchTodayMetrics, 60000); // refresh every minute
     return () => clearInterval(interval);
   }, []);
+
+  useEffect(() => {
+    if (!expiredModalVehicle) return;
+    const latest = vehicles.find(v => v.id === expiredModalVehicle.id);
+    if (latest) {
+      const latestWarning = getExpiryWarning(latest);
+      if (!latestWarning || latestWarning.type !== 'expired') {
+        setExpiredModalVehicle(null);
+        fetchTodayMetrics();
+      }
+    }
+  }, [vehicles, expiredModalVehicle]);
 
   const handleRouteFetched = () => { }; // No-op, we don't need this anymore since we fetch all metrics at once
 
@@ -258,7 +271,8 @@ const CustomerDashboard = ({ setAppVehicles }) => {
     return filtered;
   }, [filtered, selectedGroupId, groupedVehicles]);
 
-  const statusColors = { running: '#10b981', idle: '#f59e0b', parked: '#64748B', offline: '#ef4444', unreachable: '#94a3b8', unavailable: '#94a3b8' };
+  const statusColors = { running: '#10b981', idle: '#eab308', parked: '#64748B', offline: '#ef4444', unreachable: '#8b5cf6', unavailable: '#8b5cf6' };
+  const statusTextColors = { running: '#047857', idle: '#a16207', parked: '#334155', offline: '#b91c1c', unreachable: '#6d28d9', unavailable: '#6d28d9' };
   const statusLabels = { running: 'Running', idle: 'Idle', parked: 'Parked', offline: 'No Data', unreachable: 'Unreachable', unavailable: 'Unreachable' };
 
   const currentSelected = useMemo(() => {
@@ -300,15 +314,19 @@ const CustomerDashboard = ({ setAppVehicles }) => {
               setHoverPosY(Math.max(12, Math.min(itemRect.top - containerRect.top, containerRect.height - 350)));
             }
           }
+          if (isExpired) {
+            setSelectedVehicle(null);
+            setExpiredModalVehicle(prev => prev?.id === v.id ? null : v);
+            if (window.innerWidth <= 768) {
+              setMobileTab('map');
+            }
+            return;
+          }
           setSelectedVehicle(prev => prev?.id === v.id ? null : v);
           if (window.innerWidth <= 768) {
             setMobileTab('map');
           }
-          if (isExpired) {
-            setExpiredModalVehicle(prev => prev?.id === v.id ? null : v);
-          } else {
-            setExpiredModalVehicle(null);
-          }
+          setExpiredModalVehicle(null);
         }}
         title={vWarning ? vWarning.text : undefined}
         style={{
@@ -573,100 +591,12 @@ const CustomerDashboard = ({ setAppVehicles }) => {
       background: '#f0f2f5', overflow: 'hidden', position: 'relative'
     }}>
 
-      {/* ── Middle Expired License Modal ── */}
-      <AnimatePresence>
-        {expiredModalVehicle && (
-          <motion.div
-            initial={{ opacity: 0, scale: 0.95, x: -10 }}
-            animate={{ opacity: 1, scale: 1, x: 0 }}
-            exit={{ opacity: 0, scale: 0.95, x: -10 }}
-            style={{
-              position: 'absolute',
-              top: window.innerWidth > 768 ? `${hoverPosY}px` : '20px',
-              left: window.innerWidth > 768 ? '245px' : '12px',
-              right: window.innerWidth > 768 ? 'auto' : '12px',
-              zIndex: 10000,
-              width: window.innerWidth > 768 ? '360px' : 'auto',
-              maxWidth: 'calc(100vw - 24px)',
-              background: '#FFFFFF',
-              borderRadius: '8px',
-              overflow: 'hidden',
-              boxShadow: '0 10px 25px -5px rgba(0, 0, 0, 0.25), 0 8px 10px -6px rgba(0, 0, 0, 0.1)',
-              border: '1px solid #DC2626'
-            }}
-          >
-            {/* Red Header Bar */}
-            <div style={{
-              background: '#DC2626',
-              color: '#FFFFFF',
-              padding: '12px 16px',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between'
-            }}>
-              <span style={{ fontSize: '15px', fontWeight: 700, letterSpacing: '0.2px' }}>
-                Licence Expiry Message
-              </span>
-              <button
-                onClick={() => setExpiredModalVehicle(null)}
-                style={{
-                  background: 'transparent',
-                  border: 'none',
-                  color: '#FFFFFF',
-                  cursor: 'pointer',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  padding: '2px',
-                  borderRadius: '4px'
-                }}
-              >
-                <X size={18} />
-              </button>
-            </div>
-
-            {/* Body Content */}
-            <div style={{ padding: '24px 20px', background: '#FFFFFF' }}>
-              <p style={{
-                margin: 0,
-                color: '#DC2626',
-                fontSize: '14px',
-                fontWeight: 600,
-                lineHeight: '1.5'
-              }}>
-                Your license has expired. Please contact sales team or renew yourself
-              </p>
-            </div>
-
-            {/* Footer Bar */}
-            <div style={{
-              padding: '12px 16px',
-              background: '#F8FAFC',
-              borderTop: '1px solid #E2E8F0',
-              display: 'flex',
-              justifyContent: 'flex-end',
-              gap: '10px'
-            }}>
-              <button
-                onClick={() => setExpiredModalVehicle(null)}
-                style={{
-                  padding: '6px 18px',
-                  background: '#FFFFFF',
-                  color: '#475569',
-                  border: '1px solid #CBD5E1',
-                  borderRadius: '6px',
-                  fontSize: '13px',
-                  fontWeight: 600,
-                  cursor: 'pointer',
-                  boxShadow: '0 1px 2px rgba(0,0,0,0.05)'
-                }}
-              >
-                Close
-              </button>
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+      {/* ── Horizontal Expired License Card ── */}
+      <ExpiredLicenseCard
+        vehicle={expiredModalVehicle}
+        onClose={() => setExpiredModalVehicle(null)}
+        isSidebarCollapsed={isSidebarCollapsed}
+      />
 
       {/* ── Top Warning Toast ── */}
       <AnimatePresence>
@@ -848,7 +778,7 @@ const CustomerDashboard = ({ setAppVehicles }) => {
             <div key={s} style={{ display: 'flex', alignItems: 'center', gap: '4px', flexShrink: 0 }}>
               <StatusPill
                 label={statusLabels[s]} count={metrics[s] || (s === 'unreachable' ? metrics.unavailable : 0) || 0}
-                color={statusColors[s]} active={statusFilter === s || (s === 'unreachable' && statusFilter === 'unavailable')}
+                color={statusColors[s]} textColor={statusTextColors[s]} active={statusFilter === s || (s === 'unreachable' && statusFilter === 'unavailable')}
                 onClick={() => setStatusFilter(prev => prev === s ? null : s)}
               />
 
@@ -861,7 +791,7 @@ const CustomerDashboard = ({ setAppVehicles }) => {
       <div className="tracking-container" style={{ display: 'flex', flex: 1, overflow: 'hidden', position: 'relative' }}>
 
         {/* ── Hover Tooltip Card (Placed directly beside the vehicles sidebar) ── */}
-        {hoveredVehicle && (!currentSelected || hoveredVehicle.id !== currentSelected.id) && (
+        {hoveredVehicle && getExpiryWarning(hoveredVehicle)?.type !== 'expired' && (!currentSelected || hoveredVehicle.id !== currentSelected.id) && (
           <div style={{
             position: 'absolute',
             top: window.innerWidth > 768 ? `${hoverPosY}px` : '20px',

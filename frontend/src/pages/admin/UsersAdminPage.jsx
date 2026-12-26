@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { swrGet, swrSet } from '../../utils/swrCache';
 import { useNavigate } from 'react-router-dom';
 
-import { Users, ArrowLeft, Plus, Edit, Edit2, Eye, Trash2, Loader2, AlertTriangle, Search, ChevronRight, User as UserIcon, Building2, Truck, X, Shuffle, MessageSquare, Clock, Cpu } from 'lucide-react';
+import { Users, ArrowLeft, Plus, Edit, Edit2, Eye, Trash2, Loader2, AlertTriangle, Search, ChevronRight, User as UserIcon, Building2, Truck, X, Shuffle, MessageSquare, Clock, Cpu, Lock } from 'lucide-react';
 import * as adminApi from '../../api/adminApi';
 import { getUserVehicles } from '../../api/adminApi';
 import AddUserModal from '../../components/modals/AddUserModal';
@@ -179,6 +179,12 @@ const UsersAdminPage = () => {
     }
   };
 
+  const currentOrgId = user?.orgId || user?.org_id;
+  const isProtectedDealerRow = (u) => {
+    if (!u || user?.role === 'superadmin') return false;
+    return u.id === user?.id || (u.role === 'dealer' && currentOrgId && u.org_id === currentOrgId);
+  };
+
   const filteredUsers = (Array.isArray(users) ? users : []).filter(u => {
     if (!u || u.role === 'superadmin') return false;
     const s = (searchQuery || '').toLowerCase();
@@ -296,28 +302,34 @@ const UsersAdminPage = () => {
                     <tr>
                       <td colSpan="7" style={{ padding: '40px', textAlign: 'center', color: '#6B7280', fontSize: '13px' }}>No users found.</td>
                     </tr>
-                  ) : filteredUsers.map((u) => (
+                  ) : filteredUsers.map((u) => {
+                    const isLocked = isProtectedDealerRow(u);
+                    return (
                     <tr
                       key={u.id}
                       style={{
-                        borderBottom: '1px solid #e0e7ff',
+                        borderBottom: '1px solid #cbd5e1',
                         height: '38px',
-                        background: viewingUser?.id === u.id ? '#f0f9ff' : 'transparent',
+                        background: isLocked ? '#E2E8F0' : (viewingUser?.id === u.id ? '#f0f9ff' : 'transparent'),
+                        color: isLocked ? '#64748B' : undefined,
                         transition: 'background 0.15s'
                       }}
-                      onMouseEnter={e => { if (viewingUser?.id !== u.id) e.currentTarget.style.background = '#F8FAFC'; }}
-                      onMouseLeave={e => { if (viewingUser?.id !== u.id) e.currentTarget.style.background = 'transparent'; }}
+                      onMouseEnter={e => { if (!isLocked && viewingUser?.id !== u.id) e.currentTarget.style.background = '#F8FAFC'; }}
+                      onMouseLeave={e => { if (!isLocked && viewingUser?.id !== u.id) e.currentTarget.style.background = 'transparent'; }}
                     >
-                      <td style={{ padding: '6px 10px', verticalAlign: 'middle', borderRight: '1px solid #e2e8f0' }}>
-                        <div style={{ fontSize: '12.5px', fontWeight: 700, color: '#000000', fontFamily: 'monospace' }}>{u.username || '—'}</div>
+                      <td style={{ padding: '6px 10px', verticalAlign: 'middle', borderRight: '1px solid #cbd5e1' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12.5px', fontWeight: 700, color: isLocked ? '#475569' : '#000000', fontFamily: 'monospace' }}>
+                          {isLocked && <Lock size={12} color="#64748B" title="Managed by Super Admin (Locked)" />}
+                          <span>{u.username || '—'}</span>
+                        </div>
                       </td>
-                      <td style={{ padding: '6px 10px', verticalAlign: 'middle', borderRight: '1px solid #e2e8f0' }}>
-                        <div style={{ fontSize: '12.5px', color: '#000000', fontWeight: 700 }}>
+                      <td style={{ padding: '6px 10px', verticalAlign: 'middle', borderRight: '1px solid #cbd5e1' }}>
+                        <div style={{ fontSize: '12.5px', color: isLocked ? '#475569' : '#000000', fontWeight: 700 }}>
                           {u.name || 'Unnamed'}
                         </div>
                       </td>
-                      <td style={{ padding: '6px 10px', verticalAlign: 'middle', borderRight: '1px solid #e2e8f0' }}>
-                        <div style={{ fontSize: '12.5px', color: '#000000', fontWeight: 600 }}>
+                      <td style={{ padding: '6px 10px', verticalAlign: 'middle', borderRight: '1px solid #cbd5e1' }}>
+                        <div style={{ fontSize: '12.5px', color: isLocked ? '#475569' : '#000000', fontWeight: 600 }}>
                           {u.phone || '—'}
                         </div>
                         {u.email && (
@@ -340,12 +352,22 @@ const UsersAdminPage = () => {
                         )}
                       </td>
                       <td style={{ padding: '6px 10px', verticalAlign: 'middle', borderRight: '1px solid #e2e8f0' }}>
-                        <span style={{
-                          padding: '2px 8px', borderRadius: '99px', fontSize: '11px', fontWeight: 700, textTransform: 'capitalize',
-                          background: '#F1F5F9', color: '#000000'
-                        }}>
-                          {u.role}
-                        </span>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
+                          <span style={{
+                            padding: '2px 8px', borderRadius: '99px', fontSize: '11px', fontWeight: 700, textTransform: 'capitalize',
+                            background: isLocked ? '#CBD5E1' : '#F1F5F9', color: isLocked ? '#475569' : '#000000'
+                          }}>
+                            {u.role}
+                          </span>
+                          {isLocked && (
+                            <span style={{
+                              padding: '2px 6px', borderRadius: '99px', fontSize: '10px', fontWeight: 700,
+                              background: '#CBD5E1', color: '#475569', display: 'inline-flex', alignItems: 'center', gap: '3px'
+                            }}>
+                              <Lock size={10} /> Locked
+                            </span>
+                          )}
+                        </div>
                       </td>
                       <td style={{ padding: '6px 10px', verticalAlign: 'middle', borderRight: '1px solid #e2e8f0' }}>
                         <span style={{
@@ -357,6 +379,22 @@ const UsersAdminPage = () => {
                         </span>
                       </td>
                       <td style={{ padding: '6px 10px', verticalAlign: 'middle' }}>
+                        {isLocked ? (
+                          <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }} title="Managed by Super Admin — editing, switching, WhatsApp, and deletion are blocked">
+                            <button type="button" disabled style={{ width: '28px', height: '28px', padding: 0, borderRadius: '6px', background: '#CBD5E1', color: '#64748B', border: '1px solid #94A3B8', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', cursor: 'not-allowed', opacity: 0.7 }}>
+                              <Eye size={14} />
+                            </button>
+                            <button type="button" disabled style={{ width: '28px', height: '28px', padding: 0, borderRadius: '6px', background: '#CBD5E1', color: '#64748B', border: '1px solid #94A3B8', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', cursor: 'not-allowed', opacity: 0.7 }}>
+                              <Edit2 size={13} />
+                            </button>
+                            <button type="button" disabled style={{ width: '28px', height: '28px', padding: 0, borderRadius: '6px', background: '#CBD5E1', color: '#64748B', border: '1px solid #94A3B8', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', cursor: 'not-allowed', opacity: 0.7 }}>
+                              <WhatsAppIcon size={14} color="#64748B" />
+                            </button>
+                            <button type="button" disabled style={{ width: '28px', height: '28px', padding: 0, borderRadius: '6px', background: '#CBD5E1', color: '#64748B', border: '1px solid #94A3B8', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', cursor: 'not-allowed', opacity: 0.7 }}>
+                              <Trash2 size={13} />
+                            </button>
+                          </div>
+                        ) : (
                         <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
                           {user?.id !== u.id && (
                             <a
@@ -518,9 +556,11 @@ const UsersAdminPage = () => {
                             <Trash2 size={13} />
                           </button>
                         </div>
+                        )}
                       </td>
                     </tr>
-                  ))}
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -566,7 +606,7 @@ const UsersAdminPage = () => {
                 </div>
               </div>
 
-              {user?.id !== viewingUser.id && (
+              {user?.id !== viewingUser.id && !isProtectedDealerRow(viewingUser) && (
                 <a
                   href={`/switch-login/${viewingUser.id}`}
                   target="_blank"
@@ -610,6 +650,7 @@ const UsersAdminPage = () => {
                 </a>
               )}
 
+              {!isProtectedDealerRow(viewingUser) && (
               <div style={{ display: 'flex', gap: '6px', marginTop: '6px' }}>
                 <button onClick={(e) => handleOpenEditModal(viewingUser, e)} style={{ flex: 1, padding: '5px 8px', borderRadius: '6px', background: '#EEF5F8', border: '1px solid #E2E8F0', color: '#111827', fontSize: '11px', fontWeight: 600, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '4px', cursor: 'pointer' }}>
                   <Edit size={12} /> Edit User
@@ -620,7 +661,9 @@ const UsersAdminPage = () => {
                   </button>
                 )}
               </div>
+              )}
 
+              {!isProtectedDealerRow(viewingUser) && (
               <button
                 onClick={(e) => handleOpenSendCredentials(viewingUser, '', false, e)}
                 style={{
@@ -636,6 +679,7 @@ const UsersAdminPage = () => {
                 <MessageSquare size={13} />
                 <span>Send Credentials via WhatsApp</span>
               </button>
+              )}
             </div>
 
             {/* Details Content */}
