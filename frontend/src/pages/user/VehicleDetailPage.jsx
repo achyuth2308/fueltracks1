@@ -262,7 +262,7 @@ const VehicleDetailPage = () => {
         tanks: data.tanks ?? prev.tanks,
         current_voltage: data.voltage ?? prev.current_voltage,
         is_online: true,
-        last_seen: data.deviceTime || new Date().toISOString()
+        last_seen: data.last_seen || data.serverTime || data.deviceTime || new Date().toISOString()
       });
       setReportSummary(prev => {
         if (!prev) return prev;

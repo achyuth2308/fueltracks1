@@ -52,27 +52,27 @@ const formatCardTimestamp = (isoString) => {
   }
 };
 
-const StatusPill = ({ label, count, color, active, onClick }) => (
+const StatusPill = ({ label, count, color, textColor, active, onClick }) => (
   <button
     onClick={onClick}
     className="group inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-semibold transition-all duration-150 cursor-pointer"
     style={{
-      border: `1px solid ${active ? color : '#E2E8F0'}`,
-      background: active ? `${color}14` : '#FFFFFF',
-      color: active ? color : '#475569',
-      boxShadow: active ? `0 2px 8px ${color}20` : '0 1px 2px rgba(15, 23, 42, 0.04)',
+      border: active ? `2px solid ${color}` : `1.5px solid ${color}80`,
+      background: active ? '#FFFFFF' : `${color}12`,
+      color: active ? (textColor || color) : '#1E293B',
+      boxShadow: active ? `0 3px 10px ${color}30` : '0 1px 3px rgba(15, 23, 42, 0.05)',
     }}
   >
     <span
       className="w-2 h-2 rounded-full shrink-0 transition-transform duration-150 group-hover:scale-110"
-      style={{ background: color }}
+      style={{ background: color, boxShadow: `0 0 0 2px ${color}25` }}
     />
     <span>{label}</span>
     <span
       className="px-1.5 py-0.5 rounded-full text-[11px] font-bold tabular-nums leading-none"
       style={{
-        background: active ? `${color}22` : '#F1F5F9',
-        color: active ? color : '#0F172A',
+        background: `${color}22`,
+        color: textColor || color,
       }}
     >
       {count}
@@ -271,7 +271,8 @@ const CustomerDashboard = ({ setAppVehicles }) => {
     return filtered;
   }, [filtered, selectedGroupId, groupedVehicles]);
 
-  const statusColors = { running: '#10b981', idle: '#f59e0b', parked: '#64748B', offline: '#ef4444', unreachable: '#94a3b8', unavailable: '#94a3b8' };
+  const statusColors = { running: '#10b981', idle: '#eab308', parked: '#64748B', offline: '#ef4444', unreachable: '#8b5cf6', unavailable: '#8b5cf6' };
+  const statusTextColors = { running: '#047857', idle: '#a16207', parked: '#334155', offline: '#b91c1c', unreachable: '#6d28d9', unavailable: '#6d28d9' };
   const statusLabels = { running: 'Running', idle: 'Idle', parked: 'Parked', offline: 'No Data', unreachable: 'Unreachable', unavailable: 'Unreachable' };
 
   const currentSelected = useMemo(() => {
@@ -777,7 +778,7 @@ const CustomerDashboard = ({ setAppVehicles }) => {
             <div key={s} style={{ display: 'flex', alignItems: 'center', gap: '4px', flexShrink: 0 }}>
               <StatusPill
                 label={statusLabels[s]} count={metrics[s] || (s === 'unreachable' ? metrics.unavailable : 0) || 0}
-                color={statusColors[s]} active={statusFilter === s || (s === 'unreachable' && statusFilter === 'unavailable')}
+                color={statusColors[s]} textColor={statusTextColors[s]} active={statusFilter === s || (s === 'unreachable' && statusFilter === 'unavailable')}
                 onClick={() => setStatusFilter(prev => prev === s ? null : s)}
               />
 

@@ -368,7 +368,7 @@ const TrackingPage = ({ setAppVehicles }) => {
     const isExpired = warning && warning.type === 'expired';
     const isSelected = currentSelectedVehicles.some(sv => sv.id === v.id);
     const statusKey = getVehicleStatus(v);
-    const statusColorsMap = { running: '#10B981', idle: '#F59E0B', parked: '#64748B', offline: '#EF4444', nodata: '#EF4444', unreachable: '#94A3B8', unavailable: '#94A3B8' };
+    const statusColorsMap = { running: '#10B981', idle: '#EAB308', parked: '#64748B', offline: '#EF4444', nodata: '#EF4444', unreachable: '#8B5CF6', unavailable: '#8B5CF6' };
     const statusLabelsMap = { running: 'Running', idle: 'Idle', parked: 'Parked', offline: 'No Data', nodata: 'No Data', unreachable: 'Unreachable', unavailable: 'Unreachable' };
     const sc = isExpired ? '#DC2626' : (statusColorsMap[statusKey] || '#94A3B8');
     const labelText = isExpired ? 'EXPIRED' : (statusLabelsMap[statusKey] || 'Unreachable');
@@ -1058,11 +1058,11 @@ const TrackingPage = ({ setAppVehicles }) => {
           display: 'flex', gap: '6px', maxWidth: 'calc(100vw - 24px)', overflowX: 'auto', WebkitOverflowScrolling: 'touch', paddingBottom: '2px'
         }}>
           {[
-            { type: 'running', label: 'Running', count: metrics.running, color: '#10b981' },
-            { type: 'idle', label: 'Idle', count: metrics.idle, color: '#eab308' },
-            { type: 'parked', label: 'Parked', count: metrics.parked, color: '#64748B' },
-            { type: 'offline', label: 'No Data', count: metrics.noData, color: '#ef4444' },
-            { type: 'unreachable', label: 'Unreachable', count: metrics.unreachable, color: '#94a3b8' },
+            { type: 'running', label: 'Running', count: metrics.running, color: '#10b981', border: '#34d399', textColor: '#047857', tint: 'rgba(236, 253, 245, 0.92)' },
+            { type: 'idle', label: 'Idle', count: metrics.idle, color: '#eab308', border: '#facc15', textColor: '#a16207', tint: 'rgba(254, 252, 232, 0.94)' },
+            { type: 'parked', label: 'Parked', count: metrics.parked, color: '#64748b', border: '#94a3b8', textColor: '#334155', tint: 'rgba(248, 250, 252, 0.92)' },
+            { type: 'offline', label: 'No Data', count: metrics.noData, color: '#ef4444', border: '#f87171', textColor: '#b91c1c', tint: 'rgba(254, 242, 242, 0.92)' },
+            { type: 'unreachable', label: 'Unreachable', count: metrics.unreachable, color: '#8b5cf6', border: '#a78bfa', textColor: '#6d28d9', tint: 'rgba(245, 243, 255, 0.92)' },
           ].map(pill => {
             const isActive = statusFilter === pill.type;
             return (
@@ -1070,21 +1070,39 @@ const TrackingPage = ({ setAppVehicles }) => {
                 key={pill.type}
                 onClick={() => handleStatusFilterClick(pill.type)}
                 style={{
-                  display: 'flex', alignItems: 'center', gap: '5px',
-                  padding: '5px 10px', borderRadius: '20px',
-                  border: isActive ? `2px solid ${pill.color}` : '1px solid rgba(255,255,255,0.6)',
-                  background: isActive ? '#fff' : 'rgba(255,255,255,0.85)',
+                  display: 'flex', alignItems: 'center', gap: '6px',
+                  padding: '5px 11px', borderRadius: '999px',
+                  border: isActive ? `2px solid ${pill.color}` : `1.5px solid ${pill.border}`,
+                  background: isActive ? '#ffffff' : pill.tint,
                   backdropFilter: 'blur(8px)',
-                  cursor: 'pointer', fontSize: '11px', fontWeight: 600,
-                  color: '#374151', boxShadow: '0 2px 8px rgba(0,0,0,0.08)',
-                  transition: 'all 0.2s',
+                  cursor: 'pointer', fontSize: '11.5px', fontWeight: 700,
+                  color: isActive ? pill.textColor : '#1e293b',
+                  boxShadow: isActive
+                    ? `0 4px 12px ${pill.color}38`
+                    : '0 2px 6px rgba(15, 23, 42, 0.08)',
+                  transition: 'all 0.18s ease',
                   whiteSpace: 'nowrap',
                   flexShrink: 0
                 }}
               >
-                <span style={{ width: '7px', height: '7px', borderRadius: '50%', background: pill.color, flexShrink: 0 }} />
+                <span style={{
+                  width: '7px', height: '7px', borderRadius: '50%',
+                  background: pill.color,
+                  boxShadow: `0 0 0 2px ${pill.color}25`,
+                  flexShrink: 0
+                }} />
                 <span>{pill.label}</span>
-                <span style={{ fontWeight: 800, color: pill.color, fontFamily: 'monospace' }}>{pill.count}</span>
+                <span style={{
+                  fontWeight: 800,
+                  fontSize: '11px',
+                  color: pill.textColor,
+                  background: `${pill.color}1c`,
+                  padding: '1px 6px',
+                  borderRadius: '999px',
+                  fontFamily: 'monospace'
+                }}>
+                  {pill.count}
+                </span>
               </button>
             );
           })}

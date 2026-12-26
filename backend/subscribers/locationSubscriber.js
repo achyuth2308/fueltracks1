@@ -1924,6 +1924,7 @@ async function start(io) {
           ? Math.max(0, Math.min(100, Math.round((liveFilteredFuel / vehicleTankCapacity) * 1000) / 10))
           : null;
 
+        const serverTimeIso = new Date().toISOString();
         const payload = {
           vehicleId, imei, name: vehicle.name, plate: vehicle.plate,
           lat: emitLat, lng: emitLng, speed, direction,
@@ -1944,7 +1945,7 @@ async function start(io) {
           engine_status: finalIgnition ? (evalSpeedForStatus > 5 ? 'ON (Moving)' : 'ON (Idle)') : 'OFF',
           engineStatus: finalIgnition ? (evalSpeedForStatus > 5 ? 'ON (Moving)' : 'ON (Idle)') : 'OFF',
           odometer: displayedOdometer,
-          satellites, gsmSignal, battery, deviceTime, isOnline: true,
+          satellites, gsmSignal, battery, deviceTime, serverTime: serverTimeIso, last_seen: serverTimeIso, isOnline: true,
           // today_distance included so the mobile app can display live covered distance
           today_distance: todayDistanceKm ?? 0,
           rpm: resolvedRpm,
