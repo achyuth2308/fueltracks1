@@ -1213,7 +1213,7 @@ async function start(io) {
                      dropLitres: Math.round(Math.abs(diff) * 10) / 10,
                      theftThreshold
                    }
-                 }).catch(() => {});
+                 }, db).catch(() => {});
                }
              }
            } else if (diff >= refillThreshold) {

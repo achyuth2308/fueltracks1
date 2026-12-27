@@ -11,10 +11,45 @@ const holding = new Set();
 const keyFor = (vehicleId) => `theft:hold:${vehicleId}`;
 const median = (a) => [...a].sort((x, y) => x - y)[Math.floor(a.length / 2)];
 
-async function hold(redis, vehicleId, alert) {
+async function hold(redis, vehicleId, alert, db = null) {
   const at = new Date(alert.deviceTime || Date.now()).getTime();
+  let startLevel = alert?.alertPayload?.startLevel;
+  const endLevel = alert?.alertPayload?.endLevel;
+  const theftThreshold = alert?.alertPayload?.theftThreshold;
+
+  // Use settled pre-drop median (last 6 non-null readings before deviceTime) so a single-packet
+  // upward sensor/voltage spike cannot inflate startLevel and trigger a false theft alert.
+  if (db && Number.isFinite(startLevel)) {
+    try {
+      const res = await db.query(
+        `SELECT fuel FROM gps_points
+         WHERE vehicle_id = $1 AND device_time < $2 AND fuel IS NOT NULL
+         ORDER BY device_time DESC LIMIT 6`,
+        [vehicleId, new Date(at).toISOString()]
+      );
+      const vals = res.rows.map((r) => Number(r.fuel)).filter((f) => Number.isFinite(f) && f > 1);
+      if (vals.length >= 3) {
+        const preMedian = median(vals);
+        startLevel = Math.min(startLevel, preMedian);
+      }
+    } catch (_) {
+      // Fallback to caller's startLevel if DB lookup fails
+    }
+  }
+
+  if (Number.isFinite(startLevel) && Number.isFinite(endLevel) && Number.isFinite(theftThreshold)) {
+    if ((startLevel - endLevel) < theftThreshold) {
+      return null;
+    }
+  }
+
+  const normalizedAlert = {
+    ...alert,
+    alertPayload: { ...alert.alertPayload, startLevel }
+  };
+
   // NX: the first drop keeps its starting level if more drops follow
-  await redis.set(keyFor(vehicleId), JSON.stringify({ alert, at, readings: [] }), 'EX', TTL_SEC, 'NX');
+  await redis.set(keyFor(vehicleId), JSON.stringify({ alert: normalizedAlert, at, readings: [] }), 'EX', TTL_SEC, 'NX');
   holding.add(vehicleId);
 }
 
