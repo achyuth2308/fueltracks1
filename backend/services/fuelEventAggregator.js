@@ -14,8 +14,29 @@ const SESSION_TTL_SEC = 1800; // 30 minutes
 const THEFT_COOLDOWN_SEC = 600; // 10 minutes
 const REFILL_COOLDOWN_SEC = 600; // 10 minutes between refill sessions per vehicle
 
-// Hot-path in-memory set to eliminate 99.9% of redundant Redis GETs
+const ACTIVE_SET_KEY = 'refill:active_vehicles';
+// Hot-path in-memory set synced across workers to eliminate redundant Redis GETs
 const activeSessionVehicles = new Set();
+
+function markSessionActive(vehicleId) {
+  activeSessionVehicles.add(vehicleId);
+  redis.sadd(ACTIVE_SET_KEY, vehicleId).catch(() => {});
+}
+
+function clearSessionActive(vehicleId) {
+  activeSessionVehicles.delete(vehicleId);
+  redis.srem(ACTIVE_SET_KEY, vehicleId).catch(() => {});
+}
+
+async function syncActiveSessions() {
+  try {
+    const members = await redis.smembers(ACTIVE_SET_KEY);
+    activeSessionVehicles.clear();
+    for (const id of members) activeSessionVehicles.add(id);
+  } catch (_) { /* non-critical */ }
+}
+const activeSyncTimer = setInterval(syncActiveSessions, 3000);
+if (activeSyncTimer.unref) activeSyncTimer.unref();
 
 const FuelEventAggregator = {
   /**
@@ -47,7 +68,7 @@ const FuelEventAggregator = {
     // Also discard any open session that started from ~0.
     if (prevFuel <= 1.0) {
       if (activeSessionVehicles.has(vehicleId)) {
-        activeSessionVehicles.delete(vehicleId);
+        clearSessionActive(vehicleId);
         try { await redis.del(`refill:session:${vehicleId}`); } catch (_) {}
       }
       return null;
@@ -99,7 +120,7 @@ const FuelEventAggregator = {
             lat,
             lng
           };
-          await redis.set(sessionKey, JSON.stringify(session), 'EX', SESSION_TTL_SEC); activeSessionVehicles.add(vehicleId);
+          await redis.set(sessionKey, JSON.stringify(session), 'EX', SESSION_TTL_SEC); markSessionActive(vehicleId);
           // 2026-12-04: unconfirmed "refilling detected" alert removed (was noise for aborted sessions).
           // Only the confirmed fuel_refill_final alert is published (below).
         }
@@ -108,7 +129,7 @@ const FuelEventAggregator = {
 
       // Guard (2026-12-04): sessions that began from ~0L are sensor-dropout artifacts — discard
       if (session.startLevel <= 1.0) {
-        await redis.del(sessionKey); activeSessionVehicles.delete(vehicleId);
+        await redis.del(sessionKey); clearSessionActive(vehicleId);
         return null;
       }
 
@@ -120,14 +141,14 @@ const FuelEventAggregator = {
       // Guard: Clock jump forward > 24 hours -> discard stale session
       const elapsedMinutes = (nowTs - session.lastChangeTime) / (1000 * 60);
       if (elapsedMinutes > 1440) {
-        await redis.del(sessionKey); activeSessionVehicles.delete(vehicleId);
+        await redis.del(sessionKey); clearSessionActive(vehicleId);
         return null;
       }
 
       // Guard: Sensor spike detection
       // If current fuel dropped back down to near startLevel, it was a momentary sensor spike
       if (currFuel <= session.startLevel + settleTolerance) {
-        await redis.del(sessionKey); activeSessionVehicles.delete(vehicleId);
+        await redis.del(sessionKey); clearSessionActive(vehicleId);
         return null;
       }
 
@@ -155,7 +176,7 @@ const FuelEventAggregator = {
 
       if (isMovingNow || isSettled) {
         // Delete session from Redis
-        await redis.del(sessionKey); activeSessionVehicles.delete(vehicleId);
+        await redis.del(sessionKey); clearSessionActive(vehicleId);
 
         // Effective added litres must reflect actual maintained fuel level, not transient peaks
         const confirmedLevel = Math.min(session.peakLevel, Math.round(currFuel * 10) / 10);

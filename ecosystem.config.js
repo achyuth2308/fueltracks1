@@ -63,25 +63,25 @@ module.exports = {
       autorestart: true,
     },
 
-    // Packet worker: consumes tracking + alerts (raw_logs isolated in fueltracks-raw-worker).
+    // Packet worker: 2 instances consume tracking + alerts across CPU cores (raw_logs isolated below).
     {
       name: 'fueltracks-worker',
       script: 'backend/worker.js',
-      instances: 1,
-      exec_mode: 'fork',
-      node_args: '--max-old-space-size=2048',
-      // Serves no HTTP; keep pools tight while maximizing GPS write throughput
+      instances: 2,
+      exec_mode: 'cluster',
+      node_args: '--max-old-space-size=1536',
+      // Keep per-worker DB pools bounded so 2 workers + api + raw-worker stay safely under max_connections=100
       env_production: {
         NODE_ENV: 'production',
         INGEST_MODE: 'stream',
         LOCATION_CHANNELS: 'tracking',
-        INGEST_BATCH: '200',
+        INGEST_BATCH: '120',
         ENABLE_L1_CACHE: '1',
-        DB_POOL_API_MAX: '8',
-        DB_POOL_GPS_MAX: '25',
-        DB_POOL_REPORT_MAX: '2',
+        DB_POOL_API_MAX: '5',
+        DB_POOL_GPS_MAX: '14',
+        DB_POOL_REPORT_MAX: '1',
       },
-      max_memory_restart: '2500M',
+      max_memory_restart: '1800M',
       error_file: '/var/log/pm2/fueltracks-worker-error.log',
       out_file: '/var/log/pm2/fueltracks-worker-out.log',
       log_date_format: 'YYYY-MM-DD HH:mm:ss Z',
@@ -105,7 +105,7 @@ module.exports = {
         INGEST_MODE: 'stream',
         INGEST_BATCH: '200',
         ENABLE_L1_CACHE: '1',
-        DB_POOL_API_MAX: '15',
+        DB_POOL_API_MAX: '12',
         DB_POOL_GPS_MAX: '2',
         DB_POOL_REPORT_MAX: '1',
       },
