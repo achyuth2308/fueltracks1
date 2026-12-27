@@ -2185,10 +2185,10 @@ export default function FuelAnalyticsPage() {
                       tick={{ fill: '#0284c7', fontWeight: 600 }}
                     />
 
-                    {/* Right Y Axis: Speed (km/h) */}
+                    {/* Right Y Axis: Speed (km/h) — confined to lower ~40% band so spikes never bury fuel curve */}
                     <YAxis 
                       yAxisId="speed" 
-                      domain={[0, Math.max(80, processedData.maxSpeed + 10)]} 
+                      domain={[0, Math.max(180, (processedData.maxSpeed || 80) * 2.4)]} 
                       stroke="#06b6d4" 
                       fontSize={11} 
                       tickLine={false} 
@@ -2214,10 +2214,10 @@ export default function FuelAnalyticsPage() {
                           const hasTheft = showTheftEvents && (pt.theftEvent || pt.dropLiters);
 
                           return (
-                            <div className="flex flex-row items-stretch gap-3 pointer-events-none select-none drop-shadow-2xl">
+                            <div className="flex flex-row items-stretch gap-2 pointer-events-none select-none drop-shadow-2xl">
                               {/* CARD 1 (LEFT SIDE): DEDICATED REFILL CARD */}
                               {hasRefill && (
-                                <div className="bg-slate-900/95 backdrop-blur-md border border-emerald-500/60 p-3.5 rounded-2xl shadow-2xl text-xs space-y-2 text-white min-w-[210px] max-w-[240px] flex flex-col justify-between">
+                                <div className="bg-slate-900/95 backdrop-blur-md border border-emerald-500/60 p-2.5 rounded-xl shadow-2xl text-[11px] space-y-1.5 text-white min-w-[175px] max-w-[205px] flex flex-col justify-between">
                                   <div className="flex items-center justify-between text-xs font-bold text-emerald-400 border-b border-emerald-500/30 pb-1.5 mb-0.5">
                                     <span className="flex items-center gap-1.5">
                                       <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
@@ -2423,14 +2423,15 @@ export default function FuelAnalyticsPage() {
                         />
                       )}
 
-                      {/* 4. Speed Line (Cyan Line on Right Axis) */}
+                      {/* 4. Speed Line (Cyan Line on Right Axis - subtle opacity so fuel curve stays clear) */}
                       {showSpeed && (
                         <Line
                           yAxisId="speed"
                           type="monotone"
                           dataKey="speed"
                           stroke="#06b6d4"
-                          strokeWidth={1.8}
+                          strokeWidth={1.3}
+                          strokeOpacity={0.38}
                           dot={false}
                           name="Speed (km/h)"
                         />
@@ -2565,8 +2566,8 @@ export default function FuelAnalyticsPage() {
                           strokeWidth={2}
                           strokeDasharray="4 3"
                           label={{
-                            value: `⛽ +${r.liters}L (${r.time || r.endTimeStr})`,
-                            position: 'insideTopLeft',
+                            value: `+${r.liters}L`,
+                            position: 'top',
                             fill: '#10b981',
                             fontSize: 10,
                             fontWeight: 700

@@ -58,8 +58,11 @@ export function computeFuelGraph(sorted, rawFuels, { tankCapacity, refuelThresho
             lastEma = (0.5 * median) + (0.5 * lastEma);
           }
         } else {
-          // Moving on road: heavy EMA filter rejects highway liquid slosh waves
-          lastEma = (0.25 * median) + (0.75 * lastEma);
+          // Moving on road: guard against 0L sensor disconnect collapses, otherwise heavy EMA rejects slosh
+          const isMovingCollapse = (lastEma - median) > (tankCapacity * 0.35) && median <= (minCalibratedLtr + 1);
+          if (!isMovingCollapse) {
+            lastEma = (0.25 * median) + (0.75 * lastEma);
+          }
         }
         filteredFuels[i] = Math.max(0, Math.min(tankCapacity, Math.round(lastEma * 10) / 10));
       } else {
@@ -245,6 +248,7 @@ export function computeFuelGraph(sorted, rawFuels, { tankCapacity, refuelThresho
 
             if (isStable) isStable = refillHolds(sorted, rawFuels, i, maxRampIdx, cumRise, effectiveRefuelThreshold, currentNormalized);
 
+            let effectiveStartFuel = currentNormalized;
             // Slant-recovery guard: if no real theft occurred in the prior 30 min, ensure the peak
             // exceeds the recent pre-dip baseline rather than merely recovering from a temporary slope dip.
             if (isStable) {
@@ -258,6 +262,8 @@ export function computeFuelGraph(sorted, rawFuels, { tankCapacity, refuelThresho
                 }
                 if ((maxRampVal - preDipMax) < effectiveRefuelThreshold) {
                   isStable = false;
+                } else if (preDipMax > effectiveStartFuel) {
+                  effectiveStartFuel = preDipMax;
                 }
               }
             }
@@ -321,8 +327,8 @@ export function computeFuelGraph(sorted, rawFuels, { tankCapacity, refuelThresho
             const minRequired = Math.min(4, sorted.length - 1 - maxRampIdx);
             if (isStable && stableCount >= minRequired) {
               rampHandled = true;
-              const refuelLiters = Math.round(cumRise * 10) / 10;
-              const startFuelVal = Math.round(currentNormalized * 10) / 10;
+              const refuelLiters = Math.round((maxRampVal - effectiveStartFuel) * 10) / 10;
+              const startFuelVal = Math.round(effectiveStartFuel * 10) / 10;
               const endFuelVal = Math.round(maxRampVal * 10) / 10;
 
               refuelEvents.push({ id: refuelEvents.length + 1, startIdx: i, endIdx: maxRampIdx, startFuel: startFuelVal, endFuel: endFuelVal, liters: refuelLiters, durationMin: durMin });
@@ -375,7 +381,7 @@ export function computeFuelGraph(sorted, rawFuels, { tankCapacity, refuelThresho
               const nextIgn = nextPt.ignition === true || nextPt.ignition === 'true' || nextPt.ignition === 1;
               const nextTime = new Date(nextPt.device_time).getTime();
 
-              if ((nextTime - tStart) > 25 * 60 * 1000) break;
+              if ((nextTime - tStart) > 60 * 60 * 1000) break;
               if (nextSpd > 6.0 || nextIgn) break; // Stop at motion or engine start
 
               const nextF = filteredFuels[k];
