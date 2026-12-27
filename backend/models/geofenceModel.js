@@ -1,5 +1,7 @@
 const db = require('../config/db');
 const { redis } = require('../config/redis');
+const { createL1Cache } = require('../utils/l1Cache');
+const geofenceL1 = createL1Cache(10000, 5000);
 
 const GeofenceModel = {
   async findAll(orgId) {
@@ -243,9 +245,16 @@ const GeofenceModel = {
     // Invalidated immediately in assignToVehicles when assignments change.
     // TTL handles geofence edits/deletes (up to 5 min stale — acceptable).
     const cacheKey = `vehicle:geofences:${vehicleId}`;
+    const l1Hit = geofenceL1.get(cacheKey);
+    if (l1Hit !== undefined) return l1Hit;
+
     try {
       const cached = await redis.get(cacheKey);
-      if (cached) return JSON.parse(cached);
+      if (cached) {
+        const parsed = JSON.parse(cached);
+        geofenceL1.set(cacheKey, parsed);
+        return parsed;
+      }
     } catch (_) { /* cache read failed — fall through to DB */ }
 
     const result = await db.query(
@@ -255,6 +264,7 @@ const GeofenceModel = {
       [vehicleId]
     );
 
+    geofenceL1.set(cacheKey, result.rows);
     try {
       await redis.set(cacheKey, JSON.stringify(result.rows), 'EX', 300); // 5-min TTL
     } catch (_) { /* non-critical */ }

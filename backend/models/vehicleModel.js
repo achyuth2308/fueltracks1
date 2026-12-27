@@ -5,6 +5,8 @@
 
 const db = require('../config/db');
 const { redis } = require('../config/redis');
+const { createL1Cache } = require('../utils/l1Cache');
+const vehicleL1 = createL1Cache(10000, 5000);
 
 function enrichVehicleFuel(v) {
   if (!v) return v;
@@ -160,9 +162,16 @@ const VehicleModel = {
     // TTL-based invalidation is safe: IMEI changes only happen via the migrate
     // method (which deletes the cache entry), and metadata updates are rare.
     const cacheKey = `vehicle:imei:${imei}`;
+    const l1Hit = vehicleL1.get(cacheKey);
+    if (l1Hit !== undefined) return l1Hit;
+
     try {
       const cached = await redis.get(cacheKey);
-      if (cached) return JSON.parse(cached);
+      if (cached) {
+        const parsed = JSON.parse(cached);
+        vehicleL1.set(cacheKey, parsed);
+        return parsed;
+      }
     } catch (_) { /* cache read failed — fall through to DB */ }
 
     const result = await db.query(
@@ -175,6 +184,7 @@ const VehicleModel = {
     const vehicle = result.rows[0] || null;
 
     if (vehicle) {
+      vehicleL1.set(cacheKey, vehicle);
       try {
         await redis.set(cacheKey, JSON.stringify(vehicle), 'EX', 300); // 5-min TTL
       } catch (_) { /* non-critical — DB is the source of truth */ }

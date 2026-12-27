@@ -1310,35 +1310,32 @@ async function start(io, options = {}) {
           }
         : null;
 
-      if (!data.isHeartbeat && hasValidGps) {
-        await queueGpsPoint({
-          vehicleId, lat, lng, speed, direction, odometer: finalOdometer, fuel: finalFuelLiters,
-          ignition: finalIgnition, satellites, gsmSignal, battery,
-          voltage, isLive, deviceTime,
-          rpm: resolvedRpm,
-          coolantTemp: data.coolantTemp !== undefined && data.coolantTemp !== null ? data.coolantTemp : (data.obd?.coolantTempCelsius !== undefined ? data.obd.coolantTempCelsius : (prevState && prevState.temperature !== undefined ? prevState.temperature : null)),
-          throttle: data.throttle !== undefined && data.throttle !== null ? data.throttle : (data.obd?.throttlePercent !== undefined ? data.obd.throttlePercent : (prevState && prevState.throttle !== undefined ? prevState.throttle : null)),
-          obdData: persistedObdData
-        });
-      } else if (!data.isHeartbeat && !hasValidGps) {
+      const coolantVal = data.coolantTemp !== undefined && data.coolantTemp !== null ? data.coolantTemp : (data.obd?.coolantTempCelsius !== undefined ? data.obd.coolantTempCelsius : (prevState && prevState.temperature !== undefined ? prevState.temperature : null));
+      const throttleVal = data.throttle !== undefined && data.throttle !== null ? data.throttle : (data.obd?.throttlePercent !== undefined ? data.obd.throttlePercent : (prevState && prevState.throttle !== undefined ? prevState.throttle : null));
+
+      const gpsWritePromise = (!data.isHeartbeat && hasValidGps)
+        ? queueGpsPoint({
+            vehicleId, lat, lng, speed, direction, odometer: finalOdometer, fuel: finalFuelLiters,
+            ignition: finalIgnition, satellites, gsmSignal, battery,
+            voltage, isLive, deviceTime,
+            rpm: resolvedRpm,
+            coolantTemp: coolantVal,
+            throttle: throttleVal,
+            obdData: persistedObdData
+          })
+        : Promise.resolve();
+
+      if (!data.isHeartbeat && !hasValidGps) {
         console.warn(`[GPS-REJECT] IMEI ${imei}: Coordinates (${fLat},${fLng}) outside India bbox or zero — firmware glitch, dropped from DB.`);
       }
 
-      // 5. Update denormalized latest-state table (per-packet, needed for dashboard accuracy)
-      // If the device lost GPS fix and sends a 0 coordinate, don't overwrite the last known valid location!
-      // ONLY update latest state if the packet is LIVE, to prevent historical jumps.
+      // 5. Update denormalized latest-state table in parallel with gps_points write
       let todayDistanceKm = 0;
-      if (isLive) {
-        // Only write lat/lng to latest state if it's within India — same bbox guard as GPS history
-        const validLat = hasValidGps ? fLat : null;
-        const validLng = hasValidGps ? fLng : null;
-
-        let updateResult = 0;
-        try {
-          updateResult = await GpsModel.updateLatestState({
+      const latestWritePromise = isLive
+        ? GpsModel.updateLatestState({
             vehicleId,
-            lat: validLat,
-            lng: validLng,
+            lat: hasValidGps ? fLat : null,
+            lng: hasValidGps ? fLng : null,
             speed: speed != null ? Math.round(speed) : null,
             direction: direction != null ? Math.round(direction) : null,
             fuel: (liveFilteredFuel !== undefined && liveFilteredFuel !== null) ? liveFilteredFuel : finalFuelLiters,
@@ -1349,19 +1346,18 @@ async function start(io, options = {}) {
             gsmSignal: gsmSignal != null ? Math.round(gsmSignal) : null,
             battery: battery != null ? Math.round(battery) : null,
             rpm: resolvedRpm,
-            coolantTemp: data.coolantTemp !== undefined && data.coolantTemp !== null ? data.coolantTemp : (data.obd?.coolantTempCelsius !== undefined ? data.obd.coolantTempCelsius : (prevState && prevState.temperature !== undefined ? prevState.temperature : null)),
-            throttle: data.throttle !== undefined && data.throttle !== null ? data.throttle : (data.obd?.throttlePercent !== undefined ? data.obd.throttlePercent : (prevState && prevState.throttle !== undefined ? prevState.throttle : null)),
+            coolantTemp: coolantVal,
+            throttle: throttleVal,
             obdData: persistedObdData
-          });
-        } catch (dbErr) {
-          console.error(`[SUBSCRIBER] Error updating latest state for ${imei}:`, dbErr.message);
-        }
+          }).catch((dbErr) => {
+            console.error(`[SUBSCRIBER] Error updating latest state for ${imei}:`, dbErr.message);
+            return 0;
+          })
+        : Promise.resolve(0);
 
-        // 5a. today_distance: use incremental value from updateLatestState for the
-        //     live dashboard. Only run the expensive full-history recompute at most
-        //     ONCE per 60 seconds per vehicle (throttled via Redis TTL key).
-        //     This avoids the "thundering herd" where 4000+ vehicles each trigger a
-        //     full gps_points table scan simultaneously after a deployment restart.
+      const [, updateResult] = await Promise.all([gpsWritePromise, latestWritePromise]);
+
+      if (isLive) {
         todayDistanceKm = updateResult ?? 0;
 
         const throttleKey = `dist:throttle:${vehicleId}`;

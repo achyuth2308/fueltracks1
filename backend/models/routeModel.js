@@ -1,5 +1,7 @@
 const db = require('../config/db');
 const { redis } = require('../config/redis');
+const { createL1Cache } = require('../utils/l1Cache');
+const routeL1 = createL1Cache(10000, 5000);
 
 const RouteModel = {
   async findAll(orgId) {
@@ -99,9 +101,16 @@ const RouteModel = {
     // Invalidated immediately in assignToVehicles when the assignment changes.
     // TTL handles route edits/deactivations (up to 5 min stale — acceptable).
     const cacheKey = `vehicle:route:${vehicleId}`;
+    const l1Hit = routeL1.get(cacheKey);
+    if (l1Hit !== undefined) return l1Hit;
+
     try {
       const cached = await redis.get(cacheKey);
-      if (cached) return cached === 'null' ? null : JSON.parse(cached);
+      if (cached) {
+        const parsed = cached === 'null' ? null : JSON.parse(cached);
+        routeL1.set(cacheKey, parsed);
+        return parsed;
+      }
     } catch (_) { /* cache read failed — fall through to DB */ }
 
     const result = await db.query(
@@ -112,6 +121,7 @@ const RouteModel = {
     );
     const route = result.rows[0] || null;
 
+    routeL1.set(cacheKey, route);
     try {
       // Cache null as the string 'null' so cache hits are distinguishable from cache misses
       await redis.set(cacheKey, route ? JSON.stringify(route) : 'null', 'EX', 300);
