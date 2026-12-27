@@ -28,6 +28,24 @@ export function computeFuelGraph(sorted, rawFuels, { tankCapacity, refuelThresho
         const median = windowVals[Math.floor(windowVals.length / 2)];
         const spd = parseFloat(sorted[i]?.speed) || 0;
 
+        // Clamping / Transient Upward Spike Guard (both stationary & moving):
+        // A sudden upward jump (>= 98% tank from < 70%, or >= 15% of tank) is a sensor glitch
+        // unless upcoming raw readings genuinely STAY high (not a 1-3 packet spike that drops back).
+        let isGlitchSpike = false;
+        const isClampJump = tankCapacity > 0 && lastEma != null && lastEma < (tankCapacity * 0.70) && median >= (tankCapacity * 0.98);
+        const isSuddenJump = tankCapacity > 0 && lastEma != null && (median - lastEma) >= Math.max(20, tankCapacity * 0.15);
+        if (isClampJump || isSuddenJump) {
+          const lookAheadRaw = [];
+          for (let k = i + 1; k < sorted.length && lookAheadRaw.length < 6; k++) {
+            if (rawFuels[k] != null) lookAheadRaw.push(rawFuels[k]);
+          }
+          const minSustained = isClampJump ? (tankCapacity * 0.85) : (lastEma + Math.max(10, tankCapacity * 0.08));
+          const tail = lookAheadRaw.slice(-3);
+          const sustainedHigh = lookAheadRaw.filter(v => v >= minSustained).length;
+          const tailHigh = tail.filter(v => v >= minSustained).length;
+          isGlitchSpike = lookAheadRaw.length < 3 || sustainedHigh < 3 || tailHigh < 2;
+        }
+
         if (lastEma == null) {
           lastEma = median;
         } else if (spd <= 6.0) {
@@ -37,19 +55,6 @@ export function computeFuelGraph(sorted, rawFuels, { tankCapacity, refuelThresho
           // If median suddenly collapses while previous fuel was high, it is a disconnected sensor! Hold lastEma!
           const isSuddenCollapse = (lastEma - median) > (tankCapacity * 0.35) && median <= (minCalibratedLtr + 5);
 
-          // Clamping Spike Guard:
-          // When stationary, a sudden jump from < 70% to >= 98% tank capacity can be a clamping glitch spike,
-          // UNLESS upcoming readings actually hold high (e.g. a fast full-tank fill on a 1-minute tracker).
-          let isGlitchSpike = false;
-          if (tankCapacity > 0 && lastEma < (tankCapacity * 0.70) && median >= (tankCapacity * 0.98)) {
-            const lookAheadRaw = [];
-            for (let k = i + 1; k < sorted.length && lookAheadRaw.length < 5; k++) {
-              if (rawFuels[k] != null) lookAheadRaw.push(rawFuels[k]);
-            }
-            const sustainedHigh = lookAheadRaw.filter(v => v >= (tankCapacity * 0.85)).length;
-            isGlitchSpike = lookAheadRaw.length < 3 || sustainedHigh < 3;
-          }
-
           if (isSuddenCollapse || isGlitchSpike) {
             // Sensor disconnect or clamp glitch artifact: hold lastEma
           } else if (Math.abs(median - lastEma) >= 3.0) {
@@ -58,9 +63,9 @@ export function computeFuelGraph(sorted, rawFuels, { tankCapacity, refuelThresho
             lastEma = (0.5 * median) + (0.5 * lastEma);
           }
         } else {
-          // Moving on road: guard against 0L sensor disconnect collapses, otherwise heavy EMA rejects slosh
+          // Moving on road: guard against 0L disconnects & transient upward spikes, otherwise heavy EMA rejects slosh
           const isMovingCollapse = (lastEma - median) > (tankCapacity * 0.35) && median <= (minCalibratedLtr + 1);
-          if (!isMovingCollapse) {
+          if (!isMovingCollapse && !isGlitchSpike) {
             lastEma = (0.25 * median) + (0.75 * lastEma);
           }
         }
