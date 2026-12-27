@@ -283,7 +283,7 @@ function getMinDistanceToRoute(lat, lng, routeCoords) {
  * Start listening to Redis tracking updates
  * @param {object} io - Socket.io server instance
  */
-async function start(io) {
+async function start(io, options = {}) {
   subscriber = createSubscriber();
 
   subscriber.on('connect', () => {
@@ -1994,7 +1994,15 @@ async function start(io) {
     }
   };
 
-  stopIngest = await ingestStream.attach({ subscriber, channels: ['tracking', 'raw_logs'], handler: handleMessage, name: 'location' });
+  const channels = options.channels
+    || (process.env.LOCATION_CHANNELS ? process.env.LOCATION_CHANNELS.split(',').map(s => s.trim()).filter(Boolean) : null)
+    || ['tracking', 'raw_logs'];
+  stopIngest = await ingestStream.attach({
+    subscriber,
+    channels,
+    handler: handleMessage,
+    name: options.name || 'location'
+  });
   if (!gpsRetryTimer) { gpsRetryTimer = setInterval(drainGpsRetry, 10000); if (gpsRetryTimer.unref) gpsRetryTimer.unref(); }
 }
 

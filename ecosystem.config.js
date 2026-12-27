@@ -63,18 +63,53 @@ module.exports = {
       autorestart: true,
     },
 
-    // Packet worker: consumes the streams (INGEST_MODE=stream); web API runs with RUN_SUBSCRIBERS=false.
+    // Packet worker: consumes tracking + alerts (raw_logs isolated in fueltracks-raw-worker).
     {
       name: 'fueltracks-worker',
       script: 'backend/worker.js',
       instances: 1,
       exec_mode: 'fork',
       node_args: '--max-old-space-size=2048',
-      // The worker serves no HTTP, so it needs far fewer API/report connections (it was holding ~60 of Postgres' 100 slots)
-      env_production: { NODE_ENV: 'production', INGEST_MODE: 'stream', DB_POOL_API_MAX: '10', DB_POOL_REPORT_MAX: '3' },
+      // Serves no HTTP; keep pools tight while maximizing GPS write throughput
+      env_production: {
+        NODE_ENV: 'production',
+        INGEST_MODE: 'stream',
+        LOCATION_CHANNELS: 'tracking',
+        INGEST_BATCH: '150',
+        DB_POOL_API_MAX: '8',
+        DB_POOL_GPS_MAX: '25',
+        DB_POOL_REPORT_MAX: '2',
+      },
       max_memory_restart: '2500M',
       error_file: '/var/log/pm2/fueltracks-worker-error.log',
       out_file: '/var/log/pm2/fueltracks-worker-out.log',
+      log_date_format: 'YYYY-MM-DD HH:mm:ss Z',
+      merge_logs: true,
+      restart_delay: 3000,
+      max_restarts: 50,
+      min_uptime: '30s',
+      watch: false,
+      autorestart: true,
+    },
+
+    // Dedicated raw_logs worker: isolates raw_packets inserts & Terminal raw:update broadcasts from tracking
+    {
+      name: 'fueltracks-raw-worker',
+      script: 'backend/rawWorker.js',
+      instances: 1,
+      exec_mode: 'fork',
+      node_args: '--max-old-space-size=1024',
+      env_production: {
+        NODE_ENV: 'production',
+        INGEST_MODE: 'stream',
+        INGEST_BATCH: '150',
+        DB_POOL_API_MAX: '15',
+        DB_POOL_GPS_MAX: '2',
+        DB_POOL_REPORT_MAX: '1',
+      },
+      max_memory_restart: '1200M',
+      error_file: '/var/log/pm2/fueltracks-raw-worker-error.log',
+      out_file: '/var/log/pm2/fueltracks-raw-worker-out.log',
       log_date_format: 'YYYY-MM-DD HH:mm:ss Z',
       merge_logs: true,
       restart_delay: 3000,
