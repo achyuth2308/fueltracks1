@@ -868,18 +868,11 @@ const VehicleMarker = ({ vehicle, isSelected, onMarkerClick, zIndexOffset = 0, l
               History
             </a>
             <a
-              href="/reports"
-              onClick={(e) => { e.preventDefault(); navigate('/reports'); }}
+              href="/admin/reports/distance"
+              onClick={(e) => { e.preventDefault(); navigate('/admin/reports/distance'); }}
               style={{ color: '#0284c7', background: '#F0F9FF', padding: '4px 8px', borderRadius: '6px', textDecoration: 'none', cursor: 'pointer', flex: '1 1 0', minWidth: '52px', textAlign: 'center' }}
             >
               Reports
-            </a>
-            <a
-              href="/fuel-entry"
-              onClick={(e) => { e.preventDefault(); navigate('/fuel-entry'); }}
-              style={{ color: '#ea580c', background: '#FFF7ED', padding: '4px 8px', borderRadius: '6px', textDecoration: 'none', cursor: 'pointer', flex: '1 1 0', minWidth: '52px', textAlign: 'center' }}
-            >
-              Fuel
             </a>
             <a
               href={`/vehicles/${vehicle.id}`}
