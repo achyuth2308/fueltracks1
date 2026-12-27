@@ -25,6 +25,28 @@ const {
   emitVehicleLicenseChange,
 } = require('../utils/licenseExpiry');
 const { resolveLicenseTierUpdate } = require('../utils/licenseTier');
+const { applyOdometerSeries } = require('../utils/odometerSeries');
+
+async function fetchBoundaryOdometer(vehicleId, firstDeviceTime, lastDeviceTime, needNext) {
+  const prevRes = await db.query(
+    `SELECT odometer FROM gps_points
+     WHERE vehicle_id = $1 AND device_time < $2 AND odometer > 0
+     ORDER BY device_time DESC LIMIT 1`,
+    [vehicleId, firstDeviceTime]
+  );
+  const prevOdo = prevRes.rows[0]?.odometer ? Number(prevRes.rows[0].odometer) : null;
+  let nextOdo = null;
+  if (needNext && prevOdo == null) {
+    const nextRes = await db.query(
+      `SELECT odometer FROM gps_points
+       WHERE vehicle_id = $1 AND device_time > $2 AND odometer > 0
+       ORDER BY device_time ASC LIMIT 1`,
+      [vehicleId, lastDeviceTime]
+    );
+    if (nextRes.rows[0]?.odometer) nextOdo = Number(nextRes.rows[0].odometer);
+  }
+  return { prevOdo, nextOdo };
+}
 
 async function guardExpiredVehicleForCustomer(req, res, vehicleIdOrRecord) {
   if (!isRoleSubjectToLicenseBlock(req.user?.role)) return null;
@@ -1645,14 +1667,8 @@ const VehicleController = {
         maxPoints: parseInt(maxPoints) || 500
       });
 
-      // Apply Odometer Baseline Offset (baseline + distance driven since snapshot)
-      const baseline = parseFloat(vehicle?.metadata?.odometerReading) || 0;
-      const snapshot  = parseFloat(vehicle?.metadata?.odometerSnapshot)  || 0;
-      if (baseline > 0 && result.points) {
-        // Edited odometer: baseline = value the customer/admin set when the GPS odometer was 'snapshot'. A reading BEFORE the edit
-      // maps to baseline - (snapshot - reading) (it was lower back then). It used to be clamped at the baseline, which made every
-      // earlier day look frozen on the same odometer.
-      result.points.forEach(p => p.odometer = (p.odometer > 0) ? Math.max(0, baseline + (p.odometer - snapshot)) : baseline);
+      if (result.points?.length) {
+        await applyOdometerSeries(result.points, vehicle, { fetchBoundaryOdo: fetchBoundaryOdometer });
       }
 
       res.status(200).json({
@@ -1720,15 +1736,9 @@ const VehicleController = {
       } else {
         points = await GpsModel.getRoute(id, { startDate, endDate });
       }
-      // Apply Odometer Baseline Offset (baseline + distance driven since snapshot)
       const vehicle = await VehicleModel.findById(id);
-      const baseline = parseFloat(vehicle?.metadata?.odometerReading) || 0;
-      const snapshot  = parseFloat(vehicle?.metadata?.odometerSnapshot)  || 0;
-      if (baseline > 0 && points) {
-        // Edited odometer: baseline = value the customer/admin set when the GPS odometer was 'snapshot'. A reading BEFORE the edit
-      // maps to baseline - (snapshot - reading) (it was lower back then). It used to be clamped at the baseline, which made every
-      // earlier day look frozen on the same odometer.
-      points.forEach(p => p.odometer = (p.odometer > 0) ? Math.max(0, baseline + (p.odometer - snapshot)) : baseline);
+      if (points?.length) {
+        await applyOdometerSeries(points, vehicle, { fetchBoundaryOdo: fetchBoundaryOdometer });
       }
 
       const MAX_ROUTE_POINTS = parseInt(process.env.MAX_ROUTE_POINTS) || 40000;
