@@ -38,10 +38,17 @@ export function computeFuelGraph(sorted, rawFuels, { tankCapacity, refuelThresho
           const isSuddenCollapse = (lastEma - median) > (tankCapacity * 0.35) && median <= (minCalibratedLtr + 5);
 
           // Clamping Spike Guard:
-          // When stationary, an instantaneous 1-sample spike jumping straight to 100% tank capacity
-          // while previous baseline was far lower (< 70% tank capacity) is a sensor error/clamping glitch.
-          // Real refueling takes several minutes and rises progressively. Hold lastEma to reject the square-wave spike!
-          const isGlitchSpike = tankCapacity > 0 && lastEma < (tankCapacity * 0.70) && median >= (tankCapacity * 0.98);
+          // When stationary, a sudden jump from < 70% to >= 98% tank capacity can be a clamping glitch spike,
+          // UNLESS upcoming readings actually hold high (e.g. a fast full-tank fill on a 1-minute tracker).
+          let isGlitchSpike = false;
+          if (tankCapacity > 0 && lastEma < (tankCapacity * 0.70) && median >= (tankCapacity * 0.98)) {
+            const lookAheadRaw = [];
+            for (let k = i + 1; k < sorted.length && lookAheadRaw.length < 5; k++) {
+              if (rawFuels[k] != null) lookAheadRaw.push(rawFuels[k]);
+            }
+            const sustainedHigh = lookAheadRaw.filter(v => v >= (tankCapacity * 0.85)).length;
+            isGlitchSpike = lookAheadRaw.length < 3 || sustainedHigh < 3;
+          }
 
           if (isSuddenCollapse || isGlitchSpike) {
             // Sensor disconnect or clamp glitch artifact: hold lastEma
