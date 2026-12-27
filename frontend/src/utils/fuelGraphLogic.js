@@ -194,16 +194,16 @@ export function computeFuelGraph(sorted, rawFuels, { tankCapacity, refuelThresho
             const nextSpd = parseFloat(nextPt.speed) || 0;
             const nextTime = new Date(nextPt.device_time).getTime();
 
-            // Time window: 25 minutes max for a refueling stop
-            if ((nextTime - tStart) > 25 * 60 * 1000) break;
+            // Time window: 60 minutes max for a stationary refueling stop (supports large 400L-600L tanks)
+            if ((nextTime - tStart) > 60 * 60 * 1000) break;
 
             const nextF = filteredFuels[k];
 
-            // Vehicle moved: allow up to 3 minutes of post-departure settling
+            // Vehicle moved: allow up to 6 minutes of post-departure settling
             // while the fuel curve is still rising (catches foam/EMA lag after leaving pump).
             if (nextSpd > 6.0) {
               if (firstMoveTime === null) firstMoveTime = nextTime;
-              if ((nextTime - firstMoveTime) > 3 * 60 * 1000) break;
+              if ((nextTime - firstMoveTime) > 6 * 60 * 1000) break;
               if (nextF == null || nextF <= maxRampVal) break;
             }
 
@@ -491,13 +491,32 @@ export function computeFuelGraph(sorted, rawFuels, { tankCapacity, refuelThresho
       normalizedFuels[i] = Math.max(0, Math.min(tankCapacity, Math.round(currentNormalized * 10) / 10));
     }
 
+  // Merge back-to-back refill splits (e.g. when EMA lag or a brief pause split one continuous fill into two)
+  const mergedRefuels = [];
+  for (const ev of refuelEvents) {
+    const prev = mergedRefuels[mergedRefuels.length - 1];
+    if (prev) {
+      const gapMs = new Date(sorted[ev.startIdx].device_time).getTime() - new Date(sorted[prev.endIdx].device_time).getTime();
+      if (gapMs <= 5 * 60 * 1000 && ev.startFuel >= prev.endFuel - 2.0) {
+        prev.endIdx = ev.endIdx;
+        prev.endFuel = Math.max(prev.endFuel, ev.endFuel);
+        prev.liters = Math.round((prev.endFuel - prev.startFuel) * 10) / 10;
+        prev.durationMin = Math.max(
+          1,
+          Math.round((new Date(sorted[prev.endIdx].device_time).getTime() - new Date(sorted[prev.startIdx].device_time).getTime()) / 60000)
+        );
+        continue;
+      }
+    }
+    mergedRefuels.push({ ...ev, id: mergedRefuels.length + 1 });
+  }
 
-  return { filteredFuels, normalizedFuels, refuels: refuelEvents, drops: dropEvents };
+  return { filteredFuels, normalizedFuels, refuels: mergedRefuels, drops: dropEvents };
 }
 
-// The graph receives at most ~500 readings: the first one in each time slot of the chosen days (IST), as
+// The graph receives at most ~5000 readings: the first one in each time slot of the chosen days (IST), as
 // gpsModel.getHistory picks them. Reports must feed the calculation the same readings or they find other events.
-export function sampleLikeGraph(sorted, maxPoints = 500) {
+export function sampleLikeGraph(sorted, maxPoints = 5000) {
   if (sorted.length <= maxPoints) return sorted;
   const DAY = 86400000;
   const IST = 19800000;

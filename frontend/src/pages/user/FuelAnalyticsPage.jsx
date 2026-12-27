@@ -414,7 +414,7 @@ export default function FuelAnalyticsPage() {
           endDate: endIso,
           sample: true,
           noCount: true,
-          maxPoints: 500
+          maxPoints: 5000
         }
       });
 

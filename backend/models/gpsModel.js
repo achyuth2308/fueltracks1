@@ -244,7 +244,7 @@ const GpsModel = {
     if (sample) {
       // Smart Downsampling for Analytics / Charts across full time window
       // Guarantees first point (rn=1), last point (rn=total_cnt), and uniformly spaced points in ASC order
-      const targetMax = Math.max(100, Math.min(2000, parseInt(maxPoints) || 500));
+      const targetMax = Math.max(100, Math.min(5000, parseInt(maxPoints) || 500));
       params.push(targetMax);
 
       // FAST PATH (2026-12-11): long ranges made the window-function query below read and sort every row
