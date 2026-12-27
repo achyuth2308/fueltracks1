@@ -1369,16 +1369,25 @@ const GpsModel = {
    * Get paginated alerts for an org (user-facing history feed)
    */
   async getAlertsForOrg(orgId, { page = 1, limit = 50, alertType, role, userId } = {}) {
-    // 1. Try Redis cache for default fetch
-    const redisKey = `org:alerts:${orgId}`;
-    if (page === 1 && !alertType && limit <= 50 && role !== 'customer') {
+    // 1. Try Redis cache for page 1 default fetch (short 15s TTL for customer/mobile limit<=100 too)
+    const cacheKey = role === 'customer'
+      ? `org:alerts:cust:${orgId}:${userId || 'all'}:${limit}`
+      : `org:alerts:${orgId}:${limit}`;
+    if (page === 1 && !alertType && limit <= 100) {
       try {
-        const cached = await redis.lrange(redisKey, 0, limit - 1);
-        if (cached && cached.length > 0) {
-          return {
-            alerts: cached.map(JSON.parse),
-            pagination: { page: 1, limit, total: -1, totalPages: 1 }, // approximated for cache
-          };
+        if (role === 'customer') {
+          const cachedCust = await redis.get(cacheKey);
+          if (cachedCust) {
+            return JSON.parse(cachedCust);
+          }
+        } else if (limit <= 50) {
+          const cached = await redis.lrange(`org:alerts:${orgId}`, 0, limit - 1);
+          if (cached && cached.length > 0) {
+            return {
+              alerts: cached.map(JSON.parse),
+              pagination: { page: 1, limit, total: -1, totalPages: 1 }, // approximated for cache
+            };
+          }
         }
       } catch (err) {
         console.warn('[REDIS] Alert cache read failed:', err.message);
@@ -1438,15 +1447,28 @@ const GpsModel = {
     );
 
     // 2. Populate Redis cache on miss
-    if (page === 1 && !alertType && result.rows.length > 0 && role !== 'customer') {
+    if (page === 1 && !alertType) {
       try {
-        const pipeline = redis.pipeline();
-        pipeline.del(redisKey);
-        result.rows.slice(0, 50).forEach(alert => {
-          pipeline.rpush(redisKey, JSON.stringify(alert));
-        });
-        pipeline.expire(redisKey, 86400); // 24h
-        await pipeline.exec();
+        if (role === 'customer' && limit <= 100) {
+          await redis.set(
+            cacheKey,
+            JSON.stringify({
+              alerts: result.rows,
+              pagination: { page, limit, total, totalPages: Math.ceil(total / limit) },
+            }),
+            'EX',
+            15
+          );
+        } else if (result.rows.length > 0 && role !== 'customer') {
+          const pipeline = redis.pipeline();
+          const redisKey = `org:alerts:${orgId}`;
+          pipeline.del(redisKey);
+          result.rows.slice(0, 50).forEach(alert => {
+            pipeline.rpush(redisKey, JSON.stringify(alert));
+          });
+          pipeline.expire(redisKey, 86400); // 24h
+          await pipeline.exec();
+        }
       } catch (err) {
         console.warn('[REDIS] Alert cache write failed:', err.message);
       }
