@@ -812,7 +812,50 @@ const VehicleMarker = ({ vehicle, isSelected, onMarkerClick, zIndexOffset = 0, l
                   </tr>
                   <tr>
                     <td style={{ color: '#4b5563', fontWeight: 600, padding: '2px 0' }}>Reason</td>
-                    <td style={{ color: '#ef4444', fontWeight: 700, padding: '2px 0' }}>No Data Received</td>
+                    {(() => {
+                      let label = vehicle.status_reason?.label || null;
+                      let action = vehicle.status_reason?.action || '';
+                      if (!label) {
+                        const rawV = vehicle.voltage ?? vehicle.last_voltage ?? vehicle.ext_voltage;
+                        const rawB = vehicle.battery ?? vehicle.last_battery;
+                        const rawG = vehicle.gsm_signal ?? vehicle.last_gsm_signal;
+                        const rawS = vehicle.satellites ?? vehicle.last_satellites;
+                        const rawIgn = vehicle.current_ignition !== undefined ? vehicle.current_ignition : (vehicle.ignition ?? vehicle.last_ignition);
+                        const volt = rawV !== null && rawV !== undefined && rawV !== '' ? Number(rawV) : null;
+                        const batt = rawB !== null && rawB !== undefined && rawB !== '' ? Number(rawB) : null;
+                        const gsm = rawG !== null && rawG !== undefined && rawG !== '' ? Number(rawG) : null;
+                        const sats = rawS !== null && rawS !== undefined && rawS !== '' ? Number(rawS) : null;
+                        if (volt !== null && !isNaN(volt) && volt <= 0.5) {
+                          label = 'Power Disconnected';
+                          action = 'Send technician (check main power / fuse / wiring)';
+                        } else if (batt !== null && !isNaN(batt) && batt > 0 && batt < 20) {
+                          label = 'Low Battery';
+                          action = 'Check charging / send technician';
+                        } else if (gsm !== null && !isNaN(gsm) && gsm >= 0 && gsm <= 5) {
+                          label = 'Poor Network';
+                          action = 'Try command later / check GSM signal & antenna';
+                        } else if (sats !== null && !isNaN(sats) && sats === 0) {
+                          label = 'No GPS Fix';
+                          action = 'Try restart command / check sky visibility';
+                        } else if (rawIgn === false) {
+                          label = 'Ignition Off / Sleep';
+                          action = 'Normal sleep or try wake-up command';
+                        } else {
+                          label = 'Server / SIM Disconnect';
+                          action = 'Try IP/APN command; check SIM plan/data';
+                        }
+                      }
+                      const color = (label === 'Power Disconnected' || label === 'Low Battery')
+                        ? '#b91c1c'
+                        : (label === 'Poor Network' || label === 'No GPS Fix')
+                          ? '#b45309'
+                          : '#ef4444';
+                      return (
+                        <td title={action} style={{ color, fontWeight: 700, padding: '2px 0' }}>
+                          {label}
+                        </td>
+                      );
+                    })()}
                   </tr>
                 </>
               ) : (!vehicle.last_seen || status === 'unreachable' || status === 'unavailable') ? (
