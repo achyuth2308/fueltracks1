@@ -100,6 +100,7 @@ const DevicesAdminPage = () => {
           last_update: d.last_seen || null,
           vehicle_id: d.vehicle_uuid,
           api_propagation: d.api_propagation,
+          status_reason: d.status_reason || null,
         }));
         setDevices(mappedDevices);
       }
@@ -552,7 +553,27 @@ const DevicesAdminPage = () => {
 
                     {/* Status */}
                     <td style={{ padding: '6px 10px', borderRight: '1px solid #e2e8f0', verticalAlign: 'middle' }}>
-                      {statusBadge}
+                      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: '3px' }}>
+                        {statusBadge}
+                        {!online && d.status_reason?.label && (
+                          <span
+                            title={d.status_reason.action || ''}
+                            style={{
+                              fontSize: '10.5px',
+                              fontWeight: 600,
+                              color: d.status_reason.code === 'POWER_DISCONNECTED' || d.status_reason.code === 'LOW_BATTERY'
+                                ? '#b91c1c'
+                                : d.status_reason.code === 'POOR_NETWORK' || d.status_reason.code === 'NO_GPS_FIX'
+                                  ? '#b45309'
+                                  : '#475569',
+                              paddingLeft: '2px',
+                              whiteSpace: 'nowrap'
+                            }}
+                          >
+                            {d.status_reason.label}
+                          </span>
+                        )}
+                      </div>
                     </td>
 
                     {/* Last Comm */}
