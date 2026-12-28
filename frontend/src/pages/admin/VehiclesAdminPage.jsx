@@ -1576,7 +1576,9 @@ const VehiclesAdminPage = () => {
                                   onClick={(e) => {
                                     e.stopPropagation();
                                     setActiveActionDropdownId(null);
-                                    navigate(`/vehicles/${v.id}/messages`);
+                                    navigate(`/vehicles/${v.id}/messages`, {
+                                      state: { from: `${location.pathname}${location.search}` }
+                                    });
                                   }}
                                   style={{
                                     width: '100%',

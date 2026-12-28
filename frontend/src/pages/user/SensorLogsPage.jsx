@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo, useCallback } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import {
   ArrowLeft, Server, Loader2, AlertOctagon, Download, Eye, X, Copy,
   Check, SlidersHorizontal, RefreshCw, FileSpreadsheet, ShieldAlert
@@ -10,6 +10,7 @@ import * as XLSX from 'xlsx';
 import api from '../../api/axios';
 import { formatLocalTime } from '../../utils/dateUtils';
 import { useSocket } from '../../hooks/useSocket';
+import { useAuth } from '../../hooks/useAuth';
 import TelematicsDatePicker from '../../components/ui/TelematicsDatePicker';
 import TelematicsTimePicker from '../../components/ui/TelematicsTimePicker';
 import { Calendar, Clock, Filter } from 'lucide-react';
@@ -88,7 +89,22 @@ const getTodayDate = () => {
 const SensorLogsPage = () => {
   const { id } = useParams();
   const navigate = useNavigate();
+  const location = useLocation();
   const { socket } = useSocket();
+  const { user } = useAuth();
+
+  const handleBack = () => {
+    if (location.state?.from) {
+      navigate(location.state.from);
+      return;
+    }
+    if (window.history.length > 1) {
+      navigate(-1);
+      return;
+    }
+    const isAdminUser = ['superadmin', 'admin', 'dealer'].includes(user?.role);
+    navigate(isAdminUser ? '/admin/vehicles' : `/vehicles/${id}`);
+  };
 
   const [vehicle, setVehicle] = useState(null);
   const [messages, setMessages] = useState([]);
@@ -484,9 +500,9 @@ const SensorLogsPage = () => {
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '14px 24px', background: '#FFFFFF', borderBottom: '1px solid #E2E8F0', flexShrink: 0, zIndex: 10 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
           <button
-            onClick={() => navigate(`/vehicles/${id}`)}
+            onClick={handleBack}
             style={{ width: '36px', height: '36px', borderRadius: '10px', background: '#F1F5F9', border: 'none', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', color: '#475569' }}
-            title="Back to Vehicle"
+            title="Go Back"
           >
             <ArrowLeft size={18} />
           </button>
