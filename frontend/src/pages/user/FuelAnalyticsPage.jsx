@@ -958,6 +958,7 @@ export default function FuelAnalyticsPage() {
         currentFuel: ev.endFuel,
         level: ev.endFuel,
         odo: endPt.odometer != null ? Math.round(Number(endPt.odometer)) : (startPt.odometer != null ? Math.round(Number(startPt.odometer)) : (selectedVehicle?.odometer ? Math.round(selectedVehicle.odometer) : '—')),
+        speed: Math.round(parseFloat(startPt.speed) || 0),
         address: endPt.address || startPt.address || (lat && lng ? `${Number(lat).toFixed(4)}, ${Number(lng).toFixed(4)}` : 'Captured Location'),
         lat,
         lng
@@ -2250,8 +2251,14 @@ export default function FuelAnalyticsPage() {
                                     </div>
                                     <div>
                                       <span className="text-slate-400 text-[10px] block">Speed:</span>
-                                      <span className="font-mono text-cyan-300">{pt.speed} km/h</span>
+                                      <span className="font-mono text-cyan-300">{pt.refillEvent?.speed ?? pt.speed} km/h</span>
                                     </div>
+                                    {pt.refillEvent?.address && (
+                                      <div className="col-span-2 border-t border-emerald-500/20 pt-1 mt-0.5">
+                                        <span className="text-slate-400 text-[10px] block">Location:</span>
+                                        <span className="text-[10px] text-slate-200 line-clamp-2 break-words">{pt.refillEvent.address}</span>
+                                      </div>
+                                    )}
                                   </div>
                                 </div>
                               )}
@@ -2291,8 +2298,14 @@ export default function FuelAnalyticsPage() {
                                     </div>
                                     <div>
                                       <span className="text-slate-400 text-[10px] block">Speed:</span>
-                                      <span className="font-mono text-cyan-300">{pt.speed} km/h</span>
+                                      <span className="font-mono text-cyan-300">{pt.theftEvent?.speed ?? pt.speed} km/h</span>
                                     </div>
+                                    {pt.theftEvent?.address && (
+                                      <div className="col-span-2 border-t border-rose-500/20 pt-1 mt-0.5">
+                                        <span className="text-slate-400 text-[10px] block">Location:</span>
+                                        <span className="text-[10px] text-slate-200 line-clamp-2 break-words">{pt.theftEvent.address}</span>
+                                      </div>
+                                    )}
                                   </div>
                                 </div>
                               )}
