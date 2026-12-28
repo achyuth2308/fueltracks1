@@ -513,20 +513,45 @@ export function computeFuelGraph(sorted, rawFuels, { tankCapacity, refuelThresho
       normalizedFuels[i] = Math.max(0, Math.min(tankCapacity, Math.round(currentNormalized * 10) / 10));
     }
 
-  // Merge back-to-back refill splits (e.g. when EMA lag or a brief pause split one continuous fill into two)
+  // Merge back-to-back refill splits:
+  // 1) Short pause / EMA split (<= 5 min gap), OR
+  // 2) Tracker went offline mid-refill and woke up at the exact same parked spot (<= 2 intervening packets, 0 km moved).
+  const isSameParkedSpot = (aPt, bPt) => {
+    const odoA = parseFloat(aPt?.odometer);
+    const odoB = parseFloat(bPt?.odometer);
+    if (Number.isFinite(odoA) && odoA > 0 && Number.isFinite(odoB) && odoB > 0) {
+      if (Math.abs(odoB - odoA) > 0.5) return false;
+    }
+    const latA = parseFloat(aPt?.lat), lngA = parseFloat(aPt?.lng);
+    const latB = parseFloat(bPt?.lat), lngB = parseFloat(bPt?.lng);
+    if (Number.isFinite(latA) && Number.isFinite(lngA) && Number.isFinite(latB) && Number.isFinite(lngB) &&
+        (latA !== 0 || lngA !== 0) && (latB !== 0 || lngB !== 0)) {
+      const rad = Math.PI / 180;
+      const dLat = (latB - latA) * rad, dLng = (lngB - lngA) * rad;
+      const s = Math.sin(dLat / 2) ** 2 + Math.cos(latA * rad) * Math.cos(latB * rad) * Math.sin(dLng / 2) ** 2;
+      const distKm = 2 * 6371 * Math.atan2(Math.sqrt(s), Math.sqrt(1 - s));
+      return distKm <= 0.2;
+    }
+    return Number.isFinite(odoA) && odoA > 0 && Number.isFinite(odoB) && odoB > 0;
+  };
+
   const mergedRefuels = [];
   for (const ev of refuelEvents) {
     const prev = mergedRefuels[mergedRefuels.length - 1];
-    if (prev) {
+    if (prev && ev.startFuel >= prev.endFuel - 2.0) {
       const gapMs = new Date(sorted[ev.startIdx].device_time).getTime() - new Date(sorted[prev.endIdx].device_time).getTime();
-      if (gapMs <= 5 * 60 * 1000 && ev.startFuel >= prev.endFuel - 2.0) {
+      const isShortGap = gapMs <= 5 * 60 * 1000;
+      const isOfflineSameSpotGap = (ev.startIdx - prev.endIdx) <= 3 && isSameParkedSpot(sorted[prev.endIdx], sorted[ev.startIdx]);
+      if (isShortGap || isOfflineSameSpotGap) {
         prev.endIdx = ev.endIdx;
         prev.endFuel = Math.max(prev.endFuel, ev.endFuel);
         prev.liters = Math.round((prev.endFuel - prev.startFuel) * 10) / 10;
-        prev.durationMin = Math.max(
-          1,
-          Math.round((new Date(sorted[prev.endIdx].device_time).getTime() - new Date(sorted[prev.startIdx].device_time).getTime()) / 60000)
-        );
+        prev.durationMin = (!isShortGap && gapMs > 15 * 60 * 1000)
+          ? (prev.durationMin + ev.durationMin)
+          : Math.max(
+              1,
+              Math.round((new Date(sorted[prev.endIdx].device_time).getTime() - new Date(sorted[prev.startIdx].device_time).getTime()) / 60000)
+            );
         continue;
       }
     }
