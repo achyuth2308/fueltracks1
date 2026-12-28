@@ -219,7 +219,9 @@ export function computeFuelGraph(sorted, rawFuels, { tankCapacity, refuelThresho
             if (nextSpd > 6.0) {
               if (firstMoveTime === null) firstMoveTime = nextTime;
               if ((nextTime - firstMoveTime) > 6 * 60 * 1000) break;
-              if (nextF == null || nextF <= maxRampVal) break;
+              if (nextF == null || nextF < maxRampVal) break;
+            } else {
+              firstMoveTime = null;
             }
 
             if (nextF != null && nextF > maxRampVal) {
@@ -265,9 +267,11 @@ export function computeFuelGraph(sorted, rawFuels, { tankCapacity, refuelThresho
                   if (dtB > 30 * 60 * 1000) break;
                   if (filteredFuels[b] != null && filteredFuels[b] > preDipMax) preDipMax = filteredFuels[b];
                 }
+                const dipDepth = preDipMax - currentNormalized;
+                const minRealDip = Math.max(6, cap * 0.02);
                 if ((maxRampVal - preDipMax) < effectiveRefuelThreshold) {
                   isStable = false;
-                } else if (preDipMax > effectiveStartFuel) {
+                } else if (dipDepth >= minRealDip && preDipMax > effectiveStartFuel) {
                   effectiveStartFuel = preDipMax;
                 }
               }
