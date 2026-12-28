@@ -529,7 +529,73 @@ export function computeFuelGraph(sorted, rawFuels, { tankCapacity, refuelThresho
     mergedRefuels.push({ ...ev, id: mergedRefuels.length + 1 });
   }
 
-  return { filteredFuels, normalizedFuels, refuels: mergedRefuels, drops: dropEvents };
+  const displayFilteredFuels = smoothFilteredDisplay(filteredFuels, sorted, mergedRefuels, dropEvents, tankCapacity);
+
+  return { filteredFuels: displayFilteredFuels, normalizedFuels, refuels: mergedRefuels, drops: dropEvents };
+}
+
+// Event-aware display smoother for "Filtered Fuel Data".
+// Runs strictly AFTER normalizedFuels, refuels, and drops are finalized so detection & reports never change.
+function smoothFilteredDisplay(filteredFuels, sorted, refuels, drops, tankCapacity) {
+  const n = filteredFuels.length;
+  if (n === 0) return filteredFuels;
+
+  const cap = Number(tankCapacity) > 0 ? Number(tankCapacity) : 400;
+  const outlierTol = Math.max(3.5, cap * 0.012);
+
+  // Protect confirmed refill & theft intervals so real steps stay sharp
+  const isEventIdx = new Uint8Array(n);
+  const markEvents = (list) => {
+    for (const ev of list || []) {
+      const s = Math.max(0, ev.startIdx);
+      const e = Math.min(n - 1, ev.endIdx);
+      for (let k = s; k <= e; k++) isEventIdx[k] = 1;
+    }
+  };
+  markEvents(refuels);
+  markEvents(drops);
+
+  // Pass 1: Centered Hampel-style outlier suppression (removes upward bumps & downward dips outside events)
+  const cleaned = new Array(n).fill(null);
+  const HALF_WIN = 6;
+  for (let i = 0; i < n; i++) {
+    const val = filteredFuels[i];
+    if (val == null || isEventIdx[i]) {
+      cleaned[i] = val;
+      continue;
+    }
+    const win = [];
+    for (let w = Math.max(0, i - HALF_WIN); w <= Math.min(n - 1, i + HALF_WIN); w++) {
+      if (filteredFuels[w] != null && !isEventIdx[w]) win.push(filteredFuels[w]);
+    }
+    if (win.length >= 3) {
+      win.sort((a, b) => a - b);
+      const med = win[Math.floor(win.length / 2)];
+      cleaned[i] = Math.abs(val - med) > outlierTol ? med : val;
+    } else {
+      cleaned[i] = val;
+    }
+  }
+
+  // Pass 2: Gentle EMA outside events; exact snap inside confirmed refill/theft events
+  const out = new Array(n).fill(null);
+  let ema = cleaned.find(v => v != null) ?? null;
+  for (let i = 0; i < n; i++) {
+    const val = cleaned[i];
+    if (val == null) {
+      out[i] = ema;
+      continue;
+    }
+    if (ema == null || isEventIdx[i]) {
+      ema = val;
+    } else {
+      const spd = parseFloat(sorted[i]?.speed) || 0;
+      const alpha = spd <= 6.0 ? 0.20 : 0.15;
+      ema = alpha * val + (1 - alpha) * ema;
+    }
+    out[i] = Math.max(0, Math.min(cap, Math.round(ema * 10) / 10));
+  }
+  return out;
 }
 
 // The graph receives at most ~5000 readings: the first one in each time slot of the chosen days (IST), as
