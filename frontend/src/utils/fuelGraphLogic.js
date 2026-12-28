@@ -541,7 +541,7 @@ function smoothFilteredDisplay(filteredFuels, sorted, refuels, drops, tankCapaci
   if (n === 0) return filteredFuels;
 
   const cap = Number(tankCapacity) > 0 ? Number(tankCapacity) : 400;
-  const outlierTol = Math.max(3.5, cap * 0.012);
+  const outlierTol = Math.max(2.5, cap * 0.008);
 
   // Protect confirmed refill & theft intervals so real steps stay sharp
   const isEventIdx = new Uint8Array(n);
@@ -555,9 +555,9 @@ function smoothFilteredDisplay(filteredFuels, sorted, refuels, drops, tankCapaci
   markEvents(refuels);
   markEvents(drops);
 
-  // Pass 1: Centered Hampel-style outlier suppression (removes upward bumps & downward dips outside events)
+  // Pass 1: Density-adaptive centered Hampel-style outlier suppression (removes upward bumps & downward slant dips outside events)
   const cleaned = new Array(n).fill(null);
-  const HALF_WIN = 6;
+  const halfWin = Math.min(30, Math.max(4, Math.round(n * 0.006)));
   for (let i = 0; i < n; i++) {
     const val = filteredFuels[i];
     if (val == null || isEventIdx[i]) {
@@ -565,7 +565,7 @@ function smoothFilteredDisplay(filteredFuels, sorted, refuels, drops, tankCapaci
       continue;
     }
     const win = [];
-    for (let w = Math.max(0, i - HALF_WIN); w <= Math.min(n - 1, i + HALF_WIN); w++) {
+    for (let w = Math.max(0, i - halfWin); w <= Math.min(n - 1, i + halfWin); w++) {
       if (filteredFuels[w] != null && !isEventIdx[w]) win.push(filteredFuels[w]);
     }
     if (win.length >= 3) {
@@ -590,7 +590,7 @@ function smoothFilteredDisplay(filteredFuels, sorted, refuels, drops, tankCapaci
       ema = val;
     } else {
       const spd = parseFloat(sorted[i]?.speed) || 0;
-      const alpha = spd <= 6.0 ? 0.20 : 0.15;
+      const alpha = n > 1000 ? 0.05 : (spd <= 6.0 ? 0.14 : 0.10);
       ema = alpha * val + (1 - alpha) * ema;
     }
     out[i] = Math.max(0, Math.min(cap, Math.round(ema * 10) / 10));
