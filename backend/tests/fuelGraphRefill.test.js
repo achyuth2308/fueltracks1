@@ -206,3 +206,108 @@ describe('processVehicleFuelHistory refill location selection', () => {
     assert.strictEqual(res.refuels[0].lng, firstValidLng);
   });
 });
+
+describe('computeFuelGraph theft detection improvements', () => {
+  test('catches overnight theft when dataset starts with ignition OFF and never saw ON->OFF', () => {
+    const series = [
+      { fuel: 250, speed: 0, ignition: false },
+      { fuel: 250, speed: 0, ignition: false },
+      { fuel: 250, speed: 0, ignition: false },
+      { fuel: 220, speed: 0, ignition: false },
+      { fuel: 180, speed: 0, ignition: false },
+      { fuel: 150, speed: 0, ignition: false },
+      { fuel: 150, speed: 0, ignition: false },
+      { fuel: 150, speed: 0, ignition: false },
+      { fuel: 150, speed: 0, ignition: false },
+      { fuel: 150, speed: 0, ignition: false },
+      { fuel: 150, speed: 0, ignition: true },
+      { fuel: 150, speed: 25, ignition: true },
+      { fuel: 150, speed: 35, ignition: true },
+      { fuel: 149, speed: 40, ignition: true }
+    ];
+    const pts = makePoints('2026-12-20T00:00:00Z', 60, series);
+    const graph = computeFuelGraph(pts, series.map(s => s.fuel), {
+      tankCapacity: 400, refuelThreshold: 9, theftThreshold: 5, minCalibratedLtr: 0
+    });
+    assert.strictEqual(graph.drops.length, 1);
+    assert.strictEqual(graph.drops[0].liters, 100);
+  });
+
+  test('catches live theft when vehicle is still parked with ignition OFF at end of window', () => {
+    const series = [
+      { fuel: 260, speed: 30, ignition: true },
+      { fuel: 260, speed: 0, ignition: true },
+      { fuel: 260, speed: 0, ignition: false },
+      { fuel: 260, speed: 0, ignition: false },
+      { fuel: 230, speed: 0, ignition: false },
+      { fuel: 190, speed: 0, ignition: false },
+      { fuel: 180, speed: 0, ignition: false },
+      { fuel: 180, speed: 0, ignition: false },
+      { fuel: 180, speed: 0, ignition: false },
+      { fuel: 180, speed: 0, ignition: false },
+      { fuel: 180, speed: 0, ignition: false }
+    ];
+    const pts = makePoints('2026-12-29T08:00:00Z', 60, series);
+    const graph = computeFuelGraph(pts, series.map(s => s.fuel), {
+      tankCapacity: 400, refuelThreshold: 9, theftThreshold: 5, minCalibratedLtr: 0
+    });
+    assert.strictEqual(graph.drops.length, 1);
+    assert.strictEqual(graph.drops[0].liters, 80);
+  });
+
+  test('catches slow-hose siphon at ~1.5 L/min over 20 min (30 L)', () => {
+    const series = [
+      { fuel: 300, speed: 0, ignition: true },
+      { fuel: 300, speed: 0, ignition: false },
+      { fuel: 300, speed: 0, ignition: false },
+      { fuel: 297, speed: 0, ignition: false },
+      { fuel: 294, speed: 0, ignition: false },
+      { fuel: 291, speed: 0, ignition: false },
+      { fuel: 288, speed: 0, ignition: false },
+      { fuel: 285, speed: 0, ignition: false },
+      { fuel: 282, speed: 0, ignition: false },
+      { fuel: 279, speed: 0, ignition: false },
+      { fuel: 276, speed: 0, ignition: false },
+      { fuel: 273, speed: 0, ignition: false },
+      { fuel: 270, speed: 0, ignition: false },
+      { fuel: 270, speed: 0, ignition: false },
+      { fuel: 270, speed: 0, ignition: false },
+      { fuel: 270, speed: 0, ignition: false },
+      { fuel: 270, speed: 0, ignition: false },
+      { fuel: 270, speed: 0, ignition: true },
+      { fuel: 270, speed: 30, ignition: true }
+    ];
+    const pts = makePoints('2026-12-20T10:00:00Z', 120, series);
+    const graph = computeFuelGraph(pts, series.map(s => s.fuel), {
+      tankCapacity: 400, refuelThreshold: 9, theftThreshold: 5, minCalibratedLtr: 0
+    });
+    assert.strictEqual(graph.drops.length, 1);
+    assert.strictEqual(graph.drops[0].liters, 30);
+  });
+
+  test('rejects slant-parking dip when vehicle idles 20 min on slope then recovers after moving >= 0.5 km', () => {
+    const series = [
+      { fuel: 250, speed: 0, ignition: true, lat: 17.4000, lng: 78.4000 },
+      { fuel: 250, speed: 0, ignition: false, lat: 17.4000, lng: 78.4000 },
+      { fuel: 230, speed: 0, ignition: false, lat: 17.4000, lng: 78.4000 },
+      { fuel: 210, speed: 0, ignition: false, lat: 17.4000, lng: 78.4000 },
+      { fuel: 210, speed: 0, ignition: false, lat: 17.4000, lng: 78.4000 },
+      { fuel: 210, speed: 0, ignition: false, lat: 17.4000, lng: 78.4000 },
+      { fuel: 210, speed: 0, ignition: false, lat: 17.4000, lng: 78.4000 },
+      { fuel: 210, speed: 0, ignition: true, lat: 17.4000, lng: 78.4000 },
+      { fuel: 210, speed: 0, ignition: true, lat: 17.4000, lng: 78.4000 },
+      { fuel: 210, speed: 0, ignition: true, lat: 17.4000, lng: 78.4000 },
+      { fuel: 210, speed: 0, ignition: true, lat: 17.4000, lng: 78.4000 },
+      // Moves > 0.5 km onto flat ground and fuel recovers to 248 L
+      { fuel: 248, speed: 30, ignition: true, lat: 17.4060, lng: 78.4000 },
+      { fuel: 248, speed: 35, ignition: true, lat: 17.4080, lng: 78.4000 },
+      { fuel: 248, speed: 35, ignition: true, lat: 17.4100, lng: 78.4000 },
+      { fuel: 248, speed: 35, ignition: true, lat: 17.4120, lng: 78.4000 }
+    ];
+    const pts = makePoints('2026-12-20T12:00:00Z', 300, series);
+    const graph = computeFuelGraph(pts, series.map(s => s.fuel), {
+      tankCapacity: 400, refuelThreshold: 9, theftThreshold: 5, minCalibratedLtr: 0
+    });
+    assert.strictEqual(graph.drops.length, 0);
+  });
+});

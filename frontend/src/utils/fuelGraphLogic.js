@@ -120,6 +120,19 @@ export function computeFuelGraph(sorted, rawFuels, { tankCapacity, refuelThresho
     const ignOffTransitionFuel = new Map(); // idx -> avg pre-park fuel
     const ignOnTransitionFuel  = new Map(); // idx -> avg post-start fuel
 
+    // Boundary: if dataset starts with ignition OFF, seed offIdx = 0 with initial baseline
+    // so overnight thefts before the first engine start are not missed.
+    if (sorted.length > 0 && isIgnOff(sorted[0]) && firstValidFiltered != null) {
+      ignOffTransitionFuel.set(0, firstValidFiltered);
+    }
+
+    const haversineKm = (aLat, aLng, bLat, bLng) => {
+      const R = 6371, rad = Math.PI / 180;
+      const dLat = (bLat - aLat) * rad, dLng = (bLng - aLng) * rad;
+      const s = Math.sin(dLat / 2) ** 2 + Math.cos(aLat * rad) * Math.cos(bLat * rad) * Math.sin(dLng / 2) ** 2;
+      return 2 * R * Math.atan2(Math.sqrt(s), Math.sqrt(1 - s));
+    };
+
     for (let i = 1; i < sorted.length; i++) {
       const prevIgnOn = sorted[i-1].ignition === true || sorted[i-1].ignition === 'true' || sorted[i-1].ignition === 1;
       const currIgnOn = sorted[i].ignition === true || sorted[i].ignition === 'true' || sorted[i].ignition === 1;
@@ -142,34 +155,66 @@ export function computeFuelGraph(sorted, rawFuels, { tankCapacity, refuelThresho
 
       // Ignition OFF -> ON transition (engine start event)
       if (!prevIgnOn && currIgnOn) {
-        // Collect fuel values up to 15 min after start.
-        // Prefer settled readings (5..15 min after start) so slow EMA / slosh recovery
-        // after slant parking does not trigger false thefts.
+        // Collect fuel values up to 15 min after start, plus post-movement (>= 0.5 km) settlement
+        // within 2h if the vehicle idled on a slope past 15 min before driving onto flat ground.
         const earlyFuels = [];
         const settledFuels = [];
+        const postMoveFuels = [];
+        const odoStart = parseFloat(sorted[i]?.odometer);
+        const latStart = parseFloat(sorted[i]?.lat);
+        const lngStart = parseFloat(sorted[i]?.lng);
+        const hasOdo = Number.isFinite(odoStart) && odoStart > 0;
+        const hasCoord = Number.isFinite(latStart) && Number.isFinite(lngStart) && (latStart !== 0 || lngStart !== 0);
+        let movedHalfKm = false;
+
         for (let j = i; j < sorted.length; j++) {
           const tJ = new Date(sorted[j].device_time).getTime();
           const dt = tJ - tCurr;
-          if (dt > POST_SETTLE_WINDOW) break;
+          if (dt > 2 * 60 * 60 * 1000) break;
           const fJ = filteredFuels[j];
           const rJ = rawFuels[j];
-          if (fJ != null) {
+          if (dt <= POST_SETTLE_WINDOW && fJ != null) {
             const val = rJ != null ? Math.max(fJ, rJ) : fJ;
             if (dt <= PRE_POST_WINDOW) earlyFuels.push(fJ);
             if (dt >= PRE_POST_WINDOW) settledFuels.push(val);
           }
+          if (!movedHalfKm && (hasOdo || hasCoord)) {
+            const jOdo = parseFloat(sorted[j]?.odometer);
+            if (hasOdo && Number.isFinite(jOdo) && jOdo > 0 && Math.abs(jOdo - odoStart) >= 0.5) {
+              movedHalfKm = true;
+            } else if (hasCoord) {
+              const jLat = parseFloat(sorted[j]?.lat), jLng = parseFloat(sorted[j]?.lng);
+              if (Number.isFinite(jLat) && Number.isFinite(jLng) && (jLat !== 0 || jLng !== 0) && haversineKm(latStart, lngStart, jLat, jLng) >= 0.5) {
+                movedHalfKm = true;
+              }
+            }
+          }
+          if (movedHalfKm && fJ != null) {
+            postMoveFuels.push(rJ != null ? Math.max(fJ, rJ) : fJ);
+            if (postMoveFuels.length >= 5) break;
+          }
+          if (dt > POST_SETTLE_WINDOW && !hasOdo && !hasCoord) break;
         }
+        let basePost = null;
         if (settledFuels.length >= 2) {
           const sSorted = [...settledFuels].sort((a, b) => a - b);
-          ignOnTransitionFuel.set(i, sSorted[Math.floor(sSorted.length / 2)]);
+          basePost = sSorted[Math.floor(sSorted.length / 2)];
         } else if (earlyFuels.length > 0) {
-          const avg = earlyFuels.reduce((s, v) => s + v, 0) / earlyFuels.length;
-          ignOnTransitionFuel.set(i, avg);
+          basePost = earlyFuels.reduce((s, v) => s + v, 0) / earlyFuels.length;
+        }
+        if (postMoveFuels.length >= 3) {
+          const mSorted = [...postMoveFuels].sort((a, b) => a - b);
+          const movePost = mSorted[Math.floor(mSorted.length / 2)];
+          basePost = basePost != null ? Math.max(basePost, movePost) : movePost;
+        }
+        if (basePost != null) {
+          ignOnTransitionFuel.set(i, basePost);
         }
       }
     }
 
     // Build a quick lookup: for each ignition-OFF transition, find the NEXT ignition-ON transition
+    // (or the end of the dataset if the vehicle is still parked with ignition OFF).
     const offToOnPairs = []; // [{offIdx, onIdx, preFuel, postFuel}]
     const offIdxs = Array.from(ignOffTransitionFuel.keys()).sort((a,b) => a - b);
     const onIdxs  = Array.from(ignOnTransitionFuel.keys()).sort((a,b) => a - b);
@@ -182,6 +227,20 @@ export function computeFuelGraph(sorted, rawFuels, { tankCapacity, refuelThresho
           preFuel: ignOffTransitionFuel.get(offIdx),
           postFuel: ignOnTransitionFuel.get(nextOnIdx)
         });
+      } else {
+        const tailFuels = [];
+        for (let t = sorted.length - 1; t >= offIdx && tailFuels.length < 5; t--) {
+          if (filteredFuels[t] != null) tailFuels.push(filteredFuels[t]);
+        }
+        if (tailFuels.length > 0) {
+          const avgTail = tailFuels.reduce((s, v) => s + v, 0) / tailFuels.length;
+          offToOnPairs.push({
+            offIdx,
+            onIdx: sorted.length,
+            preFuel: ignOffTransitionFuel.get(offIdx),
+            postFuel: avgTail
+          });
+        }
       }
     }
 
@@ -433,8 +492,8 @@ export function computeFuelGraph(sorted, rawFuels, { tankCapacity, refuelThresho
             const durMin = Math.max(1, Math.round((tEnd - tStart) / 60000));
 
             // 4-5 CONSECUTIVE PACKETS VERIFICATION FOR THEFT:
-            // Step-rate qualification: reject slow >10 min creeps (< 2.5 L/min) that are thermal/tilt drift.
-            if (cumDrop >= effectiveTheftThreshold && !(durMin > 10 && (cumDrop / durMin) < 2.5)) {
+            // Step-rate qualification: reject slow >10 min creeps (< 1.0 L/min) that are thermal/tilt drift.
+            if (cumDrop >= effectiveTheftThreshold && !(durMin > 10 && (cumDrop / durMin) < 1.0)) {
               let isStable = true;
               let stableCount = 0;
               const lookAhead = Math.min(sorted.length, minRampIdx + 6);
@@ -448,7 +507,17 @@ export function computeFuelGraph(sorted, rawFuels, { tankCapacity, refuelThresho
                 stableCount++;
               }
 
-              const reqPts = (cumDrop >= Math.max(effectiveTheftThreshold, 20) && isConfirmedTheft) ? 2 : 4;
+              let hadGapOrRefillAfter = false;
+              if (minRampIdx + 1 < sorted.length) {
+                const dtNext = new Date(sorted[minRampIdx + 1].device_time).getTime() - tEnd;
+                const fNext = filteredFuels[minRampIdx + 1];
+                if (dtNext >= 15 * 60 * 1000 || (fNext != null && (fNext - minRampVal) >= effectiveRefuelThreshold)) {
+                  hadGapOrRefillAfter = true;
+                }
+              }
+              const reqPts = (cumDrop >= Math.max(effectiveTheftThreshold, 20) && isConfirmedTheft)
+                ? (hadGapOrRefillAfter ? 1 : 2)
+                : 4;
               const minRequired = Math.min(reqPts, sorted.length - 1 - minRampIdx);
               if (isStable && stableCount >= minRequired) {
                 rampHandled = true;
