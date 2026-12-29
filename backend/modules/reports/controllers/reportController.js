@@ -201,12 +201,13 @@ class ReportController {
       const groupId = req.query.groupId || null;
       const allowToday = Boolean(includeToday || req.query.includeToday === 'true');
       const groupByDate = req.query.groupByDate === 'true';
+      const sensor = (req.query.sensor === '1' || req.query.sensor === '2') ? parseInt(req.query.sensor, 10) : null;
 
       this.assertRange(start, end, 62);
-      const hKey = JSON.stringify(['consolidated', orgId, role, userId, start, end, vehicleId, groupId, allowToday, groupByDate]);
+      const hKey = JSON.stringify(['consolidated', orgId, role, userId, start, end, vehicleId, groupId, allowToday, groupByDate, sensor]);
       const data = await runHeavy(() => (groupByDate
-        ? reportService.getConsolidatedDailyBreakdown(orgId, role, userId, start, end, vehicleId, groupId, allowToday)
-        : reportService.getConsolidatedReport(orgId, role, userId, start, end, vehicleId, groupId, allowToday)), hKey);
+        ? reportService.getConsolidatedDailyBreakdown(orgId, role, userId, start, end, vehicleId, groupId, allowToday, sensor)
+        : reportService.getConsolidatedReport(orgId, role, userId, start, end, vehicleId, groupId, allowToday, sensor)), hKey);
       res.json({ success: true, data });
     } catch (err) {
       this.sendHeavyError(err, res, next);
@@ -226,10 +227,11 @@ class ReportController {
       const userId = req.user?.userId;
       const vehicleId = req.query.vehicleId || null;
       const groupId = req.query.groupId || null;
+      const sensor = (req.query.sensor === '1' || req.query.sensor === '2') ? parseInt(req.query.sensor, 10) : null;
 
       this.assertRange(start, end);
-      const hKey = JSON.stringify(['refill', orgId, role, userId, start, end, vehicleId, groupId]);
-      const data = await runHeavy(() => reportService.getFuelRefillEventsReport(orgId, role, userId, start, end, vehicleId, groupId), hKey);
+      const hKey = JSON.stringify(['refill', orgId, role, userId, start, end, vehicleId, groupId, sensor]);
+      const data = await runHeavy(() => reportService.getFuelRefillEventsReport(orgId, role, userId, start, end, vehicleId, groupId, sensor), hKey);
       res.json({ success: true, data });
     } catch (err) {
       this.sendHeavyError(err, res, next);
@@ -249,10 +251,11 @@ class ReportController {
       const userId = req.user?.userId;
       const vehicleId = req.query.vehicleId || null;
       const groupId = req.query.groupId || null;
+      const sensor = (req.query.sensor === '1' || req.query.sensor === '2') ? parseInt(req.query.sensor, 10) : null;
 
       this.assertRange(start, end);
-      const hKey = JSON.stringify(['theft', orgId, role, userId, start, end, vehicleId, groupId]);
-      const data = await runHeavy(() => reportService.getFuelTheftEventsReport(orgId, role, userId, start, end, vehicleId, groupId), hKey);
+      const hKey = JSON.stringify(['theft', orgId, role, userId, start, end, vehicleId, groupId, sensor]);
+      const data = await runHeavy(() => reportService.getFuelTheftEventsReport(orgId, role, userId, start, end, vehicleId, groupId, sensor), hKey);
       res.json({ success: true, data });
     } catch (err) {
       this.sendHeavyError(err, res, next);

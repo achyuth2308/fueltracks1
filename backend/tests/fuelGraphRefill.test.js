@@ -438,4 +438,44 @@ describe('processVehicleFuelHistory dual-tank / dual-sensor tankBreakdown', () =
     assert.strictEqual(res.tankBreakdown.tank1.total_refill, 80);
     assert.strictEqual(res.tankBreakdown.tank2.total_refill, 80);
   });
+
+  test('computes individual sensor=1 and sensor=2 summaries when requested', () => {
+    const vehicle = {
+      metadata: {
+        fuelCalibration: {
+          minFilling: 9,
+          minTheft: 5,
+          tanks: {
+            1: { tankSize: 200 },
+            2: { tankSize: 200 }
+          }
+        }
+      }
+    };
+    const baseMs = new Date('2026-12-29T00:00:00Z').getTime();
+    const rawSeries = [
+      [100, 150], [100, 150], [100, 150], [100, 150],
+      [130, 150], [160, 150], [180, 150], [180, 150],
+      [180, 150], [180, 150], [180, 150], [180, 150]
+    ];
+    const pts = rawSeries.map(([t1, t2], idx) => ({
+      device_time: new Date(baseMs + idx * 60000).toISOString(),
+      speed: 0,
+      ignition: false,
+      lat: 17.4,
+      lng: 78.4,
+      fuel: t1 + t2,
+      tanks: { 1: { litres: t1 }, 2: { litres: t2 } }
+    }));
+
+    const r1 = processVehicleFuelHistory(pts, vehicle, { sensor: 1 });
+    assert.strictEqual(r1.start_fuel, 100);
+    assert.strictEqual(r1.end_fuel, 180);
+    assert.strictEqual(r1.total_refill, 80);
+
+    const r2 = processVehicleFuelHistory(pts, vehicle, { sensor: 2 });
+    assert.strictEqual(r2.start_fuel, 150);
+    assert.strictEqual(r2.end_fuel, 150);
+    assert.strictEqual(r2.total_refill, 0);
+  });
 });

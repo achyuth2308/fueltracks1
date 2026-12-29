@@ -402,7 +402,7 @@ class ReportService {
     return list;
   }
 
-  _computeVehicleConsolidatedSummary(v, vIntervals = [], vPoints = null, startDate, endDate, past = null, pastFuel = null) {
+  _computeVehicleConsolidatedSummary(v, vIntervals = [], vPoints = null, startDate, endDate, past = null, pastFuel = null, sensor = null) {
     if (vIntervals.length === 0 && !past && (!vPoints || vPoints.length === 0)) {
       const fullSec = Math.max(0, Math.round((new Date(endDate) - new Date(startDate)) / 1000));
       return {
@@ -519,7 +519,7 @@ class ReportService {
 
     const meta = this._parseMeta(v.metadata);
     const filteredFuel = (vPoints && vPoints.length > 0)
-      ? fuelFilterEngine.processVehicleFuelHistory(vPoints, { ...v, metadata: meta })
+      ? fuelFilterEngine.processVehicleFuelHistory(vPoints, { ...v, metadata: meta }, sensor ? { sensor } : {})
       : null;
 
     // pastFuel = pre-aggregated vehicle_fuel_daily rows covering the closed
@@ -666,16 +666,16 @@ class ReportService {
     this._consolidatedCache.set(key, { t: Date.now(), v });
   }
 
-  async getConsolidatedReport(orgId, role, userId, startDate, endDate, vehicleId, groupId, includeToday = false) {
-    const cacheKey = JSON.stringify([orgId, role, userId, startDate, endDate, vehicleId || null, groupId || null, !!includeToday]);
+  async getConsolidatedReport(orgId, role, userId, startDate, endDate, vehicleId, groupId, includeToday = false, sensor = null) {
+    const cacheKey = JSON.stringify([orgId, role, userId, startDate, endDate, vehicleId || null, groupId || null, !!includeToday, sensor || null]);
     const cached = this._getCachedConsolidated(cacheKey);
     if (cached !== undefined) return cached;
-    const result = await this._computeConsolidatedReport(orgId, role, userId, startDate, endDate, vehicleId, groupId, includeToday);
+    const result = await this._computeConsolidatedReport(orgId, role, userId, startDate, endDate, vehicleId, groupId, includeToday, sensor);
     this._setCachedConsolidated(cacheKey, result);
     return result;
   }
 
-  async _computeConsolidatedReport(orgId, role, userId, startDate, endDate, vehicleId, groupId, includeToday = false) {
+  async _computeConsolidatedReport(orgId, role, userId, startDate, endDate, vehicleId, groupId, includeToday = false, sensor = null) {
     const data = await reportRepository.getConsolidatedActivity(orgId, role, userId, startDate, endDate, vehicleId, groupId);
     if (!data || data.length === 0) return [];
 
@@ -726,7 +726,7 @@ class ReportService {
 
     let pastFuelMap = null;
     const rawFuelIds = new Set();
-    if (rolledAllClosedDays && expectedClosedDays >= 1 && fuelVehicleIds.length > 0) {
+    if (!sensor && rolledAllClosedDays && expectedClosedDays >= 1 && fuelVehicleIds.length > 0) {
       const fuelRes = await reportRepository.getFuelDailyForVehicles(fuelVehicleIds, win.startIstStr, win.closedEndIstStr);
       pastFuelMap = fuelRes.map;
       for (const fid of fuelVehicleIds) {
@@ -773,11 +773,11 @@ class ReportService {
       const pastFuel = (rolledAllClosedDays && pastFuelMap && !rawFuelIds.has(v.vehicle_id))
         ? (pastFuelMap[v.vehicle_id] || null)
         : null;
-      return this._computeVehicleConsolidatedSummary(v, vIntervals, vPoints, startDate, win.effectiveEndDate, past, pastFuel);
+      return this._computeVehicleConsolidatedSummary(v, vIntervals, vPoints, startDate, win.effectiveEndDate, past, pastFuel, sensor);
     });
   }
 
-  async getConsolidatedDailyBreakdown(orgId, role, userId, startDate, endDate, vehicleId, groupId, includeToday = false) {
+  async getConsolidatedDailyBreakdown(orgId, role, userId, startDate, endDate, vehicleId, groupId, includeToday = false, sensor = null) {
     const data = await reportRepository.getConsolidatedActivity(orgId, role, userId, startDate, endDate, vehicleId, groupId);
     if (!data || data.length === 0) return [];
 
@@ -792,7 +792,7 @@ class ReportService {
     // Fetch pre-computed daily summary rows in < 2ms and fuel points on reportPool
     // Closed days use the stored daily fuel numbers (identical to the report totals);
     // raw points are only read for days with no stored fuel row (e.g. today).
-    const fuelByDate = win.startIstStr <= win.closedEndIstStr
+    const fuelByDate = (!sensor && win.startIstStr <= win.closedEndIstStr)
       ? await reportRepository.getFuelDailyRowsForVehicle(vId, win.startIstStr, win.closedEndIstStr)
       : {};
     const missingFuelDays = [];
@@ -886,7 +886,8 @@ class ReportService {
         new Date(dStart).toISOString(),
         new Date(dEnd).toISOString(),
         dayPast,
-        dayFuel
+        dayFuel,
+        sensor
       );
 
       return {
@@ -1058,7 +1059,7 @@ class ReportService {
    * Previously every request scanned raw points for ~100 vehicles over the
    * whole range inside the API event loop, which froze the API (2026-12-09).
    */
-  async _getFuelEventsReport(orgId, role, userId, startDate, endDate, vehicleId, groupId, eventType) {
+  async _getFuelEventsReport(orgId, role, userId, startDate, endDate, vehicleId, groupId, eventType, sensor = null) {
     const data = await reportRepository.getConsolidatedActivity(orgId, role, userId, startDate, endDate, vehicleId, groupId);
     if (!data || data.length === 0) return [];
 
@@ -1111,7 +1112,7 @@ class ReportService {
         const pts = pointsMap[v.vehicle_id] || [];
         if (pts.length === 0) continue;
         const meta = this._parseMeta(v.metadata);
-        const result = fuelFilterEngine.processVehicleFuelHistory(pts, { ...v, metadata: meta });
+        const result = fuelFilterEngine.processVehicleFuelHistory(pts, { ...v, metadata: meta }, sensor ? { sensor } : {});
         const rawEvents = isTheft ? result?.thefts : result?.refuels;
         if (!Array.isArray(rawEvents)) continue;
         for (const ev of rawEvents) {
@@ -1123,6 +1124,13 @@ class ReportService {
 
     const win = this._resolveConsolidatedWindow(startDate, endDate, true);
     if (win.empty) return [];
+
+    // ---- Per-sensor mode: compute directly from gps_points obd_data->'tanks' ----
+    if (sensor === 1 || sensor === 2) {
+      await collectFromPoints(startDate, new Date(rangeEndMs).toISOString(), null);
+      allEvents.sort((a, b) => new Date(b.startTime) - new Date(a.startTime));
+      return allEvents;
+    }
 
     // ---- Closed days: pre-computed vehicle_fuel_daily ----
     const hasClosed = win.startIstStr <= win.closedEndIstStr;
@@ -1170,12 +1178,12 @@ class ReportService {
     return allEvents;
   }
 
-  async getFuelRefillEventsReport(orgId, role, userId, startDate, endDate, vehicleId, groupId) {
-    return this._getFuelEventsReport(orgId, role, userId, startDate, endDate, vehicleId, groupId, 'refill');
+  async getFuelRefillEventsReport(orgId, role, userId, startDate, endDate, vehicleId, groupId, sensor = null) {
+    return this._getFuelEventsReport(orgId, role, userId, startDate, endDate, vehicleId, groupId, 'refill', sensor);
   }
 
-  async getFuelTheftEventsReport(orgId, role, userId, startDate, endDate, vehicleId, groupId) {
-    return this._getFuelEventsReport(orgId, role, userId, startDate, endDate, vehicleId, groupId, 'theft');
+  async getFuelTheftEventsReport(orgId, role, userId, startDate, endDate, vehicleId, groupId, sensor = null) {
+    return this._getFuelEventsReport(orgId, role, userId, startDate, endDate, vehicleId, groupId, 'theft', sensor);
   }
 }
 

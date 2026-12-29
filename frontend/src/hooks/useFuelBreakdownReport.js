@@ -4,6 +4,7 @@ import axiosInstance from '../api/axios';
 import * as vehicleApi from '../api/vehicleApi';
 import { getLocalDateString } from '../utils/dateUtils';
 import { hasVehicleFuelCapability } from '../utils/licenseUtils';
+import { getVehicleTanksInfo } from '../utils/tankUtils';
 
 const getDefaultStartDate = () => {
   const d = new Date();
@@ -27,6 +28,7 @@ export function useFuelBreakdownReport(endpoint, reportLabel) {
   useReportRangePersist(startDate, endDate);
   const [selectedVehicle, setSelectedVehicle] = useState('ALL');
   const [selectedGroup, setSelectedGroup] = useState('All');
+  const [selectedSensor, setSelectedSensor] = useState('all');
   const [vehicles, setVehicles] = useState([]);
   const [groups, setGroups] = useState([]);
   const [allRows, setRows] = useState([]);
@@ -69,6 +71,21 @@ export function useFuelBreakdownReport(endpoint, reportLabel) {
     return vehicles.filter((v) => hasVehicleFuelCapability(v));
   }, [vehicles]);
 
+  const dualSensorInfo = useMemo(() => {
+    if (selectedVehicle && selectedVehicle !== 'ALL') {
+      const veh = fuelVehicles.find((v) => String(v.id) === String(selectedVehicle));
+      return veh ? getVehicleTanksInfo(veh) : { hasTwoTanks: false, isMultiTank: false };
+    }
+    const dualVeh = fuelVehicles.find((v) => getVehicleTanksInfo(v).hasTwoTanks);
+    return dualVeh ? getVehicleTanksInfo(dualVeh) : { hasTwoTanks: false, isMultiTank: false };
+  }, [fuelVehicles, selectedVehicle]);
+
+  useEffect(() => {
+    if (!dualSensorInfo.hasTwoTanks && selectedSensor !== 'all') {
+      setSelectedSensor('all');
+    }
+  }, [dualSensorInfo.hasTwoTanks, selectedSensor]);
+
   // The API returns every vehicle; keep only fuel-capable ones.
   const rows = useMemo(() => {
     const ids = new Set(fuelVehicles.map((v) => String(v.id)));
@@ -100,7 +117,7 @@ export function useFuelBreakdownReport(endpoint, reportLabel) {
 
   const loadVehicleDailyBreakdown = useCallback(async (vId) => {
     if (!vId || vId === 'ALL') return;
-    const cacheKey = `${vId}|${startDate}|${endDate}`;
+    const cacheKey = `${vId}|${startDate}|${endDate}|${selectedSensor}`;
     setLoadingBreakdowns((prev) => ({ ...prev, [vId]: true }));
     try {
       const params = new URLSearchParams({
@@ -110,6 +127,9 @@ export function useFuelBreakdownReport(endpoint, reportLabel) {
         includeToday: 'true',
         groupByDate: 'true',
       });
+      if (selectedSensor === '1' || selectedSensor === '2') {
+        params.append('sensor', selectedSensor);
+      }
       const res = await axiosInstance.get(`${endpoint}?${params.toString()}`);
       const list = res?.data?.success && Array.isArray(res?.data?.data) ? res.data.data : [];
       setDailyBreakdowns((prev) => ({ ...prev, [cacheKey]: list }));
@@ -119,7 +139,7 @@ export function useFuelBreakdownReport(endpoint, reportLabel) {
     } finally {
       setLoadingBreakdowns((prev) => ({ ...prev, [vId]: false }));
     }
-  }, [endpoint, reportLabel, startDate, endDate]);
+  }, [endpoint, reportLabel, startDate, endDate, selectedSensor]);
 
   const fetchReport = useCallback(async () => {
     setLoading(true);
@@ -130,6 +150,9 @@ export function useFuelBreakdownReport(endpoint, reportLabel) {
         endDate: `${endDate}T23:59:59.999+05:30`,
         includeToday: 'true',
       });
+      if (selectedSensor === '1' || selectedSensor === '2') {
+        params.append('sensor', selectedSensor);
+      }
       if (selectedVehicle && selectedVehicle !== 'ALL') {
         params.append('vehicleId', selectedVehicle);
       } else if (selectedGroup && selectedGroup !== 'All') {
@@ -154,7 +177,7 @@ export function useFuelBreakdownReport(endpoint, reportLabel) {
     } finally {
       setLoading(false);
     }
-  }, [endpoint, reportLabel, startDate, endDate, selectedVehicle, selectedGroup, loadVehicleDailyBreakdown]);
+  }, [endpoint, reportLabel, startDate, endDate, selectedVehicle, selectedGroup, selectedSensor, loadVehicleDailyBreakdown]);
 
   useEffect(() => {
     fetchReport();
@@ -165,12 +188,12 @@ export function useFuelBreakdownReport(endpoint, reportLabel) {
     const willExpand = !expandedVehicles[vId];
     setExpandedVehicles((prev) => ({ ...prev, [vId]: willExpand }));
     if (willExpand) {
-      const cacheKey = `${vId}|${startDate}|${endDate}`;
+      const cacheKey = `${vId}|${startDate}|${endDate}|${selectedSensor}`;
       if (!dailyBreakdowns[cacheKey] && !loadingBreakdowns[vId]) {
         loadVehicleDailyBreakdown(vId);
       }
     }
-  }, [expandedVehicles, startDate, endDate, dailyBreakdowns, loadingBreakdowns, loadVehicleDailyBreakdown]);
+  }, [expandedVehicles, startDate, endDate, selectedSensor, dailyBreakdowns, loadingBreakdowns, loadVehicleDailyBreakdown]);
 
   const handleSidebarSelect = useCallback((id, meta) => {
     if (meta?.isAllInGroup) {
@@ -188,6 +211,9 @@ export function useFuelBreakdownReport(endpoint, reportLabel) {
     selectedVehicle,
     setSelectedVehicle,
     selectedGroup,
+    selectedSensor,
+    setSelectedSensor,
+    dualSensorInfo,
     vehicles,
     fuelVehicles,
     groups,
