@@ -638,6 +638,7 @@ class ReportService {
       refill_lng: (lastRefuel && lastRefuel.lng) || (filteredFuel && filteredFuel.refill_lng) || null,
       refuels: mergedRefuels,
       thefts: mergedThefts,
+      tankBreakdown: (filteredFuel && filteredFuel.tankBreakdown) || null,
       intervals: finalIntervals
     };
   }

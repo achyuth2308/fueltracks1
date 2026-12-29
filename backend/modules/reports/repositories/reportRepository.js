@@ -1028,13 +1028,13 @@ class ReportRepository {
     const useBucketSampling = spanMs > 2 * 86400000;
     const shortRangeQuery = `
       WITH ranked AS (
-        SELECT vehicle_id, device_time, fuel, speed, ignition, lat, lng, odometer,
+        SELECT vehicle_id, device_time, fuel, obd_data->'tanks' AS tanks, speed, ignition, lat, lng, odometer,
                ROW_NUMBER() OVER (ORDER BY device_time ASC) AS rn,
                COUNT(*) OVER () AS total_cnt
         FROM gps_points
         WHERE vehicle_id = $1 AND device_time BETWEEN $2 AND $3
       )
-      SELECT vehicle_id, device_time, fuel, speed, ignition, lat, lng, odometer
+      SELECT vehicle_id, device_time, fuel, tanks, speed, ignition, lat, lng, odometer
       FROM ranked
       WHERE total_cnt <= $4
          OR rn = 1
@@ -1066,15 +1066,15 @@ class ReportRepository {
              generate_series(step_cfg.s_ts, step_cfg.e_ts, (step_cfg.step_sec || ' seconds')::interval) gs
       ),
       probed AS (
-        (SELECT p.vehicle_id, p.device_time, p.fuel, p.speed, p.ignition, p.lat, p.lng, p.odometer
+        (SELECT p.vehicle_id, p.device_time, p.fuel, p.obd_data->'tanks' AS tanks, p.speed, p.ignition, p.lat, p.lng, p.odometer
          FROM step_cfg, gps_points p
          WHERE p.vehicle_id = $1 AND p.device_time = step_cfg.s_ts
          LIMIT 1)
         UNION
-        (SELECT p.vehicle_id, p.device_time, p.fuel, p.speed, p.ignition, p.lat, p.lng, p.odometer
+        (SELECT p.vehicle_id, p.device_time, p.fuel, p.obd_data->'tanks' AS tanks, p.speed, p.ignition, p.lat, p.lng, p.odometer
          FROM grid
          CROSS JOIN LATERAL (
-           SELECT vehicle_id, device_time, fuel, speed, ignition, lat, lng, odometer
+           SELECT vehicle_id, device_time, fuel, obd_data->'tanks' AS tanks, speed, ignition, lat, lng, odometer
            FROM gps_points
            WHERE vehicle_id = $1
              AND device_time >= grid.gs
@@ -1083,12 +1083,12 @@ class ReportRepository {
            LIMIT 1
          ) p)
         UNION
-        (SELECT p.vehicle_id, p.device_time, p.fuel, p.speed, p.ignition, p.lat, p.lng, p.odometer
+        (SELECT p.vehicle_id, p.device_time, p.fuel, p.obd_data->'tanks' AS tanks, p.speed, p.ignition, p.lat, p.lng, p.odometer
          FROM step_cfg, gps_points p
          WHERE p.vehicle_id = $1 AND p.device_time = step_cfg.e_ts
          LIMIT 1)
       )
-      SELECT vehicle_id, device_time, fuel, speed, ignition, lat, lng, odometer
+      SELECT vehicle_id, device_time, fuel, tanks, speed, ignition, lat, lng, odometer
       FROM probed
       ORDER BY device_time ASC
     `;

@@ -259,6 +259,20 @@ const FuelConsumptionReportPage = () => {
                               <Truck className="w-3.5 h-3.5 text-amber-600" />
                               {r.plate || r.vehicle_name || `Vehicle ${r.vehicle_id}`}
                             </span>
+                            {r.tankBreakdown && (r.tankBreakdown.tank1 || r.tankBreakdown.tank2) && (
+                              <div className="mt-1 flex flex-wrap gap-1.5 text-[10px] font-mono font-semibold text-slate-600">
+                                {r.tankBreakdown.tank1 && (
+                                  <span className="px-1.5 py-0.5 rounded bg-white border border-slate-300">
+                                    {r.tankBreakdown.isMultiTank ? 'T1' : 'S1'}: +{r.tankBreakdown.tank1.total_refill}L / -{r.tankBreakdown.tank1.total_theft}L / {r.tankBreakdown.tank1.consumption}L
+                                  </span>
+                                )}
+                                {r.tankBreakdown.tank2 && (
+                                  <span className="px-1.5 py-0.5 rounded bg-white border border-slate-300">
+                                    {r.tankBreakdown.isMultiTank ? 'T2' : 'S2'}: +{r.tankBreakdown.tank2.total_refill}L / -{r.tankBreakdown.tank2.total_theft}L / {r.tankBreakdown.tank2.consumption}L
+                                  </span>
+                                )}
+                              </div>
+                            )}
                           </td>
                           <td className="py-2.5 px-3 text-black whitespace-nowrap capitalize">{r.vehicle_category || 'Moving'}</td>
                           <td className="py-2.5 px-3 text-right font-mono text-black whitespace-nowrap">{r.start_fuel != null ? `${Number(r.start_fuel).toFixed(1)} L` : '—'}</td>

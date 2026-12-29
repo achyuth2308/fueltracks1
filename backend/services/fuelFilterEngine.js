@@ -317,6 +317,68 @@ function processVehicleFuelHistory(points, vehicle) {
   const lastPt = sorted[sorted.length - 1];
   const lastRefill = refuelEvents.length > 0 ? refuelEvents[refuelEvents.length - 1] : null;
 
+  // Additive per-tank / per-sensor breakdown (only computed when points carry dual-tank/dual-sensor telemetry)
+  let tankBreakdown = null;
+  const hasMultiTankCfg = Boolean(cal.tanks && (cal.tanks['2'] || cal.tanks[2]));
+  const hasDualSensorPts = graphPoints.some(pt => {
+    const tMap = pt?.tanks && typeof pt.tanks === 'object' ? pt.tanks : null;
+    if (!tMap) return false;
+    return Boolean(tMap['2'] || tMap[2] || tMap['1']?.sensor2Litres != null || tMap[1]?.sensor2Litres != null);
+  });
+
+  if (hasMultiTankCfg || hasDualSensorPts) {
+    const isMultiTank = hasMultiTankCfg || graphPoints.some(pt => pt?.tanks && (pt.tanks['2'] || pt.tanks[2]));
+    const resolvePerTankCap = (idx) => {
+      if (isMultiTank) {
+        const tCfg = cal.tanks?.[String(idx)] || cal.tanks?.[idx];
+        const c = parseFloat(tCfg?.tankSize);
+        if (!isNaN(c) && c > 0) return c;
+      }
+      return tankCapacity;
+    };
+    const extractSensorSeries = (idx, cap) => graphPoints.map(pt => {
+      const tMap = pt?.tanks && typeof pt.tanks === 'object' ? pt.tanks : null;
+      if (!tMap) return null;
+      if (isMultiTank) {
+        const tObj = idx === 2 ? (tMap[2] || tMap['2']) : (tMap[1] || tMap['1']);
+        if (!tObj) return null;
+        const raw = tObj.litres != null ? Number(tObj.litres) : (tObj.sensor1Litres != null ? Number(tObj.sensor1Litres) : null);
+        return (raw != null && !isNaN(raw) && raw >= 0) ? Math.min(cap, Math.round(raw * 10) / 10) : null;
+      }
+      const t1Obj = tMap[1] || tMap['1'];
+      if (!t1Obj) return null;
+      const raw = idx === 2 ? Number(t1Obj.sensor2Litres) : Number(t1Obj.sensor1Litres);
+      return (!isNaN(raw) && raw >= 0) ? Math.min(cap, Math.round(raw * 10) / 10) : null;
+    });
+
+    const summarizeTank = (idx) => {
+      const cap = resolvePerTankCap(idx);
+      const series = extractSensorSeries(idx, cap);
+      if (series.filter(v => v != null).length < 2) return null;
+      const tg = computeFuelGraph(graphPoints, series, { tankCapacity: cap, refuelThreshold, theftThreshold, minCalibratedLtr });
+      const norms = tg.normalizedFuels.filter(v => v != null);
+      const sf = norms.length > 0 ? norms[0] : 0;
+      const ef = norms.length > 0 ? norms[norms.length - 1] : 0;
+      const tr = tg.refuels.reduce((a, r) => a + (r.liters || 0), 0);
+      const tt = tg.drops.reduce((a, d) => a + (d.liters || 0), 0);
+      return {
+        start_fuel: Math.round(sf * 10) / 10,
+        end_fuel: Math.round(ef * 10) / 10,
+        total_refill: Math.round(tr * 10) / 10,
+        total_theft: Math.round(tt * 10) / 10,
+        consumption: Math.round(Math.max(0, sf + tr - ef - tt) * 100) / 100,
+        refuels: tg.refuels.map(describe),
+        thefts: tg.drops.map(describe)
+      };
+    };
+
+    const t1 = summarizeTank(1);
+    const t2 = summarizeTank(2);
+    if (t1 || t2) {
+      tankBreakdown = { isMultiTank, tank1: t1, tank2: t2 };
+    }
+  }
+
   return {
     start_fuel: Math.round(startF * 10) / 10,
     end_fuel: Math.round(endF * 10) / 10,
@@ -335,6 +397,7 @@ function processVehicleFuelHistory(points, vehicle) {
     sensor_fault: false,
     refuels: refuelEvents,
     thefts: dropEvents,
+    tankBreakdown,
     start_lat: firstPt?.lat || null,
     start_lng: firstPt?.lng || null,
     end_lat: lastPt?.lat || null,

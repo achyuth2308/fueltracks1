@@ -311,3 +311,82 @@ describe('computeFuelGraph theft detection improvements', () => {
     assert.strictEqual(graph.drops.length, 0);
   });
 });
+
+describe('processVehicleFuelHistory dual-tank / dual-sensor tankBreakdown', () => {
+  const { processVehicleFuelHistory } = require('../services/fuelFilterEngine.js');
+
+  test('returns tankBreakdown: null for standard single-sensor vehicles', () => {
+    const vehicle = { metadata: { tankSize: 400, fuelCalibration: { minFilling: 9, minTheft: 5 } } };
+    const pts = makePoints('2026-12-29T00:00:00Z', 60, [
+      { fuel: 200, speed: 0, ignition: false },
+      { fuel: 200, speed: 0, ignition: false },
+      { fuel: 200, speed: 0, ignition: false },
+      { fuel: 199, speed: 40, ignition: true },
+      { fuel: 198, speed: 40, ignition: true },
+      { fuel: 197, speed: 40, ignition: true }
+    ]);
+    const res = processVehicleFuelHistory(pts, vehicle);
+    assert.strictEqual(res.tankBreakdown, null);
+  });
+
+  test('computes separate tank1 and tank2 breakdowns for dual-tank vehicles', () => {
+    const vehicle = {
+      metadata: {
+        fuelCalibration: {
+          minFilling: 9,
+          minTheft: 5,
+          tanks: {
+            1: { tankSize: 200 },
+            2: { tankSize: 200 }
+          }
+        }
+      }
+    };
+    const baseMs = new Date('2026-12-29T00:00:00Z').getTime();
+    const rawSeries = [
+      [100, 100], [100, 100], [100, 100], [100, 100],
+      [130, 100], [160, 100], [180, 100], [180, 100],
+      [180, 100], [180, 100], [180, 100], [180, 100]
+    ];
+    const pts = rawSeries.map(([t1, t2], idx) => ({
+      device_time: new Date(baseMs + idx * 60000).toISOString(),
+      speed: 0,
+      ignition: false,
+      lat: 17.4,
+      lng: 78.4,
+      fuel: t1 + t2,
+      tanks: { 1: { litres: t1 }, 2: { litres: t2 } }
+    }));
+
+    const res = processVehicleFuelHistory(pts, vehicle);
+    assert.ok(res.tankBreakdown);
+    assert.strictEqual(res.tankBreakdown.isMultiTank, true);
+    assert.strictEqual(res.tankBreakdown.tank1.total_refill, 80);
+    assert.strictEqual(res.tankBreakdown.tank2.total_refill, 0);
+  });
+
+  test('computes separate sensor1 and sensor2 breakdowns for single-tank dual-sensor vehicles', () => {
+    const vehicle = { metadata: { tankSize: 400, fuelCalibration: { minFilling: 9, minTheft: 5 } } };
+    const baseMs = new Date('2026-12-29T00:00:00Z').getTime();
+    const rawSeries = [
+      [100, 102], [100, 102], [100, 102], [100, 102],
+      [140, 142], [180, 182], [180, 182], [180, 182],
+      [180, 182], [180, 182], [180, 182]
+    ];
+    const pts = rawSeries.map(([s1, s2], idx) => ({
+      device_time: new Date(baseMs + idx * 60000).toISOString(),
+      speed: 0,
+      ignition: false,
+      lat: 17.4,
+      lng: 78.4,
+      fuel: Math.round((s1 + s2) / 2),
+      tanks: { 1: { sensor1Litres: s1, sensor2Litres: s2 } }
+    }));
+
+    const res = processVehicleFuelHistory(pts, vehicle);
+    assert.ok(res.tankBreakdown);
+    assert.strictEqual(res.tankBreakdown.isMultiTank, false);
+    assert.strictEqual(res.tankBreakdown.tank1.total_refill, 80);
+    assert.strictEqual(res.tankBreakdown.tank2.total_refill, 80);
+  });
+});
