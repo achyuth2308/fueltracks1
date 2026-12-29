@@ -294,13 +294,17 @@ export function computeFuelGraph(sorted, rawFuels, { tankCapacity, refuelThresho
             prevLoopTime = nextTime;
 
             // Vehicle moved: allow up to 3 minutes cumulative post-departure settling
-            // while the fuel curve is still rising (catches foam/EMA lag after leaving pump).
+            // (extended to 6 minutes once the stationary rise already crossed effectiveRefuelThreshold
+            // so downsampled 7-day graphs don't clip the tail of a real pump refill).
             // Never reset movingMs on brief slowdowns, so stop-and-go driving can't extend a ramp.
+            const confirmedStationary = (stationaryMaxVal - currentNormalized) >= effectiveRefuelThreshold;
             if (nextSpd > 6.0) {
               hasDeparted = true;
               movingMs += stepDt;
-              if (movingMs > 3 * 60 * 1000) break;
-              if (nextF == null || nextF < maxRampVal) break;
+              const moveLimitMs = confirmedStationary ? 6 * 60 * 1000 : 3 * 60 * 1000;
+              if (movingMs > moveLimitMs) break;
+              const dropTol = confirmedStationary ? 1.5 : 0;
+              if (nextF == null || nextF < maxRampVal - dropTol) break;
             }
 
             if (nextF != null && nextF > maxRampVal) {
@@ -311,6 +315,45 @@ export function computeFuelGraph(sorted, rawFuels, { tankCapacity, refuelThresho
               }
             }
             k++;
+          }
+
+          // When a confirmed stationary refill departs before highway EMA catches up to settled raw fuel,
+          // use the sustained raw post-departure median (bounded within 6 min) so the full refill is captured.
+          const tEndBeforeRaw = new Date(sorted[maxRampIdx].device_time).getTime();
+          if (hasDeparted && (stationaryMaxVal - currentNormalized) >= effectiveRefuelThreshold) {
+            const rawSettling = [];
+            for (let m = maxRampIdx; m < sorted.length && m <= maxRampIdx + 4; m++) {
+              const dtM = new Date(sorted[m].device_time).getTime() - tEndBeforeRaw;
+              if (dtM > 6 * 60 * 1000) break;
+              if (rawFuels[m] != null) rawSettling.push(rawFuels[m]);
+            }
+            if (rawSettling.length >= 2) {
+              const rawSorted = [...rawSettling].sort((a, b) => a - b);
+              const rawMed = Math.min(tankCapacity, Math.round(rawSorted[Math.floor(rawSorted.length / 2)] * 10) / 10);
+              if (rawMed > maxRampVal) {
+                maxRampVal = rawMed;
+              }
+            }
+          }
+
+          // Verify raw tank fuel actually increased at this stop vs recent pre-stop raw readings.
+          // Prevents lagged filter catch-up from firing a phantom refill at a brief traffic stop down the road.
+          let hasRawGainAtStop = true;
+          const preRaw = [];
+          for (let b = i - 1; b >= 0 && b >= i - 15 && preRaw.length < 5; b--) {
+            if (rawFuels[b] != null) preRaw.push(rawFuels[b]);
+          }
+          const stopRawVals = [];
+          for (let s = i; s <= maxRampIdx; s++) {
+            if (rawFuels[s] != null) stopRawVals.push(rawFuels[s]);
+          }
+          if (preRaw.length >= 3 && stopRawVals.length >= 1) {
+            const preSorted = [...preRaw].sort((a, b) => a - b);
+            const preRawMed = preSorted[Math.floor(preSorted.length / 2)];
+            const stopPeakRaw = Math.max(...stopRawVals);
+            if ((stopPeakRaw - preRawMed) < Math.max(4, effectiveRefuelThreshold * 0.5)) {
+              hasRawGainAtStop = false;
+            }
           }
 
           const cumRise = maxRampVal - currentNormalized;
@@ -325,7 +368,7 @@ export function computeFuelGraph(sorted, rawFuels, { tankCapacity, refuelThresho
           // Departure guard: if the vehicle moved before gaining at least effectiveRefuelThreshold while stopped,
           // the rise crossed the threshold while driving (slosh/tilt), not at a fuel bunk.
           const departedTooEarly = hasDeparted && stationaryRise < effectiveRefuelThreshold;
-          if (cumRise >= effectiveRefuelThreshold && !departedTooEarly && !(durMin >= 8 && (cumRise / durMin) < 2.5)) {
+          if (hasRawGainAtStop && cumRise >= effectiveRefuelThreshold && !departedTooEarly && !(durMin >= 8 && (cumRise / durMin) < 2.5)) {
             let isStable = true;
             let stableCount = 0;
             const lookAhead = Math.min(sorted.length, maxRampIdx + 6);
