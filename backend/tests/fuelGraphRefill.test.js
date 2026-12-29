@@ -138,6 +138,55 @@ describe('computeFuelGraph full-tank refill vs clamp spike guard', () => {
     assert.strictEqual(graph.refuels.length, 0);
     assert.ok(graph.filteredFuels.every(v => v >= 95), 'filteredFuels should stay near 100 L despite 1.24 L dropouts');
   });
+
+  test('captures full settled refill on sparse 7-day departure without phantom traffic-stop split (TS11UD6777 pattern)', () => {
+    const series = [
+      { fuel: 16.0, speed: 0, ignition: true },
+      { fuel: 16.0, speed: 0, ignition: true },
+      { fuel: 16.0, speed: 0, ignition: false },
+      { fuel: 39.0, speed: 0, ignition: false },
+      { fuel: 72.0, speed: 0, ignition: false },
+      { fuel: 135.0, speed: 0, ignition: false },
+      { fuel: 167.0, speed: 0, ignition: false },
+      { fuel: 184.0, speed: 19, ignition: true },
+      { fuel: 187.0, speed: 31, ignition: true },
+      { fuel: 187.0, speed: 36, ignition: true },
+      { fuel: 186.0, speed: 60, ignition: true },
+      { fuel: 185.0, speed: 62, ignition: true },
+      { fuel: 185.0, speed: 0, ignition: true },
+      { fuel: 184.0, speed: 49, ignition: true },
+      { fuel: 184.0, speed: 68, ignition: true }
+    ];
+    const pts = makePoints('2026-12-28T01:36:00Z', 140, series);
+    const graph = computeFuelGraph(pts, series.map(s => s.fuel), {
+      tankCapacity: 200, refuelThreshold: 9, theftThreshold: 5, minCalibratedLtr: 0
+    });
+    assert.strictEqual(graph.refuels.length, 1);
+    assert.ok(graph.refuels[0].endFuel >= 184, `expected full refill endFuel >= 184, got ${graph.refuels[0].endFuel}`);
+  });
+
+  test('never triggers a 0-duration refill at a brief traffic stop when raw fuel was already high while driving', () => {
+    const series = [
+      { fuel: 170.0, speed: 0, ignition: true },
+      { fuel: 170.0, speed: 0, ignition: true },
+      { fuel: 170.0, speed: 0, ignition: true },
+      { fuel: 170.0, speed: 0, ignition: true },
+      { fuel: 176.0, speed: 35, ignition: true },
+      { fuel: 180.0, speed: 40, ignition: true },
+      { fuel: 185.0, speed: 45, ignition: true },
+      { fuel: 185.0, speed: 45, ignition: true },
+      { fuel: 185.0, speed: 45, ignition: true },
+      { fuel: 185.0, speed: 0, ignition: true },
+      { fuel: 184.5, speed: 35, ignition: true },
+      { fuel: 184.5, speed: 40, ignition: true },
+      { fuel: 184.5, speed: 40, ignition: true }
+    ];
+    const pts = makePoints('2026-12-28T01:55:00Z', 120, series);
+    const graph = computeFuelGraph(pts, series.map(s => s.fuel), {
+      tankCapacity: 200, refuelThreshold: 9, theftThreshold: 5, minCalibratedLtr: 0
+    });
+    assert.strictEqual(graph.refuels.length, 0);
+  });
 });
 
 describe('processVehicleFuelHistory refill location selection', () => {
