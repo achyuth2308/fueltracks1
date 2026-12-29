@@ -1528,6 +1528,11 @@ const AdminController = {
             ELSE FALSE 
           END as is_online,
           vls.last_seen,
+          vls.voltage as last_voltage,
+          vls.battery as last_battery,
+          vls.gsm_signal as last_gsm_signal,
+          vls.satellites as last_satellites,
+          vls.ignition as last_ignition,
           grp.group_names
         FROM devices d
         LEFT JOIN organizations o ON d.org_id = o.id
@@ -1611,9 +1616,64 @@ const AdminController = {
           };
         }
 
+        // Derive diagnostic issue reason from last known telemetry state
+        let statusReason = null;
+        if (!row.last_seen) {
+          statusReason = {
+            code: 'NEVER_CONNECTED',
+            label: 'Never Connected',
+            action: 'Verify SIM, IMEI & server config; else send technician'
+          };
+        } else if (!row.is_online) {
+          const volt = row.last_voltage !== null && row.last_voltage !== undefined ? Number(row.last_voltage) : null;
+          const batt = row.last_battery !== null && row.last_battery !== undefined ? Number(row.last_battery) : null;
+          const gsm = row.last_gsm_signal !== null && row.last_gsm_signal !== undefined ? Number(row.last_gsm_signal) : null;
+          const sats = row.last_satellites !== null && row.last_satellites !== undefined ? Number(row.last_satellites) : null;
+          const ign = row.last_ignition;
+
+          if (volt !== null && volt <= 0.5) {
+            statusReason = {
+              code: 'POWER_DISCONNECTED',
+              label: 'Power Disconnected',
+              action: 'Send technician (check main power / fuse / wiring)'
+            };
+          } else if (batt !== null && batt > 0 && batt < 20) {
+            statusReason = {
+              code: 'LOW_BATTERY',
+              label: 'Low Battery',
+              action: 'Check charging / send technician'
+            };
+          } else if (gsm !== null && gsm >= 0 && gsm <= 5) {
+            statusReason = {
+              code: 'POOR_NETWORK',
+              label: 'Poor Network',
+              action: 'Try command later / check GSM signal & antenna'
+            };
+          } else if (sats !== null && sats === 0) {
+            statusReason = {
+              code: 'NO_GPS_FIX',
+              label: 'No GPS Fix',
+              action: 'Try restart command / check sky visibility'
+            };
+          } else if (ign === false) {
+            statusReason = {
+              code: 'DEEP_SLEEP',
+              label: 'Ignition Off / Sleep',
+              action: 'Normal sleep or try wake-up command'
+            };
+          } else {
+            statusReason = {
+              code: 'SERVER_DISCONNECT',
+              label: 'Server / SIM Disconnect',
+              action: 'Try IP/APN command; check SIM plan/data'
+            };
+          }
+        }
+
         return {
           ...row,
-          api_propagation: apiPropagation
+          api_propagation: apiPropagation,
+          status_reason: statusReason
         };
       });
 
