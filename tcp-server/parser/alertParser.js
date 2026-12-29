@@ -20,15 +20,22 @@ function parseAlertPacket(raw) {
     throw new Error(`Alert packet has ${parts.length} fields, expected 9+`);
   }
 
+  // Newer BSTPL-17 firmware includes an 'A'/'V' GPS fix flag at index 2 before the date:
+  //   9-field:  $11,{IMEI},{DATE},{TIME},{LAT},{LAT_DIR},{LNG},{LNG_DIR},{ALERT_TEXT}#
+  //   10-field: $11,{IMEI},{A|V},{DATE},{TIME},{LAT},{LAT_DIR},{LNG},{LNG_DIR},{ALERT_TEXT}#
+  const hasFixFlag = parts.length >= 10 && /^[AV]$/i.test((parts[2] || '').trim());
+  const offset = hasFixFlag ? 1 : 0;
+
   const imei = parts[1].trim();
-  const dateStr = parts[2].trim();
-  const timeStr = parts[3].trim();
-  const rawLat = parts[4].trim();
-  const latDir = parts[5].trim();
-  const rawLng = parts[6].trim();
-  const lngDir = parts[7].trim();
+  const gpsValid = hasFixFlag ? parts[2].trim().toUpperCase() : null;
+  const dateStr = parts[2 + offset].trim();
+  const timeStr = parts[3 + offset].trim();
+  const rawLat = parts[4 + offset].trim();
+  const latDir = parts[5 + offset].trim();
+  const rawLng = parts[6 + offset].trim();
+  const lngDir = parts[7 + offset].trim();
   // Alert text might contain commas, rejoin remaining parts
-  const alertText = parts.slice(8).join(',').replace('#', '').trim();
+  const alertText = parts.slice(8 + offset).join(',').replace('#', '').trim();
 
   const lat = ddmToDecimal(rawLat, latDir);
   const lng = ddmToDecimal(rawLng, lngDir);
@@ -39,6 +46,7 @@ function parseAlertPacket(raw) {
   return {
     packetType: '$11',
     imei,
+    ...(gpsValid ? { gpsValid } : {}),
     lat,
     lng,
     alertText,
