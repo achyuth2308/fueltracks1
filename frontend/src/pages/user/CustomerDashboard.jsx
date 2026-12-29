@@ -427,19 +427,8 @@ const CustomerDashboard = ({ setAppVehicles }) => {
                 whiteSpace: 'normal', overflowWrap: 'anywhere', minWidth: 0,
                 lineHeight: 1.15
               }}>
-                {v.plate || v.name}
+                {v.name || v.plate}
               </div>
-              {v.name && v.plate && v.name !== v.plate && (
-                <div style={{
-                  fontSize: '9.5px',
-                  fontWeight: 500,
-                  color: isExpired ? '#DC2626' : '#64748B',
-                  whiteSpace: 'normal', overflowWrap: 'anywhere', minWidth: 0,
-                  marginTop: '1px'
-                }}>
-                  {v.name}
-                </div>
-              )}
             </div>
           </div>
 
@@ -1278,9 +1267,9 @@ const CustomerDashboard = ({ setAppVehicles }) => {
               <span style={{ width: '7px', height: '7px', borderRadius: '50%', background: '#94A3B8' }} />
               <span style={{ fontSize: '11px', fontWeight: 600, color: '#475569' }}>
                 {currentSelected
-                  ? `${currentSelected.plate || currentSelected.name} has no GPS fix yet (Never connected). Showing default map.`
+                  ? `${currentSelected.name || currentSelected.plate} has no GPS fix yet (Never connected). Showing default map.`
                   : (vehicles.length === 1
-                    ? `${vehicles[0]?.plate || vehicles[0]?.name || 'Vehicle'} has no GPS fix yet. Showing default map.`
+                    ? `${vehicles[0]?.name || vehicles[0]?.plate || 'Vehicle'} has no GPS fix yet. Showing default map.`
                     : 'Vehicles have not sent GPS data yet. Showing default map.')}
               </span>
             </div>
