@@ -14,6 +14,8 @@ import AddressText from '../../components/ui/AddressText';
 import { getLocalDateString } from '../../utils/dateUtils';
 import * as vehicleApi from '../../api/vehicleApi';
 import ReportGroupVehicleSidebar from '../../components/reports/ReportGroupVehicleSidebar';
+import DualSensorToggle from '../../components/reports/DualSensorToggle';
+import { getVehicleTanksInfo } from '../../utils/tankUtils';
 
 // Format seconds into HH:MM:SS
 const formatHMS = (seconds) => {
@@ -147,7 +149,24 @@ const ConsolidatedReportPage = () => {
     }).catch(console.error);
   }, []);
 
-  const handleFetchReport = async (overrideFilters = null, overrideGroup = null) => {
+  const [selectedSensor, setSelectedSensor] = useState('all');
+
+  const dualSensorInfo = useMemo(() => {
+    if (filters.vehicleId) {
+      const veh = vehicles.find((v) => String(v.id) === String(filters.vehicleId));
+      return veh ? getVehicleTanksInfo(veh) : { hasTwoTanks: false, isMultiTank: false };
+    }
+    const dualVeh = vehicles.find((v) => getVehicleTanksInfo(v).hasTwoTanks);
+    return dualVeh ? getVehicleTanksInfo(dualVeh) : { hasTwoTanks: false, isMultiTank: false };
+  }, [vehicles, filters.vehicleId]);
+
+  useEffect(() => {
+    if (!dualSensorInfo.hasTwoTanks && selectedSensor !== 'all') {
+      setSelectedSensor('all');
+    }
+  }, [dualSensorInfo.hasTwoTanks, selectedSensor]);
+
+  const handleFetchReport = async (overrideFilters = null, overrideGroup = null, overrideSensor = null) => {
     const activeFilters = overrideFilters || filters;
     if (!activeFilters.startDate || !activeFilters.endDate) return;
 
@@ -178,6 +197,11 @@ const ConsolidatedReportPage = () => {
         if (matchedG?.id) {
           params.append('groupId', matchedG.id);
         }
+      }
+
+      const curSensor = overrideSensor !== null ? overrideSensor : selectedSensor;
+      if (curSensor === '1' || curSensor === '2') {
+        params.append('sensor', curSensor);
       }
 
       const res = await axiosInstance.get(`/api/reports/consolidated?${params.toString()}`);
@@ -552,6 +576,14 @@ const ConsolidatedReportPage = () => {
               {loading ? <Loader2 size={13} className="animate-spin" /> : null}
               Submit
             </button>
+            <DualSensorToggle
+              dualSensorInfo={dualSensorInfo}
+              selectedSensor={selectedSensor}
+              onChange={(val) => {
+                setSelectedSensor(val);
+                handleFetchReport(null, null, val);
+              }}
+            />
 
             {/* Export Buttons */}
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginLeft: 'auto' }}>

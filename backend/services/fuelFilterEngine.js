@@ -152,7 +152,7 @@ function calibrateFuelValue(rawFuel, pointDeviceTime, vehicle, preCalHasRawAdc =
  * @param {Object} vehicle - Vehicle object with metadata
  * @returns {Object} Comprehensive filtered fuel metrics matching Fuel Analytics Chart
  */
-function processVehicleFuelHistory(points, vehicle) {
+function processVehicleFuelHistory(points, vehicle, options = {}) {
   if (!Array.isArray(points) || points.length === 0) {
     return {
       start_fuel: null,
@@ -205,10 +205,45 @@ function processVehicleFuelHistory(points, vehicle) {
   // Sort chronologically
   const sorted = [...points].sort((a, b) => new Date(a.device_time) - new Date(b.device_time));
 
+  const requestedSensor = (options?.sensor === 1 || options?.sensor === '1') ? 1
+    : ((options?.sensor === 2 || options?.sensor === '2') ? 2 : null);
+
   // 1. Raw Fuel Calibration
 
   // The fuel graph's own calculation, so reports and the graph follow the same rules.
   const graphPoints = sampleLikeGraph(sorted);
+  const hasMultiTankCfg = Boolean(cal.tanks && (cal.tanks['2'] || cal.tanks[2]));
+  const hasDualSensorPts = graphPoints.some(pt => {
+    const tMap = pt?.tanks && typeof pt.tanks === 'object' ? pt.tanks : null;
+    if (!tMap) return false;
+    return Boolean(tMap['2'] || tMap[2] || tMap['1']?.sensor2Litres != null || tMap[1]?.sensor2Litres != null);
+  });
+  const isDualVehicle = hasMultiTankCfg || hasDualSensorPts;
+  const isMultiTank = hasMultiTankCfg || graphPoints.some(pt => pt?.tanks && (pt.tanks['2'] || pt.tanks[2]));
+
+  const resolvePerTankCap = (idx) => {
+    if (isMultiTank) {
+      const tCfg = cal.tanks?.[String(idx)] || cal.tanks?.[idx];
+      const c = parseFloat(tCfg?.tankSize);
+      if (!isNaN(c) && c > 0) return c;
+    }
+    return tankCapacity;
+  };
+  const extractSensorSeries = (idx, cap) => graphPoints.map(pt => {
+    const tMap = pt?.tanks && typeof pt.tanks === 'object' ? pt.tanks : null;
+    if (!tMap) return null;
+    if (isMultiTank) {
+      const tObj = idx === 2 ? (tMap[2] || tMap['2']) : (tMap[1] || tMap['1']);
+      if (!tObj) return null;
+      const raw = tObj.litres != null ? Number(tObj.litres) : (tObj.sensor1Litres != null ? Number(tObj.sensor1Litres) : null);
+      return (raw != null && !isNaN(raw) && raw >= 0) ? Math.min(cap, Math.round(raw * 10) / 10) : null;
+    }
+    const t1Obj = tMap[1] || tMap['1'];
+    if (!t1Obj) return null;
+    const raw = idx === 2 ? Number(t1Obj.sensor2Litres) : Number(t1Obj.sensor1Litres);
+    return (!isNaN(raw) && raw >= 0) ? Math.min(cap, Math.round(raw * 10) / 10) : null;
+  });
+
   const calUpdatedAtMs = cal.updatedAt ? new Date(cal.updatedAt).getTime() : 0;
   const preCalHasRawAdc = calUpdatedAtMs > 0 && graphPoints.some(pt => {
     const t = pt?.device_time ? new Date(pt.device_time).getTime() : 0;
@@ -216,8 +251,16 @@ function processVehicleFuelHistory(points, vehicle) {
     const rawVal = parseFloat(pt.fuel);
     return !isNaN(rawVal) && rawVal !== 32767 && rawVal !== 0x7FFF && rawVal > tankCapacity * 1.15;
   });
-  const graphFuels = graphPoints.map(pt => pt.fuel != null ? calibrateFuelValue(pt.fuel, pt.device_time, vehicle, preCalHasRawAdc) : null);
-  const graph = computeFuelGraph(graphPoints, graphFuels, { tankCapacity, refuelThreshold, theftThreshold, minCalibratedLtr });
+
+  let effectiveCap = tankCapacity;
+  let graphFuels;
+  if (requestedSensor && isDualVehicle) {
+    effectiveCap = resolvePerTankCap(requestedSensor);
+    graphFuels = extractSensorSeries(requestedSensor, effectiveCap);
+  } else {
+    graphFuels = graphPoints.map(pt => pt.fuel != null ? calibrateFuelValue(pt.fuel, pt.device_time, vehicle, preCalHasRawAdc) : null);
+  }
+  const graph = computeFuelGraph(graphPoints, graphFuels, { tankCapacity: effectiveCap, refuelThreshold, theftThreshold, minCalibratedLtr });
   const { normalizedFuels } = graph;
   const hasValidCoords = (p) => {
     if (!p) return false;
@@ -317,39 +360,9 @@ function processVehicleFuelHistory(points, vehicle) {
   const lastPt = sorted[sorted.length - 1];
   const lastRefill = refuelEvents.length > 0 ? refuelEvents[refuelEvents.length - 1] : null;
 
-  // Additive per-tank / per-sensor breakdown (only computed when points carry dual-tank/dual-sensor telemetry)
+  // Additive per-tank / per-sensor breakdown (only computed on combined view when points carry dual-tank/dual-sensor telemetry)
   let tankBreakdown = null;
-  const hasMultiTankCfg = Boolean(cal.tanks && (cal.tanks['2'] || cal.tanks[2]));
-  const hasDualSensorPts = graphPoints.some(pt => {
-    const tMap = pt?.tanks && typeof pt.tanks === 'object' ? pt.tanks : null;
-    if (!tMap) return false;
-    return Boolean(tMap['2'] || tMap[2] || tMap['1']?.sensor2Litres != null || tMap[1]?.sensor2Litres != null);
-  });
-
-  if (hasMultiTankCfg || hasDualSensorPts) {
-    const isMultiTank = hasMultiTankCfg || graphPoints.some(pt => pt?.tanks && (pt.tanks['2'] || pt.tanks[2]));
-    const resolvePerTankCap = (idx) => {
-      if (isMultiTank) {
-        const tCfg = cal.tanks?.[String(idx)] || cal.tanks?.[idx];
-        const c = parseFloat(tCfg?.tankSize);
-        if (!isNaN(c) && c > 0) return c;
-      }
-      return tankCapacity;
-    };
-    const extractSensorSeries = (idx, cap) => graphPoints.map(pt => {
-      const tMap = pt?.tanks && typeof pt.tanks === 'object' ? pt.tanks : null;
-      if (!tMap) return null;
-      if (isMultiTank) {
-        const tObj = idx === 2 ? (tMap[2] || tMap['2']) : (tMap[1] || tMap['1']);
-        if (!tObj) return null;
-        const raw = tObj.litres != null ? Number(tObj.litres) : (tObj.sensor1Litres != null ? Number(tObj.sensor1Litres) : null);
-        return (raw != null && !isNaN(raw) && raw >= 0) ? Math.min(cap, Math.round(raw * 10) / 10) : null;
-      }
-      const t1Obj = tMap[1] || tMap['1'];
-      if (!t1Obj) return null;
-      const raw = idx === 2 ? Number(t1Obj.sensor2Litres) : Number(t1Obj.sensor1Litres);
-      return (!isNaN(raw) && raw >= 0) ? Math.min(cap, Math.round(raw * 10) / 10) : null;
-    });
+  if (!requestedSensor && isDualVehicle) {
 
     const summarizeTank = (idx) => {
       const cap = resolvePerTankCap(idx);

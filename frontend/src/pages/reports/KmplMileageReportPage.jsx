@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 import TelematicsDatePicker from '../../components/ui/TelematicsDatePicker';
 import ReportGroupVehicleSidebar from '../../components/reports/ReportGroupVehicleSidebar';
+import DualSensorToggle from '../../components/reports/DualSensorToggle';
 import { exportToExcel, exportToCSV, exportToPDF } from '../../utils/exportUtils';
 import { useFuelBreakdownReport, formatDisplayDate } from '../../hooks/useFuelBreakdownReport';
 
@@ -24,6 +25,9 @@ const KmplMileageReportPage = () => {
     selectedVehicle,
     setSelectedVehicle,
     selectedGroup,
+    selectedSensor,
+    setSelectedSensor,
+    dualSensorInfo,
     fuelVehicles,
     groups,
     rows,
@@ -193,6 +197,7 @@ const KmplMileageReportPage = () => {
               </button>
             </div>
           </div>
+          <DualSensorToggle dualSensorInfo={dualSensorInfo} selectedSensor={selectedSensor} onChange={setSelectedSensor} />
         </div>
 
         {error && <div className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-xs">{error}</div>}
@@ -230,7 +235,7 @@ const KmplMileageReportPage = () => {
                     const vId = r.vehicle_id || `row-${idx}`;
                     const isExpanded = selectedVehicle !== 'ALL' || Boolean(expandedVehicles[vId]);
                     const isLoadingDays = Boolean(loadingBreakdowns[vId]);
-                    const dayRows = dailyBreakdowns[`${vId}|${startDate}|${endDate}`] || [];
+                    const dayRows = dailyBreakdowns[`${vId}|${startDate}|${endDate}|${selectedSensor}`] || [];
                     const isActive = (parseFloat(r.distance_travelled) || 0) > 0;
                     return (
                       <React.Fragment key={vId}>

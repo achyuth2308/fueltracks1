@@ -12,8 +12,10 @@ import AddressText from '../../components/ui/AddressText';
 import { exportToExcel, exportToCSV, exportToPDF } from '../../utils/exportUtils';
 import { getLocalDateString } from '../../utils/dateUtils';
 import { hasVehicleFuelCapability } from '../../utils/licenseUtils';
+import { getVehicleTanksInfo } from '../../utils/tankUtils';
 import { useSocket } from '../../hooks/useSocket';
 import ReportGroupVehicleSidebar from '../../components/reports/ReportGroupVehicleSidebar';
+import DualSensorToggle from '../../components/reports/DualSensorToggle';
 
 const formatDateTime = (iso) => {
   if (!iso) return '—';
@@ -52,6 +54,7 @@ const FuelRefillReportPage = () => {
   useReportRangePersist(startDate, endDate);
   const [selectedVehicle, setSelectedVehicle] = useState('ALL');
   const [selectedGroup, setSelectedGroup] = useState('All');
+  const [selectedSensor, setSelectedSensor] = useState('all');
   const [locationFilter, setLocationFilter] = useState('');
   const [vehicles, setVehicles] = useState([]);
   const [groups, setGroups] = useState([]);
@@ -88,6 +91,21 @@ const FuelRefillReportPage = () => {
     return vehicles.filter((v) => hasVehicleFuelCapability(v));
   }, [vehicles]);
 
+  const dualSensorInfo = useMemo(() => {
+    if (selectedVehicle && selectedVehicle !== 'ALL') {
+      const veh = fuelVehicles.find((v) => String(v.id) === String(selectedVehicle));
+      return veh ? getVehicleTanksInfo(veh) : { hasTwoTanks: false, isMultiTank: false };
+    }
+    const dualVeh = fuelVehicles.find((v) => getVehicleTanksInfo(v).hasTwoTanks);
+    return dualVeh ? getVehicleTanksInfo(dualVeh) : { hasTwoTanks: false, isMultiTank: false };
+  }, [fuelVehicles, selectedVehicle]);
+
+  useEffect(() => {
+    if (!dualSensorInfo.hasTwoTanks && selectedSensor !== 'all') {
+      setSelectedSensor('all');
+    }
+  }, [dualSensorInfo.hasTwoTanks, selectedSensor]);
+
   // The API returns every vehicle; keep only fuel-capable ones.
   const events = useMemo(() => {
     const ids = new Set(fuelVehicles.map((v) => String(v.id)));
@@ -108,6 +126,9 @@ const FuelRefillReportPage = () => {
         const grp = groups.find((g) => g.name === selectedGroup || String(g.id) === String(selectedGroup));
         if (grp?.id) params.append('groupId', grp.id);
       }
+      if (selectedSensor === '1' || selectedSensor === '2') {
+        params.append('sensor', selectedSensor);
+      }
       const res = await axiosInstance.get(`/api/reports/fuel-refill?${params.toString()}`);
       const rows = Array.isArray(res?.data?.data) ? res.data.data : [];
       const eventRows = rows.filter((ev) => ev && (ev.startTime || ev.liters != null));
@@ -122,7 +143,7 @@ const FuelRefillReportPage = () => {
     } finally {
       setLoading(false);
     }
-  }, [startDate, endDate, selectedVehicle, selectedGroup, groups]);
+  }, [startDate, endDate, selectedVehicle, selectedGroup, selectedSensor, groups]);
 
   const { socket } = useSocket();
 
@@ -439,6 +460,7 @@ const FuelRefillReportPage = () => {
             </button>
           </div>
         </div>
+        <DualSensorToggle dualSensorInfo={dualSensorInfo} selectedSensor={selectedSensor} onChange={setSelectedSensor} />
       </div>
 
       {/* Error */}

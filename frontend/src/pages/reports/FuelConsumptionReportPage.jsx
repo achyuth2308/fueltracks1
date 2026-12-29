@@ -6,6 +6,7 @@ import {
 import TelematicsDatePicker from '../../components/ui/TelematicsDatePicker';
 import { exportToExcel, exportToCSV, exportToPDF } from '../../utils/exportUtils';
 import ReportGroupVehicleSidebar from '../../components/reports/ReportGroupVehicleSidebar';
+import DualSensorToggle from '../../components/reports/DualSensorToggle';
 import { useFuelBreakdownReport, formatDisplayDate } from '../../hooks/useFuelBreakdownReport';
 
 const formatEngineHours = (seconds) => {
@@ -20,6 +21,9 @@ const FuelConsumptionReportPage = () => {
     selectedVehicle,
     setSelectedVehicle,
     selectedGroup,
+    selectedSensor,
+    setSelectedSensor,
+    dualSensorInfo,
     fuelVehicles,
     groups,
     rows,
@@ -199,6 +203,7 @@ const FuelConsumptionReportPage = () => {
               </button>
             </div>
           </div>
+          <DualSensorToggle dualSensorInfo={dualSensorInfo} selectedSensor={selectedSensor} onChange={setSelectedSensor} />
         </div>
 
         {error && (
@@ -243,7 +248,7 @@ const FuelConsumptionReportPage = () => {
                     const vId = r.vehicle_id || `row-${idx}`;
                     const isExpanded = selectedVehicle !== 'ALL' || Boolean(expandedVehicles[vId]);
                     const isLoadingDays = Boolean(loadingBreakdowns[vId]);
-                    const dayRows = dailyBreakdowns[`${vId}|${startDate}|${endDate}`] || [];
+                    const dayRows = dailyBreakdowns[`${vId}|${startDate}|${endDate}|${selectedSensor}`] || [];
                     const isActive = (parseFloat(r.consumption) || 0) > 0 || (parseFloat(r.distance_travelled) || 0) > 0;
                     return (
                       <React.Fragment key={vId}>
