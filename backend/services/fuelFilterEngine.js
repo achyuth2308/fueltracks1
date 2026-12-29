@@ -219,16 +219,31 @@ function processVehicleFuelHistory(points, vehicle) {
   const graphFuels = graphPoints.map(pt => pt.fuel != null ? calibrateFuelValue(pt.fuel, pt.device_time, vehicle, preCalHasRawAdc) : null);
   const graph = computeFuelGraph(graphPoints, graphFuels, { tankCapacity, refuelThreshold, theftThreshold, minCalibratedLtr });
   const { normalizedFuels } = graph;
+  const hasValidCoords = (p) => {
+    if (!p) return false;
+    const la = parseFloat(p.lat);
+    const ln = parseFloat(p.lng);
+    return Number.isFinite(la) && Number.isFinite(ln) && (Math.abs(la) > 0.001 || Math.abs(ln) > 0.001);
+  };
   const describe = (ev) => {
     const startPt = graphPoints[ev.startIdx];
     const endPt = graphPoints[ev.endIdx];
     const on = (p) => p.ignition === 1 || p.ignition === true || p.ignition === 'true';
+    let locPt = hasValidCoords(startPt) ? startPt : null;
+    if (!locPt) {
+      for (let idx = ev.startIdx + 1; idx <= ev.endIdx; idx++) {
+        if (hasValidCoords(graphPoints[idx])) {
+          locPt = graphPoints[idx];
+          break;
+        }
+      }
+    }
     return {
       ...ev,
       startTime: startPt.device_time,
       endTime: endPt.device_time,
-      lat: endPt.lat || startPt.lat || null,
-      lng: endPt.lng || startPt.lng || null,
+      lat: locPt ? locPt.lat : (startPt.lat || endPt.lat || null),
+      lng: locPt ? locPt.lng : (startPt.lng || endPt.lng || null),
       odometer: endPt.odometer ?? startPt.odometer ?? null,
       engineOn: on(startPt) || on(endPt)
     };

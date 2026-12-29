@@ -938,11 +938,26 @@ export default function FuelAnalyticsPage() {
     const dropPointsMap = new Map();
     const refuelIntervalMap = new Map();
     const dropIntervalMap = new Map();
+    const hasValidCoords = (p) => {
+      if (!p) return false;
+      const la = parseFloat(p.lat);
+      const ln = parseFloat(p.lng);
+      return Number.isFinite(la) && Number.isFinite(ln) && (Math.abs(la) > 0.001 || Math.abs(ln) > 0.001);
+    };
     const describe = (ev) => {
       const startPt = sorted[ev.startIdx];
       const endPt = sorted[ev.endIdx];
-      const lat = endPt.lat || startPt.lat || null;
-      const lng = endPt.lng || startPt.lng || null;
+      let locPt = hasValidCoords(startPt) ? startPt : null;
+      if (!locPt) {
+        for (let idx = ev.startIdx + 1; idx <= ev.endIdx; idx++) {
+          if (hasValidCoords(sorted[idx])) {
+            locPt = sorted[idx];
+            break;
+          }
+        }
+      }
+      const lat = locPt ? locPt.lat : (startPt.lat || endPt.lat || null);
+      const lng = locPt ? locPt.lng : (startPt.lng || endPt.lng || null);
       return {
         ...ev,
         startTime: formatIST(startPt.device_time),
@@ -959,7 +974,7 @@ export default function FuelAnalyticsPage() {
         level: ev.endFuel,
         odo: endPt.odometer != null ? Math.round(Number(endPt.odometer)) : (startPt.odometer != null ? Math.round(Number(startPt.odometer)) : (selectedVehicle?.odometer ? Math.round(selectedVehicle.odometer) : '—')),
         speed: Math.round(parseFloat(startPt.speed) || 0),
-        address: endPt.address || startPt.address || (lat && lng ? `${Number(lat).toFixed(4)}, ${Number(lng).toFixed(4)}` : 'Captured Location'),
+        address: locPt?.address || startPt.address || endPt.address || (lat && lng ? `${Number(lat).toFixed(4)}, ${Number(lng).toFixed(4)}` : 'Captured Location'),
         lat,
         lng
       };
