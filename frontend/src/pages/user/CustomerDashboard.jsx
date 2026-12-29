@@ -761,6 +761,22 @@ const CustomerDashboard = ({ setAppVehicles }) => {
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px', overflowX: 'auto', maxWidth: '100%', paddingBottom: '2px', WebkitOverflowScrolling: 'touch' }}>
+          {/* All Vehicles pill (left of Running) */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexShrink: 0 }}>
+            <StatusPill
+              label="All"
+              count={vehicles.length}
+              color="#0284c7"
+              textColor="#0369a1"
+              active={statusFilter === null && !currentSelected && !selectedGroupId}
+              onClick={() => {
+                setStatusFilter(null);
+                setSelectedVehicle(null);
+                setSelectedGroupId(null);
+                setExpiredModalVehicle(null);
+              }}
+            />
+          </div>
 
           {/* Status filter pills */}
           {['running', 'idle', 'parked', 'offline', 'unreachable'].map(s => (

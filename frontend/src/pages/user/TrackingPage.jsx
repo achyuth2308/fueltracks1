@@ -358,6 +358,12 @@ const TrackingPage = ({ setAppVehicles }) => {
   };
 
   const handleStatusFilterClick = (filterType) => {
+    if (filterType === 'all') {
+      setStatusFilter(null);
+      setSelectedVehicles([]);
+      setExpiredModalVehicle(null);
+      return;
+    }
     setStatusFilter(prev => prev === filterType ? null : filterType);
   };
 
@@ -1058,13 +1064,16 @@ const TrackingPage = ({ setAppVehicles }) => {
           display: 'flex', gap: '6px', maxWidth: 'calc(100vw - 24px)', overflowX: 'auto', WebkitOverflowScrolling: 'touch', paddingBottom: '2px'
         }}>
           {[
+            { type: 'all', label: 'All', count: metrics.total, color: '#0284c7', border: '#38bdf8', textColor: '#0369a1', tint: 'rgba(240, 249, 255, 0.92)' },
             { type: 'running', label: 'Running', count: metrics.running, color: '#10b981', border: '#34d399', textColor: '#047857', tint: 'rgba(236, 253, 245, 0.92)' },
             { type: 'idle', label: 'Idle', count: metrics.idle, color: '#eab308', border: '#facc15', textColor: '#a16207', tint: 'rgba(254, 252, 232, 0.94)' },
             { type: 'parked', label: 'Parked', count: metrics.parked, color: '#64748b', border: '#94a3b8', textColor: '#334155', tint: 'rgba(248, 250, 252, 0.92)' },
             { type: 'offline', label: 'No Data', count: metrics.noData, color: '#ef4444', border: '#f87171', textColor: '#b91c1c', tint: 'rgba(254, 242, 242, 0.92)' },
             { type: 'unreachable', label: 'Unreachable', count: metrics.unreachable, color: '#8b5cf6', border: '#a78bfa', textColor: '#6d28d9', tint: 'rgba(245, 243, 255, 0.92)' },
           ].map(pill => {
-            const isActive = statusFilter === pill.type;
+            const isActive = pill.type === 'all'
+              ? (statusFilter === null && currentSelectedVehicles.length === 0)
+              : statusFilter === pill.type;
             return (
               <button
                 key={pill.type}
