@@ -25,6 +25,7 @@ const FuelEventAggregator = require('../services/fuelEventAggregator');
 const theftHold = require('../services/theftHold');
 const manualFuelService = require('../modules/fuel/services/manualFuelService');
 const { isVehicleLicenseExpired } = require('../utils/licenseExpiry');
+const { resolvePacketIgnition } = require('../utils/ignitionState');
 let subscriber = null;
 
 // Bounded global queue for distance recomputes (concurrency 2, max 1000)
@@ -392,122 +393,20 @@ async function start(io, options = {}) {
         try { prevState = JSON.parse(prevStateRaw); } catch (e) { }
       }
 
-      // 1b. Compute raw Engine ON state based on admin-configured preference
-      const engineOnPref = vehicle.metadata?.engineOnStatus || vehicle.metadata?.engineOn || 'Ignition';
-      const batteryThresh = parseFloat(vehicle.metadata?.vehicleVoltage || vehicle.metadata?.batteryVoltage) || 13.2;
-      // NOTE: isMoving is used ONLY for status (Moving/Idle/Parked), NOT to override the ignition wire.
-      // GPS speed can read 5-15 km/h on a parked vehicle due to satellite drift.
-      // Forcing rawIgnition=true from GPS speed causes false "Engine ON" alerts when the key is out.
-      const isMoving = speed != null && parseFloat(speed) > 5.0;
-      let rawIgnition = ignition;
+      // 1b-1d. Compute raw and debounced Engine ON state (isolated for buffered vs live packets)
+      const {
+        isLivePacket,
+        rawIgnition,
+        finalIgnition,
+        ignitionOffPendingSince,
+        ignitionEvidenceAt,
+        ignitionSource
+      } = resolvePacketIgnition({ vehicle, data, prevState });
 
-      // REMOVED: the old `if (isMoving) { rawIgnition = true; }` block.
-      // The ignition wire is authoritative. GPS speed must NEVER override it.
-      // If a device sends speed > 0 with ignition=false, trust ignition=false (parked, GPS drift).
-      if (engineOnPref === 'Voltage+Ignition') {
-        // If voltage is null/unavailable (e.g. PN02 boot packet with 0xFF bytes),
-        // fall back to ignition signal alone rather than blocking it
-        if (voltage != null && !isNaN(voltage)) {
-          rawIgnition = ignition === true && voltage >= batteryThresh;
-        } else {
-          rawIgnition = ignition === true;
-        }
-      } else if (engineOnPref === 'Voltage') {
-        if (voltage != null && !isNaN(voltage)) {
-          rawIgnition = voltage >= batteryThresh;
-        } else {
-          rawIgnition = ignition === true; // Fallback when voltage unavailable
-        }
-      } else if (engineOnPref === 'Digital Input 1') {
-        rawIgnition = data.din1 === true;
-      } else {
-        rawIgnition = ignition === true;
+      if (isLivePacket) {
+        const stableIgnKey = `vehicle:stable_ignition:${vehicleId}`;
+        await redis.set(stableIgnKey, finalIgnition ? '1' : '0', 'EX', 86400 * 7);
       }
-
-      // ── Ignition evidence freshness ──────────────────────────────────────
-      // Only an explicit ACC/ignition bit from the device (non-heartbeat,
-      // non-inferred) counts as fresh evidence. Speed-inferred ignition
-      // (publisher fallback for broken ACC wires) and preserved state must
-      // age out after IGNITION_EVIDENCE_TTL_MS so devices with dead/missing
-      // ACC wires cannot stay "ON" forever (stuck Moving/Idle while parked).
-      const IGNITION_EVIDENCE_TTL_MS = 30 * 60 * 1000;
-      const lastIgnEvidenceMs = prevState && prevState.ignitionEvidenceAt
-        ? new Date(prevState.ignitionEvidenceAt).getTime() : null;
-      const hasFreshIgnEvidence = lastIgnEvidenceMs != null && !isNaN(lastIgnEvidenceMs)
-        && (Date.now() - lastIgnEvidenceMs) < IGNITION_EVIDENCE_TTL_MS;
-      let ignitionEvidenceAt = prevState && prevState.ignitionEvidenceAt
-        ? prevState.ignitionEvidenceAt : null;
-      let ignitionSource = 'none';
-      if (typeof ignition === 'boolean' && !data.isHeartbeat && data.ignitionInferred !== true) {
-        ignitionEvidenceAt = new Date().toISOString();
-        ignitionSource = engineOnPref === 'Voltage' ? 'voltage'
-          : engineOnPref === 'Voltage+Ignition' ? 'acc+voltage'
-          : engineOnPref === 'Digital Input 1' ? 'digital-input' : 'acc';
-      } else if (data.ignitionInferred === true) {
-        ignitionSource = 'inferred-speed';
-      }
-
-      // Heartbeat Keep-Alive Guard:
-      // Heartbeats (0x13) only report internal battery & GSM keepalive, NOT the vehicle's ACC engine wire.
-      // A heartbeat packet must NEVER override an active Idle vehicle (ignition: true) to Parked (ignition: false).
-      // The heartbeat payload echoes prevState.ignition back, so it carries NO new ACC evidence:
-      // preserve prior state only while evidence is fresh; stale evidence + heartbeat-only
-      // stream means the device is parked/asleep — stop trusting the dead ACC state.
-      // EXCEPTION: some protocols (EC08 termInfo.acc) DO report real ACC in heartbeats —
-      // heartbeatIgnitionReported=true means the device itself said ON/OFF, so we trust it
-      // and let the normal OFF-hold debounce handle flapping. Never override real ACC data.
-      if (data.isHeartbeat && data.heartbeatIgnitionReported !== true && prevState && prevState.ignition === true) {
-        if (hasFreshIgnEvidence) {
-          rawIgnition = true;
-          if (ignitionSource === 'none') ignitionSource = 'heartbeat-preserved';
-        } else {
-          rawIgnition = false;
-          ignitionSource = 'stale-evidence-off';
-        }
-      }
-
-      // Clone Tracker Guard (e.g. EC33/EC08 — parser returns ignition: null):
-      // If packet has null/undefined ignition:
-      //   - fresh ACC evidence  → preserve confirmed prior ignition state
-      //   - stale evidence      → infer from motion (speed>5) or charging voltage
-      //     instead of trusting a possibly-dead ignition wire indefinitely.
-      if (ignition == null && !data.isHeartbeat && prevState && prevState.ignition !== undefined) {
-        if (hasFreshIgnEvidence) {
-          rawIgnition = prevState.ignition;
-          ignitionSource = 'preserved';
-        } else {
-          const inferredOn = (speed != null && parseFloat(speed) > 5)
-            || (voltage != null && !isNaN(voltage) && voltage >= batteryThresh);
-          rawIgnition = inferredOn;
-          ignitionSource = inferredOn ? 'inferred-speed/voltage' : 'stale-evidence-off';
-        }
-      }
-
-      // 1c. Direct Real-Time Engine State (No false fallback to parked)
-      // When device sends ignition ON, vehicle immediately transitions to ON (Idle if stopped, Moving if speed > 2).
-      let finalIgnition = rawIgnition;
-
-      // 1d. Ignition-OFF hold (anti-flap debounce):
-      // Some devices (EC08 clones, GNSS speed quantization) emit intermittent
-      // ignition=false / speed=0 packets while the engine is still ON.
-      // OFF must persist for IGNITION_OFF_HOLD_MS before it is accepted;
-      // any ON packet resets the pending marker automatically.
-      const IGNITION_OFF_HOLD_MS = 45000;
-      let ignitionOffPendingSince = null;
-      if (rawIgnition === false && prevState && prevState.ignition === true) {
-        const pendingRaw = prevState.ignitionOffPendingSince;
-        const pendingMs = pendingRaw ? new Date(pendingRaw).getTime() : null;
-        const pendingValid = pendingMs != null && !isNaN(pendingMs);
-        if (pendingValid && (Date.now() - pendingMs) >= IGNITION_OFF_HOLD_MS) {
-          finalIgnition = false; // sustained OFF — accept
-        } else {
-          finalIgnition = true;  // inside grace window — keep previous ON
-          ignitionOffPendingSince = pendingValid ? pendingRaw : new Date().toISOString();
-        }
-      }
-
-      const stableIgnKey = `vehicle:stable_ignition:${vehicleId}`;
-      await redis.set(stableIgnKey, finalIgnition ? '1' : '0', 'EX', 86400 * 7);
 
       // ============================================================
       // 2a. VALIDATE DEVICE TIMESTAMP & GPS JUMPS
@@ -567,8 +466,10 @@ async function start(io, options = {}) {
 
         if (!isValidPoint) {
           console.warn(`[GPS-REJECT] IMEI ${imei}: ${rejectReason}. Dropped from live tracking & DB.`);
-          // Keep device online in DB even if GPS is drifting or resetting
-          await GpsModel.updateLatestState({ vehicleId, ignition: finalIgnition, voltage, battery: battery != null ? Math.round(battery) : null });
+          // Keep device online in DB only when the rejected packet is live
+          if (isLivePacket) {
+            await GpsModel.updateLatestState({ vehicleId, ignition: finalIgnition, voltage, battery: battery != null ? Math.round(battery) : null });
+          }
           return;
         }
       }
