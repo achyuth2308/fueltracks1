@@ -60,4 +60,81 @@ describe('computeFuelGraph full-tank refill vs clamp spike guard', () => {
     assert.strictEqual(graph.refuels.length, 0);
     assert.ok(graph.filteredFuels.every(v => v <= 105), 'filteredFuels should stay near 100 on short clamp spike');
   });
+
+  test('rejects false refill when vehicle drives away at 56 km/h after brief stop (18.6 L over 10 min)', () => {
+    const series = [
+      { fuel: 15.3, speed: 0 },
+      { fuel: 15.3, speed: 0 },
+      { fuel: 15.3, speed: 0 },
+      { fuel: 18.0, speed: 0 },   // brief stop triggers diff >= 2
+      { fuel: 22.0, speed: 56 },  // vehicle immediately drives off at 56 km/h
+      { fuel: 26.0, speed: 56 },
+      { fuel: 29.6, speed: 56 },
+      { fuel: 31.5, speed: 45 },
+      { fuel: 32.5, speed: 0 },   // brief slowdown does not reset moving timer
+      { fuel: 33.9, speed: 30 },
+      { fuel: 33.9, speed: 40 },
+      { fuel: 33.9, speed: 45 },
+      { fuel: 33.5, speed: 50 },
+      { fuel: 33.0, speed: 50 },
+      { fuel: 32.5, speed: 50 },
+    ];
+    const pts = makePoints('2026-12-19T00:28:42Z', 60, series);
+    const raw = series.map(s => s.fuel);
+    const graph = computeFuelGraph(pts, raw, {
+      tankCapacity: 391,
+      refuelThreshold: 9,
+      theftThreshold: 5,
+      minCalibratedLtr: 0
+    });
+
+    assert.strictEqual(graph.refuels.length, 0);
+  });
+
+  test('rejects false refill when stationary rise is below threshold (9.8 L < 11 L) before driving at 55-60 km/h', () => {
+    const series = [
+      { fuel: 12.9, speed: 0 },
+      { fuel: 12.9, speed: 0 },
+      { fuel: 12.9, speed: 0 },
+      { fuel: 16.0, speed: 0 },
+      { fuel: 19.5, speed: 0 },
+      { fuel: 22.7, speed: 0 },   // +9.8 L stationary (< 11 L effectiveRefuelThreshold)
+      { fuel: 25.5, speed: 34 },  // drives off before crossing threshold
+      { fuel: 28.5, speed: 55 },
+      { fuel: 31.0, speed: 60 },
+      { fuel: 32.5, speed: 50 },
+      { fuel: 32.5, speed: 0 },
+      { fuel: 32.5, speed: 0 },
+      { fuel: 32.5, speed: 0 },
+      { fuel: 32.5, speed: 0 },
+    ];
+    const pts = makePoints('2026-12-19T00:27:00Z', 30, series);
+    const raw = series.map(s => s.fuel);
+    const graph = computeFuelGraph(pts, raw, {
+      tankCapacity: 372,
+      refuelThreshold: 9,
+      theftThreshold: 5,
+      minCalibratedLtr: 0
+    });
+
+    assert.strictEqual(graph.refuels.length, 0);
+  });
+
+  test('ignores 1.24 L sensor dropouts in 410 L tank when fuel is ~100 L (<35% tank) without false refill', () => {
+    const raw = [
+      103.9, 103.9, 103.9, 1.24, 103.9, 1.24,
+      103.9, 103.9, 1.24, 98.9, 1.24, 103.9,
+      103.9, 103.9, 103.9, 103.9
+    ];
+    const pts = makePoints('2026-12-23T02:35:00Z', 20, raw);
+    const graph = computeFuelGraph(pts, raw, {
+      tankCapacity: 410,
+      refuelThreshold: 9,
+      theftThreshold: 5,
+      minCalibratedLtr: 0
+    });
+
+    assert.strictEqual(graph.refuels.length, 0);
+    assert.ok(graph.filteredFuels.every(v => v >= 95), 'filteredFuels should stay near 100 L despite 1.24 L dropouts');
+  });
 });

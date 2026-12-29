@@ -18,10 +18,25 @@ export function computeFuelGraph(sorted, rawFuels, { tankCapacity, refuelThresho
     if (firstValidRaw != null) {
       lastEma = firstValidRaw;
     }
+    const floorCutoff = (minCalibratedLtr || 0) + 5;
+    const isTransientFloorDrop = (idx) => {
+      const v = rawFuels[idx];
+      if (v == null || lastEma == null) return false;
+      if (v > floorCutoff || (lastEma - v) < Math.max(15, cap * 0.10)) return false;
+      let lowCount = 0;
+      let totalChecked = 0;
+      for (let k = idx + 1; k < sorted.length && totalChecked < 6; k++) {
+        if (rawFuels[k] == null) continue;
+        totalChecked++;
+        if (rawFuels[k] <= floorCutoff + 5) lowCount++;
+      }
+      return totalChecked < 4 || lowCount < 4;
+    };
+
     for (let i = 0; i < sorted.length; i++) {
       const windowVals = [];
       for (let w = Math.max(0, i - 2); w <= Math.min(sorted.length - 1, i + 2); w++) {
-        if (rawFuels[w] != null) windowVals.push(rawFuels[w]);
+        if (rawFuels[w] != null && !isTransientFloorDrop(w)) windowVals.push(rawFuels[w]);
       }
       if (windowVals.length > 0) {
         windowVals.sort((a, b) => a - b);
@@ -51,9 +66,9 @@ export function computeFuelGraph(sorted, rawFuels, { tankCapacity, refuelThresho
         } else if (spd <= 6.0) {
           // Stationary at bunk or parked: no road slosh waves.
           // Disconnect cliff drop guard:
-          // A stationary vehicle CANNOT drop > 35% of tank capacity in one step straight down to the calibration floor (<= minCalibratedLtr + 5).
+          // A stationary vehicle CANNOT drop >= max(15 L, 10% tank) straight down to the calibration floor (<= minCalibratedLtr + 5).
           // If median suddenly collapses while previous fuel was high, it is a disconnected sensor! Hold lastEma!
-          const isSuddenCollapse = (lastEma - median) > (tankCapacity * 0.35) && median <= (minCalibratedLtr + 5);
+          const isSuddenCollapse = (lastEma - median) >= Math.max(15, cap * 0.10) && median <= floorCutoff;
 
           if (isSuddenCollapse || isGlitchSpike) {
             // Sensor disconnect or clamp glitch artifact: hold lastEma
@@ -63,8 +78,8 @@ export function computeFuelGraph(sorted, rawFuels, { tankCapacity, refuelThresho
             lastEma = (0.5 * median) + (0.5 * lastEma);
           }
         } else {
-          // Moving on road: guard against 0L disconnects & transient upward spikes, otherwise heavy EMA rejects slosh
-          const isMovingCollapse = (lastEma - median) > (tankCapacity * 0.35) && median <= (minCalibratedLtr + 1);
+          // Moving on road: guard against low-floor disconnects & transient upward spikes, otherwise heavy EMA rejects slosh
+          const isMovingCollapse = (lastEma - median) >= Math.max(15, cap * 0.10) && median <= floorCutoff;
           if (!isMovingCollapse && !isGlitchSpike) {
             lastEma = (0.25 * median) + (0.75 * lastEma);
           }
@@ -200,9 +215,12 @@ export function computeFuelGraph(sorted, rawFuels, { tankCapacity, refuelThresho
           const tStart = new Date(pt.device_time).getTime();
           let maxRampVal = fVal;
           let maxRampIdx = i;
+          let stationaryMaxVal = fVal;
           let k = i + 1;
 
-          let firstMoveTime = null;
+          let movingMs = 0;
+          let prevLoopTime = tStart;
+          let hasDeparted = false;
 
           while (k < sorted.length) {
             const nextPt = sorted[k];
@@ -213,33 +231,42 @@ export function computeFuelGraph(sorted, rawFuels, { tankCapacity, refuelThresho
             if ((nextTime - tStart) > 60 * 60 * 1000) break;
 
             const nextF = filteredFuels[k];
+            const stepDt = Math.max(0, nextTime - prevLoopTime);
+            prevLoopTime = nextTime;
 
-            // Vehicle moved: allow up to 6 minutes of post-departure settling
+            // Vehicle moved: allow up to 3 minutes cumulative post-departure settling
             // while the fuel curve is still rising (catches foam/EMA lag after leaving pump).
+            // Never reset movingMs on brief slowdowns, so stop-and-go driving can't extend a ramp.
             if (nextSpd > 6.0) {
-              if (firstMoveTime === null) firstMoveTime = nextTime;
-              if ((nextTime - firstMoveTime) > 6 * 60 * 1000) break;
+              hasDeparted = true;
+              movingMs += stepDt;
+              if (movingMs > 3 * 60 * 1000) break;
               if (nextF == null || nextF < maxRampVal) break;
-            } else {
-              firstMoveTime = null;
             }
 
             if (nextF != null && nextF > maxRampVal) {
               maxRampVal = nextF;
               maxRampIdx = k;
+              if (!hasDeparted && nextF > stationaryMaxVal) {
+                stationaryMaxVal = nextF;
+              }
             }
             k++;
           }
 
           const cumRise = maxRampVal - currentNormalized;
+          const stationaryRise = stationaryMaxVal - currentNormalized;
           const tEnd = new Date(sorted[maxRampIdx].device_time).getTime();
           const durMin = Math.max(1, Math.round((tEnd - tStart) / 60000));
 
           // 4-5 CONSECUTIVE PACKETS VERIFICATION:
           // Strictly observe 4 to 5 consecutive packets instead of elapsed seconds.
           // This eliminates discrepancies between raw and downsampled telematics packets.
-          // Step-rate qualification: reject slow >10 min creeps (< 2.5 L/min) that are thermal/tilt drift.
-          if (cumRise >= effectiveRefuelThreshold && !(durMin > 10 && (cumRise / durMin) < 2.5)) {
+          // Step-rate qualification: reject slow >=8 min creeps (< 2.5 L/min) that are thermal/tilt drift.
+          // Departure guard: if the vehicle moved before gaining at least effectiveRefuelThreshold while stopped,
+          // the rise crossed the threshold while driving (slosh/tilt), not at a fuel bunk.
+          const departedTooEarly = hasDeparted && stationaryRise < effectiveRefuelThreshold;
+          if (cumRise >= effectiveRefuelThreshold && !departedTooEarly && !(durMin >= 8 && (cumRise / durMin) < 2.5)) {
             let isStable = true;
             let stableCount = 0;
             const lookAhead = Math.min(sorted.length, maxRampIdx + 6);
@@ -421,7 +448,8 @@ export function computeFuelGraph(sorted, rawFuels, { tankCapacity, refuelThresho
                 stableCount++;
               }
 
-              const minRequired = Math.min(4, sorted.length - 1 - minRampIdx);
+              const reqPts = (cumDrop >= Math.max(effectiveTheftThreshold, 20) && isConfirmedTheft) ? 2 : 4;
+              const minRequired = Math.min(reqPts, sorted.length - 1 - minRampIdx);
               if (isStable && stableCount >= minRequired) {
                 rampHandled = true;
                 const dropLiters = Math.round(cumDrop * 10) / 10;
