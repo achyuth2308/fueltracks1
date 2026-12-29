@@ -1023,7 +1023,7 @@ class ReportRepository {
   async getGpsPointsForVehicles(vehicleIds, startDate, endDate) {
     if (!vehicleIds || vehicleIds.length === 0) return {};
     const map = {};
-    const maxPoints = 500;
+    const maxPoints = 5000;
     const spanMs = Math.max(0, new Date(endDate).getTime() - new Date(startDate).getTime());
     const useBucketSampling = spanMs > 2 * 86400000;
     const shortRangeQuery = `
@@ -1056,7 +1056,7 @@ class ReportRepository {
         SELECT
           s_ts,
           e_ts,
-          GREATEST(120, CEIL(EXTRACT(EPOCH FROM (e_ts - s_ts)) / 480.0))::int AS step_sec
+          GREATEST(20, CEIL(EXTRACT(EPOCH FROM (e_ts - s_ts)) / 4800.0))::int AS step_sec
         FROM bounds
         WHERE s_ts IS NOT NULL AND e_ts IS NOT NULL
       ),
