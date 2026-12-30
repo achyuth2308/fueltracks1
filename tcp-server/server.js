@@ -97,6 +97,7 @@ const { initB20Server } = require('./b20ServerHandler');
 
 // ZX303 Pet Tracker isolated server handler
 const { initPetTrackerServer } = require('./petTrackerServerHandler');
+const { buildCommand: buildPetTrackerCommand } = require('./parser/petTrackerParser');
 
 // Track connected devices
 const connectedDevices = new Map(); // imei → { socket, clientId, protocolName, lastPacket }
@@ -174,6 +175,11 @@ const commandAdapters = {
     // APMK uses standard AIS140 V2 relay commands
     immobilize: () => 'STOPELEC1\r\n',
     mobilize:   () => 'STARTELEC1\r\n',
+  },
+  PET_TRACKER: {
+    // GT06 V3.0.17 binary 0x80 — handled via buildPetTrackerCommand() in dispatchCommand()
+    immobilize: () => '__PET_TRACKER_BINARY__',
+    mobilize:   () => '__PET_TRACKER_BINARY__',
   },
 };
 
@@ -1543,6 +1549,12 @@ async function dispatchCommand(imei, action, proto, socket, overrideCommand = nu
     const seqForCmd   = voltyFuelNextSeq(imei);
     rawRepresentation = `[VOLTYFUEL 0x40] ${relayCmdStr} (seq=${seqForCmd})`;
     sendBuffer = buildVoltyFuelCommandFrame(imei, seqForCmd, relayCmdStr);
+  } else if (proto === 'PET_TRACKER') {
+    // GT06 V3.0.17 Protocol 0x80 binary command frame (e.g., RELAY,1#, MONITOR#, SOS,A,<phone>#)
+    const cmdText = overrideCommand || (isImmobilize ? 'RELAY,1#' : 'RELAY,0#');
+    const serial = Math.floor(Math.random() * 65535) + 1;
+    rawRepresentation = `[PET_TRACKER 0x80] ${cmdText}`;
+    sendBuffer = buildPetTrackerCommand(cmdText, serial, 1, 0x0002);
   } else {
     rawRepresentation = cmdStr.trim();
     sendBuffer = Buffer.from(cmdStr, 'ascii');

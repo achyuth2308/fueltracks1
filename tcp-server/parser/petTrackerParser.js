@@ -1,62 +1,115 @@
 // ============================================================
-// ZHONGXUN TOPIN ZX303 PET TRACKER BINARY PROTOCOL PARSER
-// Protocol Spec: pet_tracker_protocol_zx303.md
+// GT06 V3.0.17 BINARY PROTOCOL PARSER (Hosted on Pet Tracker Port 5014)
+// Protocol Spec: GT06 Vehicle Terminal Communication Protocol (V3.0.17)
 // Dedicated Port: PET_TRACKER_TCP_PORT (default 5014)
 //
-// Framing:
-//   [0x78 0x78] [LengthOrWifiCount: 1B] [Proto: 1B] [Payload: N bytes] [0x0D 0x0A]
+// Framing (0x78 0x78):
+//   [0x78 0x78] [Length: 1B] [Proto: 1B] [InfoContent: N bytes]
+//   [SerialNumber: 2B] [CRC-ITU: 2B] [0x0D 0x0A]
+//   where Length = 5 + N (Proto + InfoContent + SerialNumber + CRC)
 //
 // Supported Protocol Numbers:
-//   0x01 - Login (8-byte BCD IMEI + 1B SW version)
-//   0x08 - Heartbeat keep-alive
-//   0x10 - GPS Positioning (binary datetime, lat/lng * 30000', speed, status/course)
-//   0x11 - Offline (stored) GPS Positioning, same layout as 0x10
-//   0x13 - Status / Battery (4B spec & 7B extended firmware formats)
-//   0x14 - Device Hibernation / Sleep notification
-//   0x17 - Offline Wi-Fi + LBS positioning (byte[2] = wifiCount)
-//   0x30 - Time synchronization request
-//   0x56 - Collar removal / wear alarm
-//   0x57 - Settings sync request
-//   0x69 - Online Wi-Fi + LBS positioning (byte[2] = wifiCount)
-//   0x81 - Charge complete
-//   0x82 - Charging connected
-//   0x83 - Charge disconnected
-//   0x86 - Overspeed alarm
-//   0x94 - Vibration alarm
-//   0x98 - SMS upload interval sync
-//   0x99 - SOS alarm
+//   0x01 - Login Information (Terminal -> Server, ACK required)
+//   0x22 - Location Data: GPS + LBS + ACC + Mode (Terminal -> Server)
+//   0x26 - Alarm Data: GPS + LBS + Status + Alarm (Terminal -> Server, ACK required)
+//   0x13 - Heartbeat / Status Information (Terminal -> Server, ACK required)
+//   0x15 - String Information / Command Response (Terminal -> Server)
+//   0x80 - Command Information (Server -> Terminal)
 // ============================================================
 
 'use strict';
 
 const START_BYTE_1 = 0x78;
 const START_BYTE_2 = 0x78;
-const ALT_START_BYTE_1 = 0x87; // Spec doc typo in 0x82/0x83 examples (8778 01 82/83 0D0A)
 const STOP_BYTE_1 = 0x0D;
 const STOP_BYTE_2 = 0x0A;
 
 const PROTO_LOGIN = 0x01;
-const PROTO_HEARTBEAT = 0x08;
-const PROTO_GPS = 0x10;
-const PROTO_GPS_OFFLINE = 0x11;
-const PROTO_STATUS = 0x13;
-const PROTO_HIBERNATE = 0x14;
-const PROTO_OFFLINE_WIFI_LBS = 0x17;
-const PROTO_TIME_SYNC = 0x30;
-const PROTO_OFF_ALARM = 0x56;
-const PROTO_SETTINGS_SYNC = 0x57;
-const PROTO_WIFI_LBS = 0x69;
-const PROTO_CHARGE_COMPLETE = 0x81;
-const PROTO_CHARGE_CONNECTED = 0x82;
-const PROTO_CHARGE_DISCONNECTED = 0x83;
-const PROTO_OVERSPEED_ALARM = 0x86;
-const PROTO_VIBRATION_ALARM = 0x94;
-const PROTO_INTERVAL_SYNC = 0x98;
-const PROTO_SOS_ALARM = 0x99;
+const PROTO_HEARTBEAT = 0x13;
+const PROTO_STRING_INFO = 0x15;
+const PROTO_LOCATION = 0x22;
+const PROTO_ALARM = 0x26;
+const PROTO_SERVER_CMD = 0x80;
+
+// CRC-ITU lookup table from GT06 V3.0.17 Appendix A
+const CRC_TAB_16 = [
+  0x0000, 0x1189, 0x2312, 0x329B, 0x4624, 0x57AD, 0x6536, 0x74BF,
+  0x8C48, 0x9DC1, 0xAF5A, 0xBED3, 0xCA6C, 0xDBE5, 0xE97E, 0xF8F7,
+  0x1081, 0x0108, 0x3393, 0x221A, 0x56A5, 0x472C, 0x75B7, 0x643E,
+  0x9CC9, 0x8D40, 0xBFDB, 0xAE52, 0xDAED, 0xCB64, 0xF9FF, 0xE876,
+  0x2102, 0x308B, 0x0210, 0x1399, 0x6726, 0x76AF, 0x4434, 0x55BD,
+  0xAD4A, 0xBCC3, 0x8E58, 0x9FD1, 0xEB6E, 0xFAE7, 0xC87C, 0xD9F5,
+  0x3183, 0x200A, 0x1291, 0x0318, 0x77A7, 0x662E, 0x54B5, 0x453C,
+  0xBDCB, 0xAC42, 0x9ED9, 0x8F50, 0xFBEF, 0xEA66, 0xD8FD, 0xC974,
+  0x4204, 0x538D, 0x6116, 0x709F, 0x0420, 0x15A9, 0x2732, 0x36BB,
+  0xCE4C, 0xDFC5, 0xED5E, 0xFCD7, 0x8868, 0x99E1, 0xAB7A, 0xBAF3,
+  0x5285, 0x430C, 0x7197, 0x601E, 0x14A1, 0x0528, 0x37B3, 0x263A,
+  0xDECD, 0xCF44, 0xFDDF, 0xEC56, 0x98E9, 0x8960, 0xBBFB, 0xAA72,
+  0x6306, 0x728F, 0x4014, 0x519D, 0x2522, 0x34AB, 0x0630, 0x17B9,
+  0xEF4E, 0xFEC7, 0xCC5C, 0xDDD5, 0xA96A, 0xB8E3, 0x8A78, 0x9BF1,
+  0x7387, 0x620E, 0x5095, 0x411C, 0x35A3, 0x242A, 0x16B1, 0x0738,
+  0xFFCF, 0xEE46, 0xDCDD, 0xCD54, 0xB9EB, 0xA862, 0x9AF9, 0x8B70,
+  0x8408, 0x9581, 0xA71A, 0xB693, 0xC22C, 0xD3A5, 0xE13E, 0xF0B7,
+  0x0840, 0x19C9, 0x2B52, 0x3ADB, 0x4E64, 0x5FED, 0x6D76, 0x7CFF,
+  0x9489, 0x8500, 0xB79B, 0xA612, 0xD2AD, 0xC324, 0xF1BF, 0xE036,
+  0x18C1, 0x0948, 0x3BD3, 0x2A5A, 0x5EE5, 0x4F6C, 0x7DF7, 0x6C7E,
+  0xA50A, 0xB483, 0x8618, 0x9791, 0xE32E, 0xF2A7, 0xC03C, 0xD1B5,
+  0x2942, 0x38CB, 0x0A50, 0x1BD9, 0x6F66, 0x7EEF, 0x4C74, 0x5DFD,
+  0xB58B, 0xA402, 0x9699, 0x8710, 0xF3AF, 0xE226, 0xD0BD, 0xC134,
+  0x39C3, 0x284A, 0x1AD1, 0x0B58, 0x7FE7, 0x6E6E, 0x5CF5, 0x4D7C,
+  0xC60C, 0xD785, 0xE51E, 0xF497, 0x8028, 0x91A1, 0xA33A, 0xB2B3,
+  0x4A44, 0x5BCD, 0x6956, 0x78DF, 0x0C60, 0x1DE9, 0x2F72, 0x3EFB,
+  0xD68D, 0xC704, 0xF59F, 0xE416, 0x90A9, 0x8120, 0xB3BB, 0xA232,
+  0x5AC5, 0x4B4C, 0x79D7, 0x685E, 0x1CE1, 0x0D68, 0x3FF3, 0x2E7A,
+  0xE70E, 0xF687, 0xC41C, 0xD595, 0xA12A, 0xB0A3, 0x8238, 0x93B1,
+  0x6B46, 0x7ACF, 0x4854, 0x59DD, 0x2D62, 0x3CEB, 0x0E70, 0x1FF9,
+  0xF78F, 0xE606, 0xD49D, 0xC514, 0xB1AB, 0xA022, 0x92B9, 0x8330,
+  0x7BC7, 0x6A4E, 0x58D5, 0x495C, 0x3DE3, 0x2C6A, 0x1EF1, 0x0F78,
+];
+
+/**
+ * Compute 16-bit CRC-ITU over a buffer slice (GT06 V3.0.17 Appendix A).
+ * @param {Buffer} buf
+ * @returns {number} 16-bit unsigned CRC
+ */
+function crcItu(buf) {
+  let fcs = 0xFFFF;
+  for (let i = 0; i < buf.length; i++) {
+    fcs = ((fcs >> 8) ^ CRC_TAB_16[(fcs ^ buf[i]) & 0xFF]) & 0xFFFF;
+  }
+  return (~fcs) & 0xFFFF;
+}
+
+// Alarm code map from GT06 V3.0.17 §5.3.1.16 & §5.4.1.8
+const GT06_ALARM_MAP = {
+  0x00: { type: 'normal',       text: 'Normal' },
+  0x01: { type: 'sos',          text: 'SOS Alarm' },
+  0x02: { type: 'power_cut',    text: 'Power Off Alarm' },
+  0x03: { type: 'shock',        text: 'Vibration Alarm' },
+  0x04: { type: 'geofence',     text: 'Enter Geo-fence Alarm' },
+  0x05: { type: 'geofence',     text: 'Exit Geo-fence Alarm' },
+  0x06: { type: 'overspeed',    text: 'Over Speed Alarm' },
+  0x09: { type: 'tow',          text: 'Displacement Alarm' },
+  0x0A: { type: 'general',      text: 'Pseudo Base Station / LBS Alarm' },
+  0x0C: { type: 'tamper',       text: 'Illegal Removal Alarm' },
+  0x0D: { type: 'accident',     text: 'Collision Alarm' },
+  0x0E: { type: 'ignition_on',  text: 'Illegal Starting Alarm' },
+  0x0F: { type: 'general',      text: 'Car Searching Alarm' },
+};
+
+// Terminal Info Bits 3..5 fallback alarm codes (§5.3.1.14 / §5.4.1.5)
+const TERMINAL_INFO_ALARM_MAP = {
+  0b001: { type: 'shock',     text: 'Vibration Alarm' },
+  0b010: { type: 'power_cut', text: 'Power Off Alarm' },
+  0b011: { type: 'battery',   text: 'Low Power Alarm' },
+  0b100: { type: 'sos',       text: 'SOS Alarm' },
+  0b101: { type: 'general',   text: 'Timeout / Fatigue Driving Alarm' },
+  0b110: { type: 'overspeed', text: 'Over Speed Alarm' },
+};
 
 /**
  * Decode 8-byte packed BCD buffer into a 15-digit IMEI string.
- * Spec example: 0x0123456789012345 -> "123456789012345".
+ * Spec example: 0x01 0x23 0x45 0x67 0x89 0x01 0x23 0x45 -> "123456789012345".
  */
 function parseBcdImei(buf) {
   if (!buf || buf.length !== 8) return null;
@@ -69,17 +122,7 @@ function parseBcdImei(buf) {
 }
 
 /**
- * Decode a single packed BCD byte (e.g., 0x16 -> 16).
- */
-function fromBcdByte(b) {
-  const high = (b >> 4) & 0x0F;
-  const low = b & 0x0F;
-  if (high > 9 || low > 9) return null;
-  return high * 10 + low;
-}
-
-/**
- * Parse 6-byte binary timestamp used in 0x10 GPS packets (YY MM DD hh mm ss as hex values).
+ * Parse 6-byte binary timestamp (YY MM DD hh mm ss as hex byte values, UTC).
  */
 function parseBinaryTimestamp(buf) {
   if (!buf || buf.length < 6) return null;
@@ -98,776 +141,475 @@ function parseBinaryTimestamp(buf) {
 }
 
 /**
- * Parse 6-byte BCD timestamp used in 0x69 / 0x17 Wi-Fi+LBS packets (YYMMDDHHmmss).
+ * Decode 2-byte GT06 coordinate status & course (§5.2.1.9).
  */
-function parseBcdTimestamp(buf) {
-  if (!buf || buf.length < 6) return null;
-  const yy = fromBcdByte(buf[0]);
-  const month = fromBcdByte(buf[1]);
-  const day = fromBcdByte(buf[2]);
-  const hour = fromBcdByte(buf[3]);
-  const minute = fromBcdByte(buf[4]);
-  const second = fromBcdByte(buf[5]);
-  if (yy === null || month === null || day === null || hour === null || minute === null || second === null) {
-    return null;
-  }
-  if (month < 1 || month > 12 || day < 1 || day > 31 || hour > 23 || minute > 59 || second > 59) {
-    return null;
-  }
-  const ms = Date.UTC(2000 + yy, month - 1, day, hour, minute, second);
-  const d = new Date(ms);
-  return Number.isNaN(d.getTime()) ? null : d.toISOString();
+function parseCourseStatus(byte0, byte1) {
+  const isBlindData = (byte0 & 0x20) !== 0;     // Bit5: 0 = real-time GPS, 1 = differential/stored
+  const gpsPositioned = (byte0 & 0x10) !== 0;   // Bit4: 1 = GPS positioned
+  const isWest = (byte0 & 0x08) !== 0;          // Bit3: 0 = East, 1 = West
+  const isNorth = (byte0 & 0x04) !== 0;         // Bit2: 1 = North, 0 = South
+  const course = ((byte0 & 0x03) << 8) | byte1;
+  return { isBlindData, gpsPositioned, isWest, isNorth, course };
 }
 
 /**
- * Compute expected byte length for 0x17 / 0x69 variable-length Wi-Fi + LBS packets.
- * Returns:
- *   - positive integer if full frame length is determined
- *   - -1 if buffer needs more bytes to determine length
- *   - null if structure does not match valid 0x17 / 0x69 framing
+ * Decode 1-byte Terminal Information (§5.3.1.14 / §5.4.1.5).
  */
-// Wi-Fi/LBS frames may carry one alarm byte before 0D0A (vendor protocol V1.2).
-// pos = where the LBS data ends. Returns frame length, -1 (need more bytes) or null.
-function wifiTailLength(buffer, offset, pos) {
-  const stopAt = (p) => buffer[p] === STOP_BYTE_1 && buffer[p + 1] === STOP_BYTE_2;
-  if (pos + 2 > buffer.length) return -1;
-  if (stopAt(pos)) return pos + 2 - offset;
-  if (pos + 3 > buffer.length) return -1;
-  if (stopAt(pos + 1)) return pos + 3 - offset;
-  return null;
-}
-
-function computeWifiLbsFrameLength(buffer, offset) {
-  const wifiCount = buffer[offset + 2];
-  // 2(header) + 1(wifiCount) + 1(proto) + 6(time) + wifiCount*7
-  const lbsCountPos = offset + 10 + wifiCount * 7;
-  if (lbsCountPos >= buffer.length) return -1;
-
-  // Server time-echo ACK: 7878 00 (69|17) <6B time> 0D0A (12 bytes total)
-  if (
-    wifiCount === 0 &&
-    buffer[lbsCountPos] === STOP_BYTE_1 &&
-    lbsCountPos + 1 < buffer.length &&
-    buffer[lbsCountPos + 1] === STOP_BYTE_2
-  ) {
-    return 12;
-  }
-
-  const lbsCount = buffer[lbsCountPos];
-  if (lbsCount === 0) {
-    // Check both no-MCC/MNC (direct 0D0A) and 3-byte MCC/MNC followed by 0D0A (+ optional alarm)
-    const directStop = lbsCountPos + 1;
-    if (directStop + 2 > buffer.length) return -1;
-    if (buffer[directStop] === STOP_BYTE_1 && buffer[directStop + 1] === STOP_BYTE_2) {
-      return directStop + 2 - offset;
-    }
-    return wifiTailLength(buffer, offset, lbsCountPos + 4);
-  }
-
-  // lbsCount > 0: 1(lbsCount) + 3(MCC+MNC) + lbsCount*5(LAC:2B + CellID:2B + MCISS:1B) [+ alarm] + 0D0A
-  return wifiTailLength(buffer, offset, lbsCountPos + 1 + 3 + lbsCount * 5);
+function parseTerminalInfo(byteVal) {
+  const relayCut = (byteVal & 0x80) !== 0;       // Bit7: 1 = Cut off fuel
+  const gpsPositioned = (byteVal & 0x40) !== 0;  // Bit6: 1 = GPS positioned
+  const alarmBits = (byteVal >> 3) & 0x07;       // Bit5..3
+  const charging = (byteVal & 0x04) !== 0;       // Bit2: 1 = Charging
+  const accHigh = (byteVal & 0x02) !== 0;        // Bit1: 1 = ACC high
+  const armed = (byteVal & 0x01) !== 0;          // Bit0: 1 = Defense set
+  return { relayCut, gpsPositioned, alarmBits, charging, accHigh, armed };
 }
 
 /**
- * Find next stop sequence (0x0D 0x0A) starting from `startIndex` within `maxEnd`.
+ * Decode 2-byte Alarm / Language / Light sensor field (§5.3.1.16 / §5.4.1.8).
  */
-function findStopMarker(buffer, startIndex, maxEnd) {
-  const limit = Math.min(buffer.length - 1, maxEnd);
-  for (let i = startIndex; i < limit; i++) {
-    if (buffer[i] === STOP_BYTE_1 && buffer[i + 1] === STOP_BYTE_2) {
-      return i;
-    }
-  }
-  return -1;
+function parseAlarmLanguage(alarmByte, langByte) {
+  const alarmInfo = GT06_ALARM_MAP[alarmByte] || { type: 'general', text: `Alarm (0x${alarmByte.toString(16).padStart(2, '0')})` };
+  const languageCode = langByte & 0x0F; // 1 = Chinese, 2 = English
+  const lightDetected = (langByte & 0x10) !== 0; // Bit4: 1 = Light detected
+  return {
+    alarmCode: alarmByte,
+    alertType: alarmByte !== 0x00 ? alarmInfo.type : null,
+    alertText: alarmByte !== 0x00 ? alarmInfo.text : null,
+    languageCode,
+    lightDetected,
+  };
 }
 
 /**
- * Extract complete ZX303 binary frames from an accumulated TCP Buffer.
- * Handles TCP stream fragmentation and concatenated frames cleanly.
+ * Extract complete GT06 0x78 0x78 ... 0x0D 0x0A frames from a TCP rxBuffer.
+ * Validates packet length, end bytes (0x0D 0x0A), and CRC-ITU.
  *
  * @param {Buffer} buffer
  * @returns {{ frames: Buffer[], remainder: Buffer }}
  */
 function extractPetTrackerFrames(buffer) {
   const frames = [];
-  if (!Buffer.isBuffer(buffer) || buffer.length === 0) {
-    return { frames, remainder: Buffer.alloc(0) };
-  }
-
   let offset = 0;
 
-  while (offset + 6 <= buffer.length) {
-    const b0 = buffer[offset];
-    const b1 = buffer[offset + 1];
-
-    const isPrimaryHeader = b0 === START_BYTE_1 && b1 === START_BYTE_2;
-    const isAltChargeHeader =
-      b0 === ALT_START_BYTE_1 &&
-      b1 === START_BYTE_2 &&
-      offset + 6 <= buffer.length &&
-      buffer[offset + 2] === 0x01 &&
-      (buffer[offset + 3] === PROTO_CHARGE_CONNECTED || buffer[offset + 3] === PROTO_CHARGE_DISCONNECTED) &&
-      buffer[offset + 4] === STOP_BYTE_1 &&
-      buffer[offset + 5] === STOP_BYTE_2;
-
-    if (!isPrimaryHeader && !isAltChargeHeader) {
+  while (offset + 5 <= buffer.length) {
+    if (buffer[offset] !== START_BYTE_1 || buffer[offset + 1] !== START_BYTE_2) {
       offset++;
       continue;
     }
 
-    const lenOrWifiCount = buffer[offset + 2];
-    const proto = buffer[offset + 3];
-
-    // Special variable-length Wi-Fi + LBS frames (0x69 / 0x17) where byte[2] = wifiCount
-    if (proto === PROTO_WIFI_LBS || proto === PROTO_OFFLINE_WIFI_LBS) {
-      const wifiFrameLen = computeWifiLbsFrameLength(buffer, offset);
-      if (wifiFrameLen === -1) {
-        // Incomplete TCP packet — preserve remainder for next chunk
-        break;
-      }
-      if (wifiFrameLen !== null) {
-        frames.push(buffer.slice(offset, offset + wifiFrameLen));
-        offset += wifiFrameLen;
-        continue;
-      }
-    }
-
-    // GPS frames: the length byte does not count altitude(2) + alarm(1), and the data itself can
-    // contain 0D0A (time, coordinates), so take the size from the fixed layout: 27 bytes, or 24 without them.
-    if ((proto === PROTO_GPS || proto === PROTO_GPS_OFFLINE) && lenOrWifiCount !== 0) {
-      const stopAt = (n) => buffer[offset + n] === STOP_BYTE_1 && buffer[offset + n + 1] === STOP_BYTE_2;
-      let gpsLen = 0;
-      if (stopAt(25)) gpsLen = 27;
-      else if (stopAt(22) && (offset + 24 === buffer.length || buffer[offset + 24] === START_BYTE_1)) gpsLen = 24;
-      else if (buffer.length - offset < 27) break; // wait for the rest
-      if (gpsLen) {
-        frames.push(buffer.slice(offset, offset + gpsLen));
-        offset += gpsLen;
-        continue;
-      }
-    }
-
-    // Standard length-based frame: 2(start) + 1(len) + len + 2(stop)
-    const specFrameLen = 3 + lenOrWifiCount + 2;
-    if (specFrameLen >= 6 && offset + specFrameLen <= buffer.length) {
-      if (
-        buffer[offset + specFrameLen - 2] === STOP_BYTE_1 &&
-        buffer[offset + specFrameLen - 1] === STOP_BYTE_2
-      ) {
-        frames.push(buffer.slice(offset, offset + specFrameLen));
-        offset += specFrameLen;
-        continue;
-      }
-    }
-
-    // Check known real-hardware deviations (e.g. Annex 0x01 login where len byte is 0x0D but frame is 15B)
-    if (proto === PROTO_LOGIN && offset + 15 <= buffer.length && buffer[offset + 13] === STOP_BYTE_1 && buffer[offset + 14] === STOP_BYTE_2) {
-      frames.push(buffer.slice(offset, offset + 15));
-      offset += 15;
+    const packetLen = buffer[offset + 2];
+    if (packetLen < 5) {
+      offset += 2;
       continue;
     }
 
-    // Check if specFrameLen simply needs more data to arrive
-    if (specFrameLen >= 6 && offset + specFrameLen > buffer.length && specFrameLen <= 256) {
-      const stopBefore = findStopMarker(buffer, offset + 4, buffer.length);
-      if (stopBefore === -1) {
-        break;
-      }
+    // Total length = 2 (start) + 1 (length byte) + packetLen + 2 (0x0D 0x0A)
+    const totalLen = packetLen + 5;
+    if (offset + totalLen > buffer.length) {
+      break; // Wait for remaining TCP bytes
     }
 
-    // Bounded fallback scan for 0x0D 0x0A for non-standard length header quirks
-    const fallbackStop = findStopMarker(buffer, offset + 4, offset + 256);
-    if (fallbackStop !== -1) {
-      const candidateLen = fallbackStop + 2 - offset;
-      frames.push(buffer.slice(offset, offset + candidateLen));
-      offset += candidateLen;
+    const end1 = buffer[offset + totalLen - 2];
+    const end2 = buffer[offset + totalLen - 1];
+    if (end1 !== STOP_BYTE_1 || end2 !== STOP_BYTE_2) {
+      // Invalid framing; advance past 0x78 0x78 and resync
+      offset += 2;
       continue;
     }
 
-    if (buffer.length - offset < 256) {
-      // Wait for terminator in next chunk
-      break;
+    const frame = buffer.subarray(offset, offset + totalLen);
+    // CRC-ITU covers [Length .. SerialNumber] = bytes [2 .. totalLen - 4)
+    const crcPayload = frame.subarray(2, totalLen - 4);
+    const expectedCrc = frame.readUInt16BE(totalLen - 4);
+    const actualCrc = crcItu(crcPayload);
+
+    if (actualCrc !== expectedCrc) {
+      console.warn(
+        `[GT06-5014] CRC mismatch (got 0x${actualCrc.toString(16).padStart(4, '0')}, expected 0x${expectedCrc.toString(16).padStart(4, '0')}), discarding frame`
+      );
+      offset += totalLen;
+      continue;
     }
 
-    offset++;
+    frames.push(Buffer.from(frame));
+    offset += totalLen;
   }
 
   return {
     frames,
-    remainder: buffer.slice(offset),
+    remainder: offset < buffer.length ? Buffer.from(buffer.subarray(offset)) : Buffer.alloc(0),
   };
 }
 
 /**
- * Decode 0x10 (live) and 0x11 (stored while offline) GPS Positioning packets.
- */
-function decodeGpsPayload(frame, imei) {
-  if (frame.length < 24) return null;
-  const rawTimeBytes = Buffer.from(frame.slice(4, 10));
-  const deviceTime = parseBinaryTimestamp(rawTimeBytes);
-
-  const gpsInfoByte = frame[10];
-  const gpsDataLen = (gpsInfoByte >> 4) & 0x0F;
-  const satellites = gpsInfoByte & 0x0F;
-
-  const rawLat = frame.readUInt32BE(11);
-  const rawLng = frame.readUInt32BE(15);
-  const speed = frame[19];
-
-  const byte0 = frame[20];
-  const byte1 = frame[21];
-  const gpsPositioned = Boolean(byte0 & 0x10);
-  const isWest = Boolean(byte0 & 0x08);
-  const isNorth = Boolean(byte0 & 0x04);
-  const direction = ((byte0 & 0x03) << 8) | byte1;
-
-  const latAbs = rawLat / 1800000;
-  const lngAbs = rawLng / 1800000;
-  const lat = gpsPositioned && rawLat !== 0
-    ? Number((isNorth ? latAbs : -latAbs).toFixed(6))
-    : null;
-  const lng = gpsPositioned && rawLng !== 0
-    ? Number((isWest ? -lngAbs : lngAbs).toFixed(6))
-    : null;
-
-  const hasAltitude = frame.length >= 27;
-
-  return {
-    proto: frame[3],
-    altitude: hasAltitude ? frame.readUInt16BE(22) : null,
-    alarmFlags: hasAltitude ? frame[24] : null,
-    packetType: frame[3] === PROTO_GPS_OFFLINE ? 'PET_TRACKER_GPS_OFFLINE' : 'PET_TRACKER_GPS',
-    imei: imei || null,
-    gpsValid: gpsPositioned && lat !== null && lng !== null ? 'A' : 'V',
-    gpsPositioned,
-    gpsDataLen,
-    satellites,
-    lat,
-    lng,
-    speed,
-    direction,
-    ignition: speed > 0,
-    ignitionInferred: true,
-    deviceTime: deviceTime || new Date().toISOString(),
-    rawTimeBytes,
-    isHeartbeat: false,
-    isLive: frame[3] !== PROTO_GPS_OFFLINE,
-  };
-}
-
-/**
- * Decode 0x13 Status packet (supports both 4B spec format and 7B annex extended format).
- */
-function decodeStatusPayload(frame, imei) {
-  // Payload sits between index 4 and frame.length - 2 (0D0A)
-  const payloadLen = frame.length - 6;
-  let battery = null;
-  let softwareVersion = null;
-  let timezone = null;
-  let uploadIntervalMin = null;
-  let gsmSignal = null;
-
-  if (payloadLen >= 7 && frame[2] === 0x08 && frame[4] === 0x00) {
-    // Extended annex format: 7878 08 13 [b0] [bat] [step/gsm?] [b3] [tz] [b5] [b6] 0D0A
-    battery = Math.min(100, Math.max(0, frame[5]));
-    gsmSignal = frame[6] <= 100 ? frame[6] : null;
-    timezone = frame.readInt8(8);
-  } else if (payloadLen >= 4) {
-    // Spec 4-byte format: [battery%] [swVersion] [timezone] [uploadIntervalMin]
-    battery = Math.min(100, Math.max(0, frame[4]));
-    softwareVersion = frame[5];
-    timezone = frame.readInt8(6);
-    uploadIntervalMin = frame[7];
-    if (payloadLen >= 5 && frame[8] <= 100) gsmSignal = frame[8];
-  } else if (payloadLen >= 1) {
-    battery = Math.min(100, Math.max(0, frame[4]));
-  }
-
-  return {
-    proto: PROTO_STATUS,
-    packetType: 'PET_TRACKER_STATUS',
-    imei: imei || null,
-    battery,
-    gsmSignal,
-    softwareVersion,
-    timezone,
-    uploadIntervalMin,
-    deviceTime: new Date().toISOString(),
-    isHeartbeat: true,
-    isLive: true,
-    petTracker: {
-      battery,
-      softwareVersion,
-      timezone,
-      uploadIntervalMin,
-    },
-  };
-}
-
-/**
- * Decode 0x69 / 0x17 Wi-Fi + LBS positioning packets.
- */
-function decodeWifiLbsPayload(frame, imei, proto) {
-  if (frame.length < 13) return null;
-  const wifiCount = frame[2];
-  const rawTimeBytes = Buffer.from(frame.slice(4, 10));
-  const deviceTime = parseBcdTimestamp(rawTimeBytes);
-
-  const wifiAccessPoints = [];
-  let pos = 10;
-  for (let i = 0; i < wifiCount && pos + 7 <= frame.length - 2; i++) {
-    const macParts = [];
-    for (let m = 0; m < 6; m++) {
-      macParts.push(frame[pos + m].toString(16).padStart(2, '0').toUpperCase());
-    }
-    const rssiByte = frame[pos + 6];
-    wifiAccessPoints.push({
-      macAddress: macParts.join(':'),
-      signalStrength: rssiByte > 127 ? rssiByte - 256 : -rssiByte,
-      rawRssi: rssiByte,
-    });
-    pos += 7;
-  }
-
-  let lbsCount = 0;
-  let mcc = null;
-  let mnc = null;
-  const cellTowers = [];
-
-  if (pos < frame.length - 2) {
-    lbsCount = frame[pos];
-    pos += 1;
-    if (pos + 3 <= frame.length - 2) {
-      mcc = frame.readUInt16BE(pos);
-      mnc = frame[pos + 2];
-      pos += 3;
-    }
-    for (let c = 0; c < lbsCount && pos + 5 <= frame.length - 2; c++) {
-      const lac = frame.readUInt16BE(pos);
-      const cellId = frame.readUInt16BE(pos + 2);
-      const signalStrength = frame[pos + 4];
-      cellTowers.push({ mcc, mnc, lac, cellId, signalStrength });
-      pos += 5;
-    }
-  }
-
-  const alarmFlags = pos === frame.length - 3 ? frame[pos] : null;
-
-  return {
-    proto,
-    alarmFlags,
-    packetType: proto === PROTO_OFFLINE_WIFI_LBS ? 'PET_TRACKER_OFFLINE_WIFI_LBS' : 'PET_TRACKER_WIFI_LBS',
-    imei: imei || null,
-    isOffline: proto === PROTO_OFFLINE_WIFI_LBS,
-    deviceTime: deviceTime || new Date().toISOString(),
-    rawTimeBytes,
-    wifiCount,
-    wifiAccessPoints,
-    lbsCount,
-    mcc,
-    mnc,
-    cellTowers,
-    isHeartbeat: true,
-    isLive: proto !== PROTO_OFFLINE_WIFI_LBS,
-    petTracker: {
-      wifiCount,
-      wifiAccessPoints,
-      lbsCount,
-      mcc,
-      mnc,
-      cellTowers,
-      isOffline: proto === PROTO_OFFLINE_WIFI_LBS,
-    },
-  };
-}
-
-/**
- * Parse a single complete ZX303 pet tracker binary frame.
+ * Parse a single validated GT06 V3.0.17 frame.
  *
  * @param {Buffer} frame
  * @param {string|null} sessionImei
  * @returns {object|null}
  */
 function parsePetTrackerFrame(frame, sessionImei = null) {
-  if (!Buffer.isBuffer(frame) || frame.length < 6) return null;
-  const validStart =
-    (frame[0] === START_BYTE_1 && frame[1] === START_BYTE_2) ||
-    (frame[0] === ALT_START_BYTE_1 && frame[1] === START_BYTE_2);
-  if (!validStart || frame[frame.length - 2] !== STOP_BYTE_1 || frame[frame.length - 1] !== STOP_BYTE_2) {
-    return null;
-  }
+  if (!frame || frame.length < 10) return null;
+  if (frame[0] !== START_BYTE_1 || frame[1] !== START_BYTE_2) return null;
+
+  const packetLen = frame[2];
+  if (frame.length !== packetLen + 5) return null;
 
   const proto = frame[3];
+  const info = frame.subarray(4, frame.length - 6);
+  const serialNumber = frame.readUInt16BE(frame.length - 6);
   const rawHex = frame.toString('hex').toUpperCase();
+
   const base = {
     protocolName: 'PET_TRACKER',
+    proto,
+    serialNumber,
     rawHex,
-    rawPacket: rawHex,
-    rawString: rawHex,
-    parsed: true,
+    imei: sessionImei || null,
   };
 
-  switch (proto) {
-    case PROTO_LOGIN: {
-      if (frame.length === 6) {
-        return {
-          ...base,
-          proto,
-          packetType: 'PET_TRACKER_LOGIN_ACK',
-          isAck: true,
-          accepted: true,
-          deviceTime: new Date().toISOString(),
-        };
-      }
-      if (frame.length < 14) return null;
-      const imei = parseBcdImei(frame.slice(4, 12));
-      if (!imei) return null;
-      const softwareVersion = frame.length >= 15 ? frame[12] : null;
-      return {
-        ...base,
-        proto,
-        packetType: 'PET_TRACKER_LOGIN',
-        imei,
-        softwareVersion,
-        deviceTime: new Date().toISOString(),
-        isHeartbeat: true,
-        isLive: true,
-      };
+  // ── 0x01: Login Information Packet ──────────────────────────────────
+  if (proto === PROTO_LOGIN) {
+    if (info.length < 8) return null;
+    const imei = parseBcdImei(info.subarray(0, 8));
+    if (!imei) return null;
+    const typeCode = info.length >= 10 ? info.readUInt16BE(8) : null;
+    const tzLangRaw = info.length >= 12 ? info.readUInt16BE(10) : null;
+
+    let timezoneHours = null;
+    let language = null;
+    if (tzLangRaw !== null) {
+      const tzVal = ((tzLangRaw >> 4) & 0x0FFF) / 100;
+      const isWest = (tzLangRaw & 0x0008) !== 0;
+      timezoneHours = isWest ? -tzVal : tzVal;
+      language = tzLangRaw & 0x0003;
     }
 
-    case PROTO_HEARTBEAT:
-      return {
-        ...base,
-        proto,
-        packetType: 'PET_TRACKER_HEARTBEAT',
-        imei: sessionImei,
-        deviceTime: new Date().toISOString(),
-        isHeartbeat: true,
-        isLive: true,
-      };
-
-    case PROTO_GPS:
-    case PROTO_GPS_OFFLINE: {
-      if (frame.length === 12 && frame[2] === 0x00) {
-        return {
-          ...base,
-          proto,
-          packetType: 'PET_TRACKER_GPS_ACK',
-          isAck: true,
-          deviceTime: parseBinaryTimestamp(frame.slice(4, 10)) || new Date().toISOString(),
-        };
-      }
-      const gps = decodeGpsPayload(frame, sessionImei);
-      return gps ? { ...base, ...gps } : null;
-    }
-
-    case PROTO_STATUS:
-      if (frame.length === 6) {
-        return {
-          ...base,
-          proto,
-          packetType: 'PET_TRACKER_STATUS_ACK',
-          isAck: true,
-          deviceTime: new Date().toISOString(),
-        };
-      }
-      return { ...base, ...decodeStatusPayload(frame, sessionImei) };
-
-    case PROTO_OFFLINE_WIFI_LBS:
-    case PROTO_WIFI_LBS: {
-      if (frame.length === 12 && frame[2] === 0x00) {
-        return {
-          ...base,
-          proto,
-          packetType: proto === PROTO_OFFLINE_WIFI_LBS ? 'PET_TRACKER_OFFLINE_WIFI_LBS_ACK' : 'PET_TRACKER_WIFI_LBS_ACK',
-          isAck: true,
-          deviceTime: parseBcdTimestamp(frame.slice(4, 10)) || new Date().toISOString(),
-        };
-      }
-      const wl = decodeWifiLbsPayload(frame, sessionImei, proto);
-      return wl ? { ...base, ...wl } : null;
-    }
-
-    case PROTO_HIBERNATE:
-      return {
-        ...base,
-        proto,
-        packetType: 'PET_TRACKER_HIBERNATE',
-        imei: sessionImei,
-        deviceTime: new Date().toISOString(),
-        isHeartbeat: true,
-        isLive: true,
-        petTracker: { hibernating: true },
-      };
-
-    case PROTO_TIME_SYNC:
-      return {
-        ...base,
-        proto,
-        packetType: 'PET_TRACKER_TIME_SYNC',
-        imei: sessionImei,
-        deviceTime: new Date().toISOString(),
-        isHeartbeat: true,
-        isLive: true,
-      };
-
-    case PROTO_OFF_ALARM: {
-      const flag = frame.length >= 7 ? frame[4] : 0;
-      const wearing = flag === 1;
-      return {
-        ...base,
-        proto,
-        packetType: 'PET_TRACKER_OFF_ALARM',
-        imei: sessionImei,
-        wearing,
-        alertType: wearing ? 'pet_collar_on' : 'pet_collar_off',
-        alertText: wearing ? 'Pet Collar Worn' : 'Pet Collar Removed (Off Alarm)',
-        deviceTime: new Date().toISOString(),
-        isHeartbeat: true,
-        isLive: true,
-      };
-    }
-
-    case PROTO_SETTINGS_SYNC:
-      return {
-        ...base,
-        proto,
-        packetType: 'PET_TRACKER_SETTINGS_SYNC',
-        imei: sessionImei,
-        deviceTime: new Date().toISOString(),
-        isHeartbeat: true,
-        isLive: true,
-      };
-
-    case PROTO_CHARGE_COMPLETE:
-      // Same number, two meanings: length 01 = charge complete, length 02 = low battery.
-      if (frame[2] === 0x02) {
-        return {
-          ...base,
-          proto,
-          packetType: 'PET_TRACKER_LOW_BATTERY',
-          imei: sessionImei,
-          lowBattery: true,
-          deviceTime: new Date().toISOString(),
-          isHeartbeat: true,
-          isLive: true,
-          petTracker: { lowBattery: true },
-        };
-      }
-      return {
-        ...base,
-        proto,
-        packetType: 'PET_TRACKER_CHARGE_COMPLETE',
-        imei: sessionImei,
-        battery: 100,
-        charging: 'complete',
-        deviceTime: new Date().toISOString(),
-        isHeartbeat: true,
-        isLive: true,
-        petTracker: { charging: 'complete', battery: 100 },
-      };
-
-    case PROTO_CHARGE_CONNECTED:
-      return {
-        ...base,
-        proto,
-        packetType: 'PET_TRACKER_CHARGE_CONNECTED',
-        imei: sessionImei,
-        charging: true,
-        deviceTime: new Date().toISOString(),
-        isHeartbeat: true,
-        isLive: true,
-        petTracker: { charging: true },
-      };
-
-    case PROTO_CHARGE_DISCONNECTED:
-      return {
-        ...base,
-        proto,
-        packetType: 'PET_TRACKER_CHARGE_DISCONNECTED',
-        imei: sessionImei,
-        charging: false,
-        deviceTime: new Date().toISOString(),
-        isHeartbeat: true,
-        isLive: true,
-        petTracker: { charging: false },
-      };
-
-    case PROTO_OVERSPEED_ALARM: {
-      const speedLimit = frame.length >= 7 ? frame[4] : null;
-      return {
-        ...base,
-        proto,
-        packetType: 'PET_TRACKER_OVERSPEED_ALARM',
-        imei: sessionImei,
-        speedLimit,
-        alertType: 'overspeed',
-        alertText: speedLimit !== null ? `Overspeed Alarm (${speedLimit} km/h)` : 'Overspeed Alarm',
-        deviceTime: new Date().toISOString(),
-        isHeartbeat: true,
-        isLive: true,
-      };
-    }
-
-    case PROTO_VIBRATION_ALARM:
-      return {
-        ...base,
-        proto,
-        packetType: 'PET_TRACKER_VIBRATION_ALARM',
-        imei: sessionImei,
-        alertType: 'vibration',
-        alertText: 'Pet Movement / Vibration Alarm',
-        deviceTime: new Date().toISOString(),
-        isHeartbeat: true,
-        isLive: true,
-      };
-
-    case PROTO_INTERVAL_SYNC: {
-      const rawInterval = frame.length >= 8 ? frame.slice(4, 6) : null;
-      return {
-        ...base,
-        proto,
-        packetType: 'PET_TRACKER_INTERVAL_SYNC',
-        imei: sessionImei,
-        rawIntervalBytes: rawInterval ? Buffer.from(rawInterval) : null,
-        deviceTime: new Date().toISOString(),
-        isHeartbeat: true,
-        isLive: true,
-      };
-    }
-
-    case PROTO_SOS_ALARM:
-      return {
-        ...base,
-        proto,
-        packetType: 'PET_TRACKER_SOS_ALARM',
-        imei: sessionImei,
-        alertType: 'sos',
-        alertText: 'Pet Tracker SOS Alarm',
-        deviceTime: new Date().toISOString(),
-        isHeartbeat: true,
-        isLive: true,
-      };
-
-    default:
-      return {
-        ...base,
-        proto,
-        packetType: `PET_TRACKER_0x${proto.toString(16).padStart(2, '0').toUpperCase()}`,
-        imei: sessionImei,
-        deviceTime: new Date().toISOString(),
-        isHeartbeat: true,
-        isLive: true,
-      };
+    return {
+      ...base,
+      imei,
+      packetType: 'PET_TRACKER_LOGIN',
+      typeCode,
+      timezoneHours,
+      language,
+      deviceTime: new Date().toISOString(),
+    };
   }
-}
 
-// ------------------------------------------------------------
-// Server Response / Downlink Packet Builders
-// ------------------------------------------------------------
+  // ── 0x22: Location Data Packet (GPS + LBS + ACC + Mode) ────────────
+  if (proto === PROTO_LOCATION) {
+    if (info.length < 26) return null;
+    const deviceTime = parseBinaryTimestamp(info.subarray(0, 6)) || new Date().toISOString();
+    const gpsInfoByte = info[6];
+    const gpsDataLen = (gpsInfoByte >> 4) & 0x0F;
+    const satellites = gpsInfoByte & 0x0F;
 
-function buildSimpleAck(protoByte, lenByte = 0x01) {
-  return Buffer.from([START_BYTE_1, START_BYTE_2, lenByte, protoByte, STOP_BYTE_1, STOP_BYTE_2]);
-}
+    const latRaw = info.readUInt32BE(7);
+    const lngRaw = info.readUInt32BE(11);
+    const speed = info[15];
+    const cs = parseCourseStatus(info[16], info[17]);
 
-function buildLoginAck(accepted = true) {
-  return buildSimpleAck(accepted ? PROTO_LOGIN : 0x44, 0x01);
-}
+    let lat = latRaw / (30000 * 60);
+    let lng = lngRaw / (30000 * 60);
+    if (!cs.isNorth) lat = -lat;
+    if (cs.isWest) lng = -lng;
 
-function buildHeartbeatAck() {
-  return buildSimpleAck(PROTO_HEARTBEAT, 0x01);
-}
+    const mcc = info.readUInt16BE(18);
+    const mnc = info[20];
+    const lac = info.readUInt16BE(21);
+    const cellId = (info[23] << 16) | (info[24] << 8) | info[25];
 
-// Vendor protocol: reply to a status packet with the same content.
-function buildStatusAck(frame) {
-  if (Buffer.isBuffer(frame) && frame.length > 6) return Buffer.from(frame);
-  return buildSimpleAck(PROTO_STATUS, 0x01);
+    const acc = info.length >= 27 ? info[26] === 0x01 : null;
+    const uploadMode = info.length >= 28 ? info[27] : null;
+    const blindFlag = info.length >= 29 ? info[28] : 0x00;
+    const isLive = blindFlag === 0x00;
+
+    return {
+      ...base,
+      packetType: isLive ? 'PET_TRACKER_GPS' : 'PET_TRACKER_GPS_BLIND',
+      deviceTime,
+      gpsDataLen,
+      satellites,
+      lat: cs.gpsPositioned ? Number(lat.toFixed(6)) : null,
+      lng: cs.gpsPositioned ? Number(lng.toFixed(6)) : null,
+      speed,
+      direction: cs.course,
+      gpsPositioned: cs.gpsPositioned,
+      gpsValid: cs.gpsPositioned ? 'A' : 'V',
+      ignition: acc,
+      isLive,
+      isBlindData: !isLive || cs.isBlindData,
+      uploadMode,
+      lbs: { mcc, mnc, lac, cellId },
+      petTracker: {
+        satellites,
+        uploadMode,
+        isBlindArea: !isLive,
+        lbs: { mcc, mnc, lac, cellId },
+      },
+    };
+  }
+
+  // ── 0x26: Alarm Packet (GPS + LBS + Status + Alarm) ─────────────────
+  if (proto === PROTO_ALARM) {
+    if (info.length < 32) return null;
+    const deviceTime = parseBinaryTimestamp(info.subarray(0, 6)) || new Date().toISOString();
+    const gpsInfoByte = info[6];
+    const gpsDataLen = (gpsInfoByte >> 4) & 0x0F;
+    const satellites = gpsInfoByte & 0x0F;
+
+    const latRaw = info.readUInt32BE(7);
+    const lngRaw = info.readUInt32BE(11);
+    const speed = info[15];
+    const cs = parseCourseStatus(info[16], info[17]);
+
+    let lat = latRaw / (30000 * 60);
+    let lng = lngRaw / (30000 * 60);
+    if (!cs.isNorth) lat = -lat;
+    if (cs.isWest) lng = -lng;
+
+    // info[18] = Length of LBS (typically 0x08)
+    const lbsLen = info[18];
+    const mcc = info.readUInt16BE(19);
+    const mnc = info[21];
+    const lac = info.readUInt16BE(22);
+    const cellId = (info[24] << 16) | (info[25] << 8) | info[26];
+
+    const termInfo = parseTerminalInfo(info[27]);
+    const battery = Math.min(100, info[28]);
+    const gsmSignal = info[29];
+    const alarmLang = parseAlarmLanguage(info[30], info[31]);
+
+    // Fallback to Terminal Info bits 3..5 if alarm byte was 0x00
+    let alertType = alarmLang.alertType;
+    let alertText = alarmLang.alertText;
+    if (!alertType && termInfo.alarmBits !== 0) {
+      const fb = TERMINAL_INFO_ALARM_MAP[termInfo.alarmBits];
+      if (fb) {
+        alertType = fb.type;
+        alertText = fb.text;
+      }
+    }
+
+    return {
+      ...base,
+      packetType: 'PET_TRACKER_ALARM',
+      deviceTime,
+      gpsDataLen,
+      satellites,
+      lat: cs.gpsPositioned ? Number(lat.toFixed(6)) : null,
+      lng: cs.gpsPositioned ? Number(lng.toFixed(6)) : null,
+      speed,
+      direction: cs.course,
+      gpsPositioned: cs.gpsPositioned,
+      gpsValid: cs.gpsPositioned ? 'A' : 'V',
+      ignition: termInfo.accHigh,
+      battery,
+      gsmSignal,
+      relayCut: termInfo.relayCut,
+      charging: termInfo.charging,
+      armed: termInfo.armed,
+      alertType,
+      alertText,
+      alarmCode: alarmLang.alarmCode,
+      lightDetected: alarmLang.lightDetected,
+      lbs: { lbsLen, mcc, mnc, lac, cellId },
+      petTracker: {
+        satellites,
+        battery,
+        gsmSignal,
+        charging: termInfo.charging,
+        armed: termInfo.armed,
+        relayCut: termInfo.relayCut,
+        lightDetected: alarmLang.lightDetected,
+        alarmCode: alarmLang.alarmCode,
+        lbs: { mcc, mnc, lac, cellId },
+      },
+    };
+  }
+
+  // ── 0x13: Heartbeat / Status Packet ─────────────────────────────────
+  if (proto === PROTO_HEARTBEAT) {
+    if (info.length < 3) return null;
+    const termInfo = parseTerminalInfo(info[0]);
+    const battery = Math.min(100, info[1]);
+    const gsmSignal = info[2];
+    const alarmLang = info.length >= 5
+      ? parseAlarmLanguage(info[3], info[4])
+      : { alarmCode: 0, alertType: null, alertText: null, languageCode: null, lightDetected: false };
+
+    let alertType = alarmLang.alertType;
+    let alertText = alarmLang.alertText;
+    if (!alertType && termInfo.alarmBits !== 0) {
+      const fb = TERMINAL_INFO_ALARM_MAP[termInfo.alarmBits];
+      if (fb) {
+        alertType = fb.type;
+        alertText = fb.text;
+      }
+    }
+
+    return {
+      ...base,
+      packetType: 'PET_TRACKER_HEARTBEAT',
+      isHeartbeat: true,
+      deviceTime: new Date().toISOString(),
+      gpsPositioned: termInfo.gpsPositioned,
+      ignition: termInfo.accHigh,
+      battery,
+      gsmSignal,
+      relayCut: termInfo.relayCut,
+      charging: termInfo.charging,
+      armed: termInfo.armed,
+      alertType,
+      alertText,
+      alarmCode: alarmLang.alarmCode,
+      lightDetected: alarmLang.lightDetected,
+    };
+  }
+
+  // ── 0x15: Terminal Command Response (String Information) ────────────
+  if (proto === PROTO_STRING_INFO) {
+    if (info.length < 5) return null;
+    const cmdLen = info[0]; // 4 (server flag) + M (content)
+    const serverFlag = info.readUInt32BE(1);
+    const contentLen = Math.max(0, Math.min(cmdLen - 4, info.length - 5));
+    const responseText = info.subarray(5, 5 + contentLen).toString('utf8').replace(/\0/g, '').trim();
+
+    return {
+      ...base,
+      packetType: 'PET_TRACKER_CMD_RESPONSE',
+      deviceTime: new Date().toISOString(),
+      serverFlag,
+      responseText,
+    };
+  }
+
+  return null;
 }
 
 /**
- * Echo protocol + 6-byte timestamp per spec for 0x10 GPS and 0x69/0x17 Wi-Fi/LBS.
+ * Build standard 10-byte GT06 server ACK packet for 0x01, 0x13, or 0x26.
+ * Format: [0x78 0x78] [0x05] [proto] [serial:2B] [crc:2B] [0x0D 0x0A]
+ *
+ * @param {number} proto
+ * @param {number} serialNumber
+ * @returns {Buffer}
  */
-function buildTimeEchoAck(protoByte, rawTimeBytes) {
-  const timeBuf = Buffer.isBuffer(rawTimeBytes) && rawTimeBytes.length === 6
-    ? rawTimeBytes
-    : Buffer.alloc(6, 0);
-  const out = Buffer.alloc(12);
-  out[0] = START_BYTE_1;
-  out[1] = START_BYTE_2;
-  out[2] = 0x00;
-  out[3] = protoByte;
-  timeBuf.copy(out, 4);
-  out[10] = STOP_BYTE_1;
-  out[11] = STOP_BYTE_2;
-  return out;
+function buildAck(proto, serialNumber = 1) {
+  const body = Buffer.alloc(4);
+  body[0] = 0x05;
+  body[1] = proto & 0xFF;
+  body.writeUInt16BE(serialNumber & 0xFFFF, 2);
+
+  const crc = crcItu(body);
+  const frame = Buffer.alloc(10);
+  frame[0] = START_BYTE_1;
+  frame[1] = START_BYTE_2;
+  body.copy(frame, 2);
+  frame.writeUInt16BE(crc, 6);
+  frame[8] = STOP_BYTE_1;
+  frame[9] = STOP_BYTE_2;
+  return frame;
+}
+
+function buildLoginAck(serialNumber = 1) {
+  return buildAck(PROTO_LOGIN, serialNumber);
+}
+
+function buildHeartbeatAck(serialNumber = 1) {
+  return buildAck(PROTO_HEARTBEAT, serialNumber);
+}
+
+function buildAlarmAck(serialNumber = 1) {
+  return buildAck(PROTO_ALARM, serialNumber);
 }
 
 /**
- * Build 0x30 GMT time synchronization response packet:
- * [78 78] [07] [30] [yearBE 2B] [month] [day] [hour] [minute] [second] [0D 0A]
+ * Build a GT06 0x80 Server Command packet (e.g. "RELAY,1#", "RELAY,0#", "RESET#").
+ *
+ * @param {string} commandText
+ * @param {number} serialNumber
+ * @param {number} serverFlag
+ * @param {number} language - 0x0002 English (default), 0x0001 Chinese
+ * @returns {Buffer}
  */
-function buildTimeSyncAck(date = new Date()) {
-  const out = Buffer.alloc(13);
-  out[0] = START_BYTE_1;
-  out[1] = START_BYTE_2;
-  out[2] = 0x07;
-  out[3] = PROTO_TIME_SYNC;
-  out.writeUInt16BE(date.getUTCFullYear(), 4);
-  out[6] = date.getUTCMonth() + 1;
-  out[7] = date.getUTCDate();
-  out[8] = date.getUTCHours();
-  out[9] = date.getUTCMinutes();
-  out[10] = date.getUTCSeconds();
-  out[11] = STOP_BYTE_1;
-  out[12] = STOP_BYTE_2;
-  return out;
+function buildCommand(commandText, serialNumber = 1, serverFlag = 1, language = 0x0002) {
+  const cmdBuf = Buffer.from(String(commandText), 'ascii');
+  const cmdLen = 4 + cmdBuf.length;
+  // Length = proto(1) + cmdLenField(1) + serverFlag(4) + cmd(M) + lang(2) + serial(2) + crc(2)
+  const packetLen = 1 + 1 + 4 + cmdBuf.length + 2 + 2 + 2;
+  const body = Buffer.alloc(1 + packetLen - 2); // Length byte through SerialNumber
+
+  let pos = 0;
+  body[pos++] = packetLen;
+  body[pos++] = PROTO_SERVER_CMD;
+  body[pos++] = cmdLen;
+  body.writeUInt32BE(serverFlag >>> 0, pos);
+  pos += 4;
+  cmdBuf.copy(body, pos);
+  pos += cmdBuf.length;
+  body.writeUInt16BE(language & 0xFFFF, pos);
+  pos += 2;
+  body.writeUInt16BE(serialNumber & 0xFFFF, pos);
+
+  const crc = crcItu(body);
+  const frame = Buffer.alloc(2 + body.length + 2 + 2);
+  frame[0] = START_BYTE_1;
+  frame[1] = START_BYTE_2;
+  body.copy(frame, 2);
+  frame.writeUInt16BE(crc, 2 + body.length);
+  frame[frame.length - 2] = STOP_BYTE_1;
+  frame[frame.length - 1] = STOP_BYTE_2;
+  return frame;
 }
 
-function buildIntervalSyncAck(rawIntervalBytes) {
-  const intervalBuf = Buffer.isBuffer(rawIntervalBytes) && rawIntervalBytes.length === 2
-    ? rawIntervalBytes
-    : Buffer.from([0x00, 0x60]);
-  return Buffer.from([
-    START_BYTE_1, START_BYTE_2, 0x03, PROTO_INTERVAL_SYNC,
-    intervalBuf[0], intervalBuf[1], STOP_BYTE_1, STOP_BYTE_2,
-  ]);
-}
+/**
+ * Build an ASCII voice-monitoring command string for GT06 Protocol 0x80.
+ * GT06 V3.0.17 triggers silent GSM voice calls via ASCII commands over 0x80:
+ *   - SOS_AUTH : "SOS,A,<phone>#"   (authorize admin phone number)
+ *   - MONITOR  : "MONITOR#"         (enable silent auto-answer voice monitor)
+ *   - CALLBACK : "CALLBACK,<phone>#"(make tracker call the admin phone)
+ *
+ * @param {'SOS_AUTH'|'MONITOR'|'CALLBACK'} mode
+ * @param {string} [phone]
+ * @returns {string}
+ */
+function buildVoiceCommand(mode, phone = '') {
+  const normalizedMode = String(mode || '').trim().toUpperCase();
+  const cleanPhone = String(phone || '').trim();
 
-function buildFindDeviceCommand(enabled = true) {
-  return Buffer.from([
-    START_BYTE_1, START_BYTE_2, 0x02, 0x49, enabled ? 0x01 : 0x00, STOP_BYTE_1, STOP_BYTE_2,
-  ]);
+  if (normalizedMode === 'MONITOR') {
+    return 'MONITOR#';
+  }
+  if (normalizedMode === 'SOS_AUTH' || normalizedMode === 'SOS') {
+    if (!cleanPhone) throw new Error('Phone number is required for SOS_AUTH command');
+    return `SOS,A,${cleanPhone}#`;
+  }
+  if (normalizedMode === 'CALLBACK') {
+    if (!cleanPhone) throw new Error('Phone number is required for CALLBACK command');
+    return `CALLBACK,${cleanPhone}#`;
+  }
+  throw new Error(`Unsupported GT06 voice command mode: ${mode}`);
 }
 
 module.exports = {
   PROTO_LOGIN,
   PROTO_HEARTBEAT,
-  PROTO_GPS,
-  PROTO_GPS_OFFLINE,
-  PROTO_STATUS,
-  PROTO_HIBERNATE,
-  PROTO_OFFLINE_WIFI_LBS,
-  PROTO_TIME_SYNC,
-  PROTO_OFF_ALARM,
-  PROTO_SETTINGS_SYNC,
-  PROTO_WIFI_LBS,
-  PROTO_CHARGE_COMPLETE,
-  PROTO_CHARGE_CONNECTED,
-  PROTO_CHARGE_DISCONNECTED,
-  PROTO_OVERSPEED_ALARM,
-  PROTO_VIBRATION_ALARM,
-  PROTO_INTERVAL_SYNC,
-  PROTO_SOS_ALARM,
+  PROTO_STRING_INFO,
+  PROTO_LOCATION,
+  PROTO_ALARM,
+  PROTO_SERVER_CMD,
+  GT06_ALARM_MAP,
+  crcItu,
   parseBcdImei,
   parseBinaryTimestamp,
-  parseBcdTimestamp,
   extractPetTrackerFrames,
   parsePetTrackerFrame,
+  buildAck,
   buildLoginAck,
   buildHeartbeatAck,
-  buildStatusAck,
-  buildTimeEchoAck,
-  buildTimeSyncAck,
-  buildIntervalSyncAck,
-  buildFindDeviceCommand,
+  buildAlarmAck,
+  buildCommand,
+  buildVoiceCommand,
 };

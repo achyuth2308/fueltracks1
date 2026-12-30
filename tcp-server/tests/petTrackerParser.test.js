@@ -1,6 +1,6 @@
 // ============================================================
-// UNIT TESTS FOR ZX303 PET TRACKER PROTOCOL PARSER
-// Verified against sample hex & annex logs in pet_tracker_protocol_zx303.md
+// UNIT TESTS FOR GT06 V3.0.17 PARSER (Hosted as PET_TRACKER on Port 5014)
+// Verified against hex examples in GT06 V3.0.17 Specification
 // ============================================================
 
 'use strict';
@@ -11,159 +11,154 @@ const {
   parsePetTrackerFrame,
   buildLoginAck,
   buildHeartbeatAck,
-  buildStatusAck,
-  buildTimeEchoAck,
-  buildTimeSyncAck,
-  buildIntervalSyncAck,
+  buildAlarmAck,
+  buildCommand,
+  buildVoiceCommand,
+  crcItu,
 } = require('../parser/petTrackerParser');
 
-console.log('Starting ZX303 Pet Tracker Parser Unit Tests...\n');
+console.log('Starting GT06 V3.0.17 (PET_TRACKER) Parser Unit Tests...\n');
 
-// ── Test 1: Login Packet (0x01) — Spec Example & Annex Variant ───────
+// ── Test 1: Login Packet (0x01) — Appendix B Example ─────────────────
 {
-  const loginSpecBuf = Buffer.from('78780A010123456789012345010D0A', 'hex');
-  const parsed = parsePetTrackerFrame(loginSpecBuf);
-  assert(parsed !== null, 'Spec login packet must parse');
-  assert.strictEqual(parsed.packetType, 'PET_TRACKER_LOGIN');
-  assert.strictEqual(parsed.imei, '123456789012345');
-  assert.strictEqual(parsed.softwareVersion, 1);
-
-  const loginAnnexBuf = Buffer.from('78780D010356314041319174280D0A', 'hex');
-  const extracted = extractPetTrackerFrames(loginAnnexBuf);
-  assert.strictEqual(extracted.frames.length, 1, 'Annex login length quirk must extract cleanly');
-  const parsedAnnex = parsePetTrackerFrame(extracted.frames[0]);
-  assert.strictEqual(parsedAnnex.imei, '356314041319174');
-  assert.strictEqual(parsedAnnex.softwareVersion, 0x28);
-
-  assert.strictEqual(buildLoginAck(true).toString('hex').toUpperCase(), '787801010D0A');
-  assert.strictEqual(buildLoginAck(false).toString('hex').toUpperCase(), '787801440D0A');
-  console.log('PASS Test 1: Login (0x01) & ACK builders');
-}
-
-// ── Test 2: Heartbeat Packet (0x08) ──────────────────────────────────
-{
-  const hbBuf = Buffer.from('787801080D0A', 'hex');
-  const parsed = parsePetTrackerFrame(hbBuf, '356314041319174');
-  assert.strictEqual(parsed.packetType, 'PET_TRACKER_HEARTBEAT');
-  assert.strictEqual(parsed.imei, '356314041319174');
-  assert.strictEqual(parsed.isHeartbeat, true);
-  assert.strictEqual(buildHeartbeatAck().toString('hex').toUpperCase(), '787801080D0A');
-  console.log('PASS Test 2: Heartbeat (0x08)');
-}
-
-// ── Test 3: GPS Positioning Packet (0x10) — Exact Spec Coordinates ───
-{
-  const gpsHex = '787812100A03170F32179C026B3F3E0C22AD651F34600D0A';
-  const gpsBuf = Buffer.from(gpsHex, 'hex');
-  const extracted = extractPetTrackerFrames(gpsBuf);
-  assert.strictEqual(extracted.frames.length, 1);
+  const loginBuf = Buffer.from('78781101000001312233445501003200000021AD0D0A', 'hex');
+  const extracted = extractPetTrackerFrames(loginBuf);
+  assert.strictEqual(extracted.frames.length, 1, 'Login packet must extract cleanly');
   assert.strictEqual(extracted.remainder.length, 0);
 
-  const parsed = parsePetTrackerFrame(extracted.frames[0], '356314041319174');
+  const parsed = parsePetTrackerFrame(extracted.frames[0]);
+  assert(parsed !== null, 'Login packet must parse');
+  assert.strictEqual(parsed.packetType, 'PET_TRACKER_LOGIN');
+  assert.strictEqual(parsed.imei, '000013122334455');
+  assert.strictEqual(parsed.typeCode, 0x0100);
+  assert.strictEqual(parsed.timezoneHours, 8);
+  assert.strictEqual(parsed.serialNumber, 0x0000);
+
+  // Spec §5.1.2 / Appendix B ACK: 78 78 05 01 00 01 D9 DC 0D 0A
+  assert.strictEqual(buildLoginAck(1).toString('hex').toUpperCase(), '787805010001D9DC0D0A');
+  console.log('PASS Test 1: Login (0x01) & ACK builder');
+}
+
+// ── Test 2: Location Packet (0x22) — Appendix B Example ──────────────
+{
+  const locHex = '7878222211021B06010DC5026DDEC00C3BFEE625140001CC00262C000EBA00000000062B7D0D0A';
+  const locBuf = Buffer.from(locHex, 'hex');
+  const extracted = extractPetTrackerFrames(locBuf);
+  assert.strictEqual(extracted.frames.length, 1, 'Location packet must extract cleanly');
+
+  const parsed = parsePetTrackerFrame(extracted.frames[0], '123456789012345');
   assert.strictEqual(parsed.packetType, 'PET_TRACKER_GPS');
-  assert.strictEqual(parsed.deviceTime, '2010-03-23T15:50:23.000Z');
-  assert.strictEqual(parsed.gpsDataLen, 9);
-  assert.strictEqual(parsed.satellites, 12);
-  assert.strictEqual(parsed.speed, 31);
-  assert.strictEqual(parsed.direction, 96);
+  assert.strictEqual(parsed.imei, '123456789012345');
+  assert.strictEqual(parsed.deviceTime, '2017-02-27T06:01:13.000Z');
+  assert.strictEqual(parsed.gpsDataLen, 12);
+  assert.strictEqual(parsed.satellites, 5);
+  assert.strictEqual(parsed.speed, 0x25);
   assert.strictEqual(parsed.gpsPositioned, true);
   assert.strictEqual(parsed.gpsValid, 'A');
-  assert(Math.abs(parsed.lat - 22.546097) < 0.00001, `Expected lat ~22.546097, got ${parsed.lat}`);
-  assert(Math.abs(parsed.lng - 113.110669) < 0.00001, `Expected lng ~113.110669, got ${parsed.lng}`);
-
-  const ack = buildTimeEchoAck(0x10, parsed.rawTimeBytes);
-  assert.strictEqual(ack.toString('hex').toUpperCase(), '787800100A03170F32170D0A');
-  console.log('PASS Test 3: GPS Positioning (0x10) & time-echo ACK');
+  assert.strictEqual(parsed.ignition, false);
+  assert.strictEqual(parsed.isLive, true);
+  assert.strictEqual(parsed.lbs.mcc, 460);
+  assert.strictEqual(parsed.lbs.mnc, 0);
+  assert(Math.abs(parsed.lat - 22.6416) < 0.0001, `Expected lat ~22.6416, got ${parsed.lat}`);
+  assert(Math.abs(parsed.lng - 114.032483) < 0.0001, `Expected lng ~114.032483, got ${parsed.lng}`);
+  console.log('PASS Test 2: Location (0x22) GPS + LBS + ACC');
 }
 
-// ── Test 4: Status Packet (0x13) — 4B Spec & 7B Annex Formats ────────
+// ── Test 3: Heartbeat Packet (0x13) — §5.4.3 Example ─────────────────
 {
-  const statusSpec = parsePetTrackerFrame(Buffer.from('78780613552308030D0A', 'hex'), '356314041319174');
-  assert.strictEqual(statusSpec.packetType, 'PET_TRACKER_STATUS');
-  assert.strictEqual(statusSpec.battery, 85);
-  assert.strictEqual(statusSpec.softwareVersion, 35);
-  assert.strictEqual(statusSpec.timezone, 8);
-  assert.strictEqual(statusSpec.uploadIntervalMin, 3);
+  const hbBuf = Buffer.from('78780A13040603000200041DA30D0A', 'hex');
+  const extracted = extractPetTrackerFrames(hbBuf);
+  assert.strictEqual(extracted.frames.length, 1, 'Heartbeat packet must extract cleanly');
 
-  const statusAnnex = parsePetTrackerFrame(Buffer.from('7878081300425228087F010D0A', 'hex'), '356314041319174');
-  assert.strictEqual(statusAnnex.battery, 66);
-  assert.strictEqual(buildStatusAck().toString('hex').toUpperCase(), '787801130D0A');
-  console.log('PASS Test 4: Status Package (0x13) both 4B & 7B formats');
+  const parsed = parsePetTrackerFrame(extracted.frames[0], '123456789012345');
+  assert.strictEqual(parsed.packetType, 'PET_TRACKER_HEARTBEAT');
+  assert.strictEqual(parsed.isHeartbeat, true);
+  assert.strictEqual(parsed.battery, 6);
+  assert.strictEqual(parsed.gsmSignal, 3);
+  assert.strictEqual(parsed.charging, true);
+  assert.strictEqual(parsed.serialNumber, 4);
+
+  // Spec §5.4.3 ACK: 78 78 05 13 00 11 F9 70 0D 0A
+  assert.strictEqual(buildHeartbeatAck(0x0011).toString('hex').toUpperCase(), '787805130011F9700D0A');
+  console.log('PASS Test 3: Heartbeat (0x13) & ACK builder');
 }
 
-// ── Test 5: Wi-Fi + LBS (0x69) & Offline LBS (0x17) ──────────────────
+// ── Test 4: Alarm Packet (0x26) — Appendix B Power Off & Overspeed ───
 {
-  const wifiLbsHex =
-    '78780369160413031849' +
-    '1475905BD30E25' +
-    '001E10BBF7635D' +
-    '14759006E62656' +
-    '0501CC00' +
-    '28660F2132' +
-    '28660F1F28' +
-    '28660EA81E' +
-    '2866107314' +
-    '28660F2014' +
-    '0D0A';
+  const powerOffHex = '78782526110204061139C5026DDEC00C3BFEE62314490801CC00262C000EBA5400030202006BFBEE0D0A';
+  const ext1 = extractPetTrackerFrames(Buffer.from(powerOffHex, 'hex'));
+  assert.strictEqual(ext1.frames.length, 1);
+  const p1 = parsePetTrackerFrame(ext1.frames[0], '123456789012345');
+  assert.strictEqual(p1.packetType, 'PET_TRACKER_ALARM');
+  assert.strictEqual(p1.alertType, 'power_cut');
+  assert.strictEqual(p1.alarmCode, 0x02);
+  assert.strictEqual(p1.gpsPositioned, true);
+  assert.strictEqual(p1.charging, true);
 
-  const parsed = parsePetTrackerFrame(Buffer.from(wifiLbsHex, 'hex'), '356314041319174');
-  assert.strictEqual(parsed.packetType, 'PET_TRACKER_WIFI_LBS');
-  assert.strictEqual(parsed.wifiCount, 3);
-  assert.strictEqual(parsed.wifiAccessPoints.length, 3);
-  assert.strictEqual(parsed.wifiAccessPoints[0].macAddress, '14:75:90:5B:D3:0E');
-  assert.strictEqual(parsed.wifiAccessPoints[0].rawRssi, 0x25);
-  assert.strictEqual(parsed.lbsCount, 5);
-  assert.strictEqual(parsed.mcc, 460);
-  assert.strictEqual(parsed.mnc, 0);
-  assert.strictEqual(parsed.cellTowers.length, 5);
-  assert.strictEqual(parsed.cellTowers[0].lac, 10342);
-  assert.strictEqual(parsed.cellTowers[0].cellId, 3873);
-  assert.strictEqual(parsed.cellTowers[0].signalStrength, 50);
-  assert.strictEqual(buildTimeEchoAck(0x69, parsed.rawTimeBytes).toString('hex').toUpperCase(), '787800691604130318490D0A');
+  const overspeedHex = '78782526110204061101C5026DDEC00C3BFEE65B14490801CC00262C000EBA740604060200670B360D0A';
+  const ext2 = extractPetTrackerFrames(Buffer.from(overspeedHex, 'hex'));
+  assert.strictEqual(ext2.frames.length, 1);
+  const p2 = parsePetTrackerFrame(ext2.frames[0], '123456789012345');
+  assert.strictEqual(p2.alertType, 'overspeed');
+  assert.strictEqual(p2.alarmCode, 0x06);
 
-  const offlineHex = '787800171706221230310701CC0011AEAAD43211AEAAD43211AEAAD43211AEAAD43211AEAAD43211AEAAD43211AEAAD4320D0A';
-  const parsedOff = parsePetTrackerFrame(Buffer.from(offlineHex, 'hex'), '356314041319174');
-  assert.strictEqual(parsedOff.packetType, 'PET_TRACKER_OFFLINE_WIFI_LBS');
-  assert.strictEqual(parsedOff.isOffline, true);
-  assert.strictEqual(parsedOff.wifiCount, 0);
-  assert.strictEqual(parsedOff.lbsCount, 7);
-  console.log('PASS Test 5: Wi-Fi+LBS (0x69) & Offline Wi-Fi+LBS (0x17)');
+  assert.strictEqual(buildAlarmAck(1).toString('hex').toUpperCase(), '78780526000156E20D0A');
+  console.log('PASS Test 4: Alarm (0x26) Power Off & Overspeed + ACK builder');
 }
 
-// ── Test 6: Alarms, Charging, Time Sync, Hibernate & Stream Fragmentation
+// ── Test 5: Server Command (0x80) & Terminal Response (0x15) ─────────
 {
-  const timeReply = buildTimeSyncAck(new Date('2016-07-05T05:55:24.000Z'));
-  assert.strictEqual(timeReply.toString('hex').toUpperCase(), '7878073007E007050537180D0A');
+  // Spec §6.2.10: RESET# with serverFlag=1, lang=0x0002, serial=0x0034 -> 78 78 12 80 0A 00 00 00 01 52 45 53 45 54 23 00 02 00 34 73 2E 0D 0A
+  const cmdBuf = buildCommand('RESET#', 0x0034, 1, 0x0002);
+  assert.strictEqual(cmdBuf.toString('hex').toUpperCase(), '787812800A0000000152455345542300020034732E0D0A');
 
-  const sos = parsePetTrackerFrame(Buffer.from('787801990D0A', 'hex'), '356314041319174');
-  assert.strictEqual(sos.alertType, 'sos');
-
-  const vib = parsePetTrackerFrame(Buffer.from('787801940D0A', 'hex'), '356314041319174');
-  assert.strictEqual(vib.alertType, 'vibration');
-
-  const offAlarm = parsePetTrackerFrame(Buffer.from('78780256000D0A', 'hex'), '356314041319174');
-  assert.strictEqual(offAlarm.alertType, 'pet_collar_off');
-
-  const chgDone = parsePetTrackerFrame(Buffer.from('787801810D0A', 'hex'), '356314041319174');
-  assert.strictEqual(chgDone.battery, 100);
-
-  const intSync = parsePetTrackerFrame(Buffer.from('7878039800500D0A', 'hex'), '356314041319174');
-  assert.strictEqual(buildIntervalSyncAck(intSync.rawIntervalBytes).toString('hex').toUpperCase(), '7878039800500D0A');
-
-  // Fragmented & concatenated TCP stream test
-  const stream = Buffer.concat([
-    Buffer.from('78780A010123456789012345010D0A', 'hex'),
-    Buffer.from('787800691611301615390701CC00607827FA50607827FC506078C0D550607889EF5A607827FB64607889F16460789CE3640D0A', 'hex'),
-    Buffer.from('787801990D0A', 'hex'),
-  ]);
-  const splitPoint = 29;
-  const part1 = extractPetTrackerFrames(stream.slice(0, splitPoint));
-  assert.strictEqual(part1.frames.length, 1);
-  assert(part1.remainder.length > 0);
-  const part2 = extractPetTrackerFrames(Buffer.concat([part1.remainder, stream.slice(splitPoint)]));
-  assert.strictEqual(part2.frames.length, 2);
-  assert.strictEqual(part2.remainder.length, 0);
-  console.log('PASS Test 6: Alarms, Time Sync ACK, & TCP Stream Fragmentation');
+  const respHex = '787832152A00000001546865207465726D696E616C2077696C6C2072657374617274206166746572203230736563210002000A1BF00D0A';
+  const ext = extractPetTrackerFrames(Buffer.from(respHex, 'hex'));
+  assert.strictEqual(ext.frames.length, 1);
+  const parsed = parsePetTrackerFrame(ext.frames[0], '123456789012345');
+  assert.strictEqual(parsed.packetType, 'PET_TRACKER_CMD_RESPONSE');
+  assert.strictEqual(parsed.serverFlag, 1);
+  assert.strictEqual(parsed.responseText, 'The terminal will restart after 20sec!');
+  console.log('PASS Test 5: Server Command (0x80) & Response (0x15)');
 }
 
-console.log('\nALL ZX303 PET TRACKER PARSER TESTS PASSED!');
+// ── Test 6: Partial TCP Stream + Bad CRC Rejection ───────────────────
+{
+  const validHex = '78780A13040603000200041DA30D0A';
+  const badCrcHex = '78780A1304060300020004FFFF0D0A';
+  const combined = Buffer.from(badCrcHex + validHex.slice(0, 10), 'hex');
+
+  const ext1 = extractPetTrackerFrames(combined);
+  assert.strictEqual(ext1.frames.length, 0, 'Bad CRC frame must be discarded');
+  assert.strictEqual(ext1.remainder.length, 5, 'Partial trailing frame must be kept');
+
+  const ext2 = extractPetTrackerFrames(Buffer.concat([ext1.remainder, Buffer.from(validHex.slice(10), 'hex')]));
+  assert.strictEqual(ext2.frames.length, 1, 'Reassembled valid frame must parse');
+  assert.strictEqual(crcItu(Buffer.from('05010001', 'hex')), 0xD9DC);
+  console.log('PASS Test 6: Partial TCP reassembly & CRC rejection');
+}
+
+// ── Test 7: Voice Transmission Commands (0x80) ───────────────────────
+{
+  const sosCmd = buildVoiceCommand('SOS_AUTH', '+919876543210');
+  const monCmd = buildVoiceCommand('MONITOR');
+  const cbCmd = buildVoiceCommand('CALLBACK', '+919876543210');
+
+  assert.strictEqual(sosCmd, 'SOS,A,+919876543210#');
+  assert.strictEqual(monCmd, 'MONITOR#');
+  assert.strictEqual(cbCmd, 'CALLBACK,+919876543210#');
+
+  const monFrame = buildCommand(monCmd, 0x0005, 1, 0x0002);
+  assert.strictEqual(monFrame.toString('hex').toUpperCase(), '787814800C000000014D4F4E49544F52230002000538330D0A');
+  assert.strictEqual(extractPetTrackerFrames(monFrame).frames.length, 1, 'MONITOR# 0x80 frame must pass CRC-ITU');
+
+  const sosFrame = buildCommand(sosCmd, 0x0006, 0x12345678, 0x0002);
+  assert.strictEqual(extractPetTrackerFrames(sosFrame).frames.length, 1, 'SOS,A frame must pass CRC-ITU');
+  assert.strictEqual(sosFrame.readUInt32BE(5), 0x12345678);
+
+  const cbFrame = buildCommand(cbCmd, 0x0007, 0x00000002, 0x0002);
+  assert.strictEqual(extractPetTrackerFrames(cbFrame).frames.length, 1, 'CALLBACK frame must pass CRC-ITU');
+  console.log('PASS Test 7: Voice Transmission Commands (0x80)');
+}
+
+console.log('\nALL GT06 V3.0.17 (PET_TRACKER) TESTS PASSED!');
