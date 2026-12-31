@@ -159,6 +159,27 @@ function maskExpiredVehicle(vehicle) {
   };
 }
 
+function hasConfiguredHardwareFuel(v) {
+  const meta = (v && typeof v.metadata === 'object' && v.metadata) ? v.metadata : {};
+  if (meta.hasFuelSensor === false || meta.hasFuelSensor === 'NO' || meta.hasFuelSensor === 'false') return false;
+  if (meta.obdFuelEnabled === true || meta.isNonSensor === true || meta.isNonSensor === 'YES' || meta.manualFuel === true) return true;
+
+  const tankSize = parseFloat(meta.tankSize || meta.tank_size || meta.tankCapacity || meta.fuelConfig?.tankSize || 0);
+  const hasCal = Boolean(
+    meta.fuelCalibration &&
+    (meta.fuelCalibration.tanks ||
+      (Array.isArray(meta.fuelCalibration.calibrationPoints) && meta.fuelCalibration.calibrationPoints.length > 0))
+  );
+  const sensorNo = String(meta.sensorNo || meta.sensor_no || '').trim().toLowerCase();
+  const hasSensorNo = Boolean(sensorNo && sensorNo !== '0' && sensorNo !== 'none');
+  const lic = String(meta.licenceType || v.licence_type || '').trim().toLowerCase();
+
+  if (lic === 'standard' || lic === 'standard pro' || lic === 'basic' || lic === 'starter') {
+    return tankSize > 0 && (hasCal || hasSensorNo);
+  }
+  return tankSize > 0 || hasCal || hasSensorNo;
+}
+
 function annotateVehicleList(vehicles, role) {
   if (!Array.isArray(vehicles)) return vehicles;
   const shouldMask = isRoleSubjectToLicenseBlock(role);
@@ -167,8 +188,10 @@ function annotateVehicleList(vehicles, role) {
     if (shouldMask && expired) {
       return maskExpiredVehicle(v);
     }
+    const fuelEnabled = hasConfiguredHardwareFuel(v);
     return {
       ...v,
+      ...(fuelEnabled ? {} : { hasFuelSensor: false }),
       is_licence_expired: expired,
       licence_status: expired ? 'expired' : 'active',
     };
