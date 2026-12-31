@@ -456,7 +456,7 @@ const TrackingPage = ({ setAppVehicles }) => {
                 </svg>
               );
             }
-            if (getVehicleType(v) === 'bull' || getVehicleType(v) === 'borewell') {
+            if (['bull', 'borewell', 'crane', 'ambulance'].includes(getVehicleType(v))) {
               const t = getVehicleType(v);
               return <img src={`/${t}.png`} alt={t} style={{ width: '20px', height: '20px', objectFit: 'contain' }} />;
             }

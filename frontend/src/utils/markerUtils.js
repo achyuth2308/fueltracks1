@@ -9,12 +9,14 @@ export const getVehicleType = (vehicle = {}) => {
   if (model === 'motorcycle' || model === 'bike' || model === 'two wheeler' || model === 'twowheeler' || model === '2 wheeler' || model === '2wheeler') return 'bike';
   if (model === 'bull') return 'bull';
   if (model === 'borewell') return 'borewell';
+  if (model === 'crane') return 'crane';
+  if (model === 'ambulance') return 'ambulance';
   if (model === 'car') return 'car';
   if (model === 'auto' || model === 'rickshaw' || model === 'autorickshaw' || model === 'auto rickshaw') return 'auto';
-  if (model === 'bus' || model === 'ambulance') return 'bus';
+  if (model === 'bus') return 'bus';
   if (model === 'van' || model === 'pickup') return 'van';
   if (model === 'truck' || model === 'lorry' || model === 'tanker' ||
-    model === 'tractor' || model === 'jcb' || model === 'crane') return 'lorry';
+    model === 'tractor' || model === 'jcb') return 'lorry';
 
   if (model.includes('scooty') || model.includes('scooter') || model.includes('moped') ||
       name.includes('scooty') || name.includes('scooter') || name.includes('activa') ||
@@ -24,6 +26,8 @@ export const getVehicleType = (vehicle = {}) => {
   if (model.includes('bike') || model.includes('motorcycle') || name.includes('bike')) return 'bike';
   if (model.includes('bull')) return 'bull';
   if (model.includes('borewell')) return 'borewell';
+  if (model.includes('crane')) return 'crane';
+  if (model.includes('ambulance')) return 'ambulance';
   if (model.includes('car')) return 'car';
   if (model.includes('bus') || name.includes('bus')) return 'bus';
   if (model.includes('van') || name.includes('van')) return 'van';
@@ -186,8 +190,9 @@ export const createPinIcon = (vehicle, noGps = false, clusterRank = 0, overrideO
 
   const vehicleSvgContent = getVehicleSvgContent(type, color);
 
-  // Teardrop Pin with crisp white stroke & bright drop shadow on inner vehicle icon (or custom image for Bull/Borewell)
-  const pinSvg = (type === 'bull' || type === 'borewell')
+  // Teardrop Pin with crisp white stroke & bright drop shadow on inner vehicle icon (or custom image for Bull/Borewell/Crane/Ambulance)
+  const customImageTypes = ['bull', 'borewell', 'crane', 'ambulance'];
+  const pinSvg = customImageTypes.includes(type)
     ? '<div style="width:28px;height:28px;border-radius:50%;background:#ffffff;border:2.5px solid ' + color + ';box-shadow:0 2px 6px rgba(0,0,0,0.35);display:flex;align-items:center;justify-content:center;overflow:hidden;"><img src="/' + type + '.png" alt="' + type + '" style="width:24px;height:24px;object-fit:contain;" /></div>'
     : '<svg width="26" height="32" viewBox="0 0 26 32" xmlns="http://www.w3.org/2000/svg" style="filter: drop-shadow(0px 2px 5px rgba(0,0,0,0.4)); overflow: visible;">' +
       '<path d="M13 0C5.82 0 0 5.82 0 13C0 21.5 13 32 13 32C13 32 26 21.5 26 13C26 5.82 20.18 0 13 0Z" fill="' + color + '" stroke="#ffffff" stroke-width="1.8" stroke-linejoin="round"/>' +
