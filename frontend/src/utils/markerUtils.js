@@ -56,6 +56,15 @@ export const setNoDataThresholdHours = (hours) => {
 };
 
 export const getVehicleStatus = (vehicle = {}, overrideThresholdHours) => {
+  if (
+    vehicle.is_licence_expired === true ||
+    vehicle.licence_status === 'expired' ||
+    vehicle.status === 'expired' ||
+    vehicle.statusKey === 'expired'
+  ) {
+    return 'expired';
+  }
+
   const speed = parseFloat(vehicle.current_speed !== undefined ? vehicle.current_speed : (vehicle.speed || 0));
   const ignition = !!(vehicle.current_ignition !== undefined ? vehicle.current_ignition : vehicle.ignition);
 
@@ -100,6 +109,7 @@ export const STATUS_CONFIG = {
   nodata: { color: '#ef4444', label: 'No Data', pulse: false },
   unreachable: { color: '#94a3b8', label: 'Unreachable', pulse: false },
   unavailable: { color: '#94a3b8', label: 'Unreachable', pulse: false },
+  expired: { color: '#dc2626', label: 'Expired', pulse: false },
 };
 
 // Ultra-bright high-contrast white vehicle SVGs

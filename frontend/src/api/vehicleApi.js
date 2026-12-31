@@ -32,6 +32,11 @@ export const updateVehicle = async (id, data) => {
   return response.data;
 };
 
+export const setVehicleDisplaySerial = async (id, serialNo) => {
+  const response = await axiosInstance.put(`/api/vehicles/${id}/display-serial`, { serialNo });
+  return response.data;
+};
+
 export const deleteVehicle = async (id) => {
   const response = await axiosInstance.delete(`/api/vehicles/${id}`);
   return response.data;

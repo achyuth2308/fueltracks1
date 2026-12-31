@@ -2540,6 +2540,73 @@ const VehicleController = {
         code: "OCR_EXTRACTION_FAILED"
       });
     }
+  },
+
+  async setDisplaySerial(req, res, next) {
+    try {
+      const userId = req.user?.userId;
+      const vehicleId = req.params.id;
+      const rawSerial = req.body?.serialNo ?? req.body?.serial_no ?? req.body?.displaySerial;
+
+      if (!userId || !vehicleId) {
+        return res.status(400).json({ success: false, error: 'Missing user or vehicle id.' });
+      }
+
+      if (rawSerial === null || rawSerial === undefined || String(rawSerial).trim() === '') {
+        await db.query('DELETE FROM user_vehicle_order WHERE user_id = $1 AND vehicle_id = $2', [userId, vehicleId]);
+        return res.json({ success: true, data: { vehicleId, display_serial: null } });
+      }
+
+      const serialNo = parseInt(rawSerial, 10);
+      if (!Number.isFinite(serialNo) || serialNo < 1) {
+        return res.status(400).json({ success: false, error: 'Serial number must be a positive integer (>= 1).' });
+      }
+
+      await db.query(
+        `INSERT INTO user_vehicle_order (user_id, vehicle_id, serial_no, updated_at)
+         VALUES ($1, $2, $3, NOW())
+         ON CONFLICT (user_id, vehicle_id)
+         DO UPDATE SET serial_no = EXCLUDED.serial_no, updated_at = NOW()`,
+        [userId, vehicleId, serialNo]
+      );
+
+      return res.json({ success: true, data: { vehicleId, display_serial: serialNo } });
+    } catch (err) {
+      next(err);
+    }
+  },
+
+  async bulkSetDisplaySerials(req, res, next) {
+    try {
+      const userId = req.user?.userId;
+      const items = Array.isArray(req.body?.orders) ? req.body.orders : [];
+      if (!userId) {
+        return res.status(400).json({ success: false, error: 'Missing user id.' });
+      }
+
+      for (const item of items) {
+        if (!item?.vehicleId) continue;
+        const raw = item.serialNo ?? item.serial_no ?? item.displaySerial;
+        if (raw === null || raw === undefined || String(raw).trim() === '') {
+          await db.query('DELETE FROM user_vehicle_order WHERE user_id = $1 AND vehicle_id = $2', [userId, item.vehicleId]);
+        } else {
+          const serialNo = parseInt(raw, 10);
+          if (Number.isFinite(serialNo) && serialNo >= 1) {
+            await db.query(
+              `INSERT INTO user_vehicle_order (user_id, vehicle_id, serial_no, updated_at)
+               VALUES ($1, $2, $3, NOW())
+               ON CONFLICT (user_id, vehicle_id)
+               DO UPDATE SET serial_no = EXCLUDED.serial_no, updated_at = NOW()`,
+              [userId, item.vehicleId, serialNo]
+            );
+          }
+        }
+      }
+
+      return res.json({ success: true });
+    } catch (err) {
+      next(err);
+    }
   }
 };
 

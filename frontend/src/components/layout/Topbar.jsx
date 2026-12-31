@@ -386,6 +386,9 @@ const Topbar = ({ onMenuClick, vehicles = [] }) => {
 
       vehicles.forEach(v => {
         const s = getVehicleStatus(v, noDataThreshold);
+        if (s === 'expired') {
+          return;
+        }
         if (s === 'unreachable') {
           unreachableCount++;
         } else if (s === 'offline') {
