@@ -403,6 +403,9 @@ const CustomerDashboard = ({ setAppVehicles }) => {
               {(() => {
                 const vType = getVehicleType(v);
                 const iconColor = isExpired ? '#DC2626' : (isSelected ? '#059669' : (v.is_online ? '#10B981' : '#64748B'));
+                if (vType === 'bull' || vType === 'borewell') {
+                  return <img src={`/${vType}.png`} alt={vType} style={{ width: '16px', height: '16px', objectFit: 'contain' }} />;
+                }
                 if (vType === 'bike') {
                   return (
                     <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke={iconColor} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">

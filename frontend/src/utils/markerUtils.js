@@ -7,12 +7,14 @@ export const getVehicleType = (vehicle = {}) => {
   // Two-wheelers / Bikes / Scooties
   if (model === 'scooty' || model === 'scooter' || model === 'moped') return 'bike';
   if (model === 'motorcycle' || model === 'bike' || model === 'two wheeler' || model === 'twowheeler' || model === '2 wheeler' || model === '2wheeler') return 'bike';
+  if (model === 'bull') return 'bull';
+  if (model === 'borewell') return 'borewell';
   if (model === 'car') return 'car';
   if (model === 'auto' || model === 'rickshaw' || model === 'autorickshaw' || model === 'auto rickshaw') return 'auto';
   if (model === 'bus' || model === 'ambulance') return 'bus';
   if (model === 'van' || model === 'pickup') return 'van';
   if (model === 'truck' || model === 'lorry' || model === 'tanker' ||
-    model === 'tractor' || model === 'jcb' || model === 'crane' || model === 'borewell') return 'lorry';
+    model === 'tractor' || model === 'jcb' || model === 'crane') return 'lorry';
 
   if (model.includes('scooty') || model.includes('scooter') || model.includes('moped') ||
       name.includes('scooty') || name.includes('scooter') || name.includes('activa') ||
@@ -20,6 +22,8 @@ export const getVehicleType = (vehicle = {}) => {
       name.includes('pulsar') || name.includes('splendor') || name.includes('bullet') ||
       name.includes('apache') || name.includes('tvs') || name.includes('two wheeler') || name.includes('2 wheeler')) return 'bike';
   if (model.includes('bike') || model.includes('motorcycle') || name.includes('bike')) return 'bike';
+  if (model.includes('bull')) return 'bull';
+  if (model.includes('borewell')) return 'borewell';
   if (model.includes('car')) return 'car';
   if (model.includes('bus') || name.includes('bus')) return 'bus';
   if (model.includes('van') || name.includes('van')) return 'van';
@@ -182,13 +186,15 @@ export const createPinIcon = (vehicle, noGps = false, clusterRank = 0, overrideO
 
   const vehicleSvgContent = getVehicleSvgContent(type, color);
 
-  // Teardrop Pin with crisp white stroke & bright drop shadow on inner vehicle icon
-  const pinSvg = '<svg width="26" height="32" viewBox="0 0 26 32" xmlns="http://www.w3.org/2000/svg" style="filter: drop-shadow(0px 2px 5px rgba(0,0,0,0.4)); overflow: visible;">' +
-    '<path d="M13 0C5.82 0 0 5.82 0 13C0 21.5 13 32 13 32C13 32 26 21.5 26 13C26 5.82 20.18 0 13 0Z" fill="' + color + '" stroke="#ffffff" stroke-width="1.8" stroke-linejoin="round"/>' +
-    '<g transform="translate(6, 6) scale(0.72)" style="filter: drop-shadow(0px 1px 1.5px rgba(0,0,0,0.3));">' +
-    vehicleSvgContent +
-    '</g>' +
-    '</svg>';
+  // Teardrop Pin with crisp white stroke & bright drop shadow on inner vehicle icon (or custom image for Bull/Borewell)
+  const pinSvg = (type === 'bull' || type === 'borewell')
+    ? '<div style="width:28px;height:28px;border-radius:50%;background:#ffffff;border:2.5px solid ' + color + ';box-shadow:0 2px 6px rgba(0,0,0,0.35);display:flex;align-items:center;justify-content:center;overflow:hidden;"><img src="/' + type + '.png" alt="' + type + '" style="width:24px;height:24px;object-fit:contain;" /></div>'
+    : '<svg width="26" height="32" viewBox="0 0 26 32" xmlns="http://www.w3.org/2000/svg" style="filter: drop-shadow(0px 2px 5px rgba(0,0,0,0.4)); overflow: visible;">' +
+      '<path d="M13 0C5.82 0 0 5.82 0 13C0 21.5 13 32 13 32C13 32 26 21.5 26 13C26 5.82 20.18 0 13 0Z" fill="' + color + '" stroke="#ffffff" stroke-width="1.8" stroke-linejoin="round"/>' +
+      '<g transform="translate(6, 6) scale(0.72)" style="filter: drop-shadow(0px 1px 1.5px rgba(0,0,0,0.3));">' +
+      vehicleSvgContent +
+      '</g>' +
+      '</svg>';
 
   const pulseCircle = (status === 'running' && cfg.pulse)
     ? '<div style="position:absolute; top:13px; left:13px; transform:translate(-50%, -50%); width:32px; height:32px; border-radius:50%; background-color:' + color + '; opacity:0.3; pointer-events:none; z-index:-1; animation: pulse-ring 2s infinite;"></div>'

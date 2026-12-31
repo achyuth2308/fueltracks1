@@ -1036,17 +1036,30 @@ const VehicleController = {
           deactivateOldVehicle: !!deactivateOldVehicle
         });
 
-        // Past trips, points and alerts stay with the old vehicle (archived). Only its live state is cleared.
-        try {
-          await db.query('DELETE FROM vehicle_latest_state WHERE vehicle_id = $1', [id]);
-        } catch (cleanupErr) {
-          console.warn('[MIGRATE] Non-fatal old data cleanup warning:', cleanupErr.message);
+        // Erase old vehicle's past telemetry, trips, alerts, summaries, and fuel states when moving via Migration Page
+        const cleanupTables = [
+          'vehicle_latest_state',
+          'gps_points',
+          'alerts',
+          'trips',
+          'daily_vehicle_summaries',
+          'vehicle_fuel_states',
+          'vehicle_fuel_configs',
+          'obd_fuel_states',
+          'obd_fuel_configs',
+        ];
+        for (const tbl of cleanupTables) {
+          try {
+            await db.query(`DELETE FROM ${tbl} WHERE vehicle_id = $1`, [id]);
+          } catch (cleanupErr) {
+            console.warn(`[MIGRATE] Non-fatal cleanup warning (${tbl}):`, cleanupErr.message);
+          }
         }
 
         return res.status(200).json({
           success: true,
           data: newVehicle,
-          message: 'Device transferred to new vehicle successfully. Past history stays with the old vehicle.'
+          message: 'Device transferred to new vehicle successfully. Past history erased from the old vehicle.'
         });
       }
 
@@ -2562,13 +2575,35 @@ const VehicleController = {
         return res.status(400).json({ success: false, error: 'Serial number must be a positive integer (>= 1).' });
       }
 
-      await db.query(
-        `INSERT INTO user_vehicle_order (user_id, vehicle_id, serial_no, updated_at)
-         VALUES ($1, $2, $3, NOW())
-         ON CONFLICT (user_id, vehicle_id)
-         DO UPDATE SET serial_no = EXCLUDED.serial_no, updated_at = NOW()`,
-        [userId, vehicleId, serialNo]
-      );
+      const client = await db.pool.connect();
+      try {
+        await client.query('BEGIN');
+        await client.query(
+          'DELETE FROM user_vehicle_order WHERE user_id = $1 AND vehicle_id = $2',
+          [userId, vehicleId]
+        );
+        const conflict = await client.query(
+          'SELECT 1 FROM user_vehicle_order WHERE user_id = $1 AND serial_no = $2 LIMIT 1',
+          [userId, serialNo]
+        );
+        if (conflict.rows.length > 0) {
+          await client.query(
+            'UPDATE user_vehicle_order SET serial_no = serial_no + 1, updated_at = NOW() WHERE user_id = $1 AND serial_no >= $2',
+            [userId, serialNo]
+          );
+        }
+        await client.query(
+          `INSERT INTO user_vehicle_order (user_id, vehicle_id, serial_no, updated_at)
+           VALUES ($1, $2, $3, NOW())`,
+          [userId, vehicleId, serialNo]
+        );
+        await client.query('COMMIT');
+      } catch (txErr) {
+        await client.query('ROLLBACK').catch(() => {});
+        throw txErr;
+      } finally {
+        client.release();
+      }
 
       return res.json({ success: true, data: { vehicleId, display_serial: serialNo } });
     } catch (err) {

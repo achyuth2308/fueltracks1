@@ -56,7 +56,7 @@ const VEHICLE_TYPE_OPTIONS = [
   { value: 'Borewell', label: 'Borewell' },
   { value: 'Tanker', label: 'Tanker' },
   { value: 'Tipper', label: 'Tipper' },
-  { value: 'Pet', label: 'Pet' },
+  { value: 'Bull', label: 'Bull' },
 ];
 
 const OnBoardDevicePage = () => {

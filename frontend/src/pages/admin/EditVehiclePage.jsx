@@ -311,7 +311,7 @@ const SectionTitle = ({ title }) => (
 const VEHICLE_TYPES = [
   'Bus', 'Truck', 'Car', 'Van', 'Auto', 'Scooty', 'Motorcycle', 'Tractor',
   'JCB', 'Crane', 'Ambulance', 'Pickup', 'Borewell', 'Tanker', 'Tipper',
-  'Fuel Dispenser / Bowser', 'Generator / DG Set', 'Pet'
+  'Fuel Dispenser / Bowser', 'Generator / DG Set', 'Bull'
 ];
 
 const ASSET_CATEGORIES = [
@@ -1440,6 +1440,7 @@ const EditVehiclePage = () => {
             label="Vehicle ID"
             value={form.metadata.vehicleId ?? form.plate ?? ''}
             onChange={e => updateMeta('vehicleId', e.target.value)}
+            disabled={true}
             placeholder="Vehicle ID"
             focused={focusedField === 'vehicleId'}
             onFocus={() => setFocusedField('vehicleId')}
