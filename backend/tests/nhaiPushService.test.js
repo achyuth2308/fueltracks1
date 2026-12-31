@@ -324,4 +324,23 @@ describe('NHAI ERS Push Service (Toll Vehicles)', () => {
     assert.strictEqual(dbCalls, 0);
     assert.strictEqual(httpCalls, 0);
   });
+
+  test('normalizes hyphenated Toll-Vehicles group names in query and config', async () => {
+    let seenSql = '';
+    let seenParams = null;
+    const service = createNhaiPushService({
+      env: makeTestEnv({ NHAI_GROUP_NAME: 'Toll-Vehicles' }),
+      disableAutoTimer: true,
+      db: {
+        query: async (sql, params) => {
+          seenSql = sql;
+          seenParams = params;
+          return { rows: [] };
+        },
+      },
+    });
+    await service.refreshNhaiVehicles();
+    assert.ok(seenSql.includes("REGEXP_REPLACE(LOWER(g.name), '[^a-z0-9]', '', 'g')"));
+    assert.deepStrictEqual(seenParams, ['tollvehicles']);
+  });
 });

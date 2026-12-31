@@ -192,7 +192,7 @@ function createNhaiPushService(deps = {}) {
   const endpointStr = envCfg.NHAI_ENDPOINT || 'https://api.nhaiers.com/api/GPS/SaveGpsData';
   const user = envCfg.NHAI_USER || '';
   const password = envCfg.NHAI_PASSWORD || '';
-  const groupNameNormalized = (envCfg.NHAI_GROUP_NAME || 'tollvehicles').toLowerCase().replace(/\s+/g, '');
+  const groupNameNormalized = (envCfg.NHAI_GROUP_NAME || 'tollvehicles').toLowerCase().replace(/[^a-z0-9]/g, '');
   const orgIdFilter = envCfg.NHAI_ORG_ID ? String(envCfg.NHAI_ORG_ID).trim() : '';
   const throttleMs = Math.max(1000, Number(envCfg.NHAI_THROTTLE_MS) || 15000);
   const offValue = envCfg.NHAI_OFF_VALUE || 'Of';
@@ -242,7 +242,7 @@ function createNhaiPushService(deps = {}) {
           FROM vehicles v
           JOIN vehicle_groups vg ON v.id = vg.vehicle_id
           JOIN groups g ON g.id = vg.group_id
-          WHERE LOWER(REPLACE(g.name, ' ', '')) = $1
+          WHERE REGEXP_REPLACE(LOWER(g.name), '[^a-z0-9]', '', 'g') = $1
             AND v.is_active = TRUE
         `;
         if (orgIdFilter) {

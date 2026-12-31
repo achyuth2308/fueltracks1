@@ -117,10 +117,10 @@ const OnBoardDevicePage = () => {
 
   // Whitelist: strictly API integration groups only for secondary group assignment
   const apiIntegrationGroups = useMemo(() => {
-    const allowed = ['minestamilnadu', 'paddyap', 'telangana_civil_supplies'];
+    const allowed = ['minestamilnadu', 'paddyap', 'telanganacivilsupplies', 'tollvehicles'];
     return groups.filter(g => {
-      const cleanName = String(g.name || '').trim().toLowerCase().replace(/\s+/g, '_');
-      return allowed.some(a => cleanName === a || cleanName === a.replace(/_/g, ''));
+      const cleanName = String(g.name || '').trim().toLowerCase().replace(/[^a-z0-9]/g, '');
+      return allowed.includes(cleanName);
     });
   }, [groups]);
 

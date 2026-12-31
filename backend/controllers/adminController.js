@@ -1574,7 +1574,7 @@ const AdminController = {
         const isApCivil = groupsArr.some(g => /paddy|ap.*civil/i.test(g));
         const isMining = groupsArr.some(g => /^minestamilnadu$/i.test(String(g || '').replace(/\s+/g, '')));
         const isSathyadeva = (row.org_name && /sathyadeva/i.test(row.org_name)) || groupsArr.some(g => /sathyadeva/i.test(g));
-        const isNhaiToll = groupsArr.some(g => /^tollvehicles$/i.test(String(g || '').replace(/\s+/g, '')));
+        const isNhaiToll = groupsArr.some(g => /^tollvehicles$/i.test(String(g || '').replace(/[^a-z0-9]/gi, '')));
 
         const targets = [];
         if (isTgCivil) targets.push('TG Civil Supplies');

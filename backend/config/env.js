@@ -90,7 +90,7 @@ const env = {
   NHAI_ENDPOINT: process.env.NHAI_ENDPOINT || 'https://api.nhaiers.com/api/GPS/SaveGpsData',
   NHAI_USER: process.env.NHAI_USER || '',
   NHAI_PASSWORD: process.env.NHAI_PASSWORD || '',
-  NHAI_GROUP_NAME: (process.env.NHAI_GROUP_NAME || 'tollvehicles').toLowerCase().replace(/\s+/g, ''),
+  NHAI_GROUP_NAME: (process.env.NHAI_GROUP_NAME || 'tollvehicles').toLowerCase().replace(/[^a-z0-9]/g, ''),
   NHAI_ORG_ID: process.env.NHAI_ORG_ID || '',
   NHAI_THROTTLE_MS: parseInt(process.env.NHAI_THROTTLE_MS, 10) || 15000,
   NHAI_OFF_VALUE: process.env.NHAI_OFF_VALUE || 'Of',
