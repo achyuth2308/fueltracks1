@@ -1762,19 +1762,21 @@ const GpsModel = {
     const mins = Math.max(1, parseInt(noDataMinutes, 10) || 30);
     let result;
 
+    const notExpiredClause = `(v.licence_expire_date IS NULL OR (v.licence_expire_date AT TIME ZONE 'Asia/Kolkata')::date > ((NOW() AT TIME ZONE 'Asia/Kolkata')::date + 1))`;
+
     if (role === 'superadmin') {
       result = await db.query(`
         SELECT
           (SELECT COUNT(*) FROM vehicles WHERE is_active = TRUE) AS total_vehicles,
           (SELECT COUNT(*) FROM vehicle_latest_state vls
            JOIN vehicles v ON v.id = vls.vehicle_id
-           WHERE v.is_active = TRUE AND vls.last_seen >= NOW() - ($1 || ' minutes')::INTERVAL) AS online_vehicles,
+           WHERE v.is_active = TRUE AND ${notExpiredClause} AND vls.last_seen >= NOW() - ($1 || ' minutes')::INTERVAL) AS online_vehicles,
           (SELECT COUNT(*) FROM vehicle_latest_state vls
            JOIN vehicles v ON v.id = vls.vehicle_id
-           WHERE v.is_active = TRUE AND vls.last_seen IS NOT NULL AND vls.last_seen < NOW() - ($1 || ' minutes')::INTERVAL) AS offline_vehicles,
+           WHERE v.is_active = TRUE AND ${notExpiredClause} AND vls.last_seen IS NOT NULL AND vls.last_seen < NOW() - ($1 || ' minutes')::INTERVAL) AS offline_vehicles,
           (SELECT COUNT(*) FROM vehicles v
            LEFT JOIN vehicle_latest_state vls ON v.id = vls.vehicle_id
-           WHERE v.is_active = TRUE AND (vls.last_seen IS NULL OR vls.vehicle_id IS NULL)) AS unreachable_vehicles,
+           WHERE v.is_active = TRUE AND ${notExpiredClause} AND (vls.last_seen IS NULL OR vls.vehicle_id IS NULL)) AS unreachable_vehicles,
           (SELECT COUNT(*) FROM organizations) AS organizations_count,
           (SELECT COUNT(*) FROM users) AS users_count
       `, [mins]);
@@ -1788,16 +1790,19 @@ const GpsModel = {
            JOIN vehicles v ON v.id = vls.vehicle_id
            JOIN organizations o ON v.org_id = o.id
            WHERE v.is_active = TRUE AND (o.id = $1 OR o.parent_id = $1)
+             AND ${notExpiredClause}
              AND vls.last_seen >= NOW() - ($2 || ' minutes')::INTERVAL) AS online_vehicles,
           (SELECT COUNT(*) FROM vehicle_latest_state vls
            JOIN vehicles v ON v.id = vls.vehicle_id
            JOIN organizations o ON v.org_id = o.id
            WHERE v.is_active = TRUE AND (o.id = $1 OR o.parent_id = $1)
+             AND ${notExpiredClause}
              AND vls.last_seen IS NOT NULL AND vls.last_seen < NOW() - ($2 || ' minutes')::INTERVAL) AS offline_vehicles,
           (SELECT COUNT(*) FROM vehicles v
            JOIN organizations o ON v.org_id = o.id
            LEFT JOIN vehicle_latest_state vls ON v.id = vls.vehicle_id
            WHERE v.is_active = TRUE AND (o.id = $1 OR o.parent_id = $1)
+             AND ${notExpiredClause}
              AND (vls.last_seen IS NULL OR vls.vehicle_id IS NULL)) AS unreachable_vehicles,
           (SELECT COUNT(*) FROM organizations WHERE id = $1 OR parent_id = $1) AS organizations_count,
           (SELECT COUNT(*) FROM users u

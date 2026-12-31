@@ -131,7 +131,7 @@ const MigrationPage = () => {
           deactivateOldVehicle: deactivateOld
         });
 
-        setSuccess('Tracker moved to new vehicle successfully!');
+        setSuccess('Tracker moved to new vehicle and old vehicle history erased successfully!');
         setTimeout(() => {
           navigate('/admin/vehicles');
         }, 1300);

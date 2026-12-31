@@ -32,9 +32,11 @@ router.post('/snap-gaps', async (req, res) => {
 // CRUD
 router.get('/', VehicleController.getAllVehicles);
 router.get('/today-metrics', VehicleController.getTodayMetrics);
+router.put('/display-serials', VehicleController.bulkSetDisplaySerials);
 router.get('/:id', VehicleController.getVehicleById);
 router.post('/', authorize('superadmin', 'dealer'), VehicleController.createVehicle);
 router.put('/:id', authorize('superadmin', 'dealer'), VehicleController.updateVehicle);
+router.put('/:id/display-serial', VehicleController.setDisplaySerial);
 
 // Partial update for vehicle settings (overspeed limits, etc)
 router.patch('/:id/settings', authorize('customer', 'superadmin', 'dealer'), VehicleController.updateVehicleSettings);

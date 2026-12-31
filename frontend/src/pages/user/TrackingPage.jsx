@@ -456,6 +456,10 @@ const TrackingPage = ({ setAppVehicles }) => {
                 </svg>
               );
             }
+            if (getVehicleType(v) === 'bull' || getVehicleType(v) === 'borewell') {
+              const t = getVehicleType(v);
+              return <img src={`/${t}.png`} alt={t} style={{ width: '20px', height: '20px', objectFit: 'contain' }} />;
+            }
             if (getVehicleType(v) === 'auto') {
               return (
 <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke={iconColor} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">

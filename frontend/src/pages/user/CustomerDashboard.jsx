@@ -104,6 +104,26 @@ const CustomerDashboard = ({ setAppVehicles }) => {
   const [isFuelEntryOpen, setIsFuelEntryOpen] = useState(false);
   const [selectedFuelVehicle, setSelectedFuelVehicle] = useState(null);
   const [hoveredVehicleAddress, setHoveredVehicleAddress] = useState(null);
+  const [editingSerialId, setEditingSerialId] = useState(null);
+  const [serialInput, setSerialInput] = useState('');
+  const [savingSerial, setSavingSerial] = useState(false);
+
+  const handleSaveSerial = async (e, vehicleId, clear = false) => {
+    if (e) e.stopPropagation();
+    if (savingSerial) return;
+    setSavingSerial(true);
+    try {
+      const val = clear ? null : (serialInput.trim() === '' ? null : parseInt(serialInput, 10));
+      await vehicleApi.setVehicleDisplaySerial(vehicleId, val);
+      setEditingSerialId(null);
+      setSerialInput('');
+      await refetch();
+    } catch (err) {
+      console.error('Failed to save display serial:', err);
+    } finally {
+      setSavingSerial(false);
+    }
+  };
   const hoveredVehicle = useMemo(() => vehicles.find(v => v.id === hoveredVehicleId), [vehicles, hoveredVehicleId]);
 
   const expiringAlertVehicle = useMemo(() => {
@@ -224,7 +244,11 @@ const CustomerDashboard = ({ setAppVehicles }) => {
         (v.driver_name || '').toLowerCase().includes(q)
       );
     }
-    return result;
+    return [...result].sort((a, b) => {
+      const sa = a.display_serial != null ? Number(a.display_serial) : Number.MAX_SAFE_INTEGER;
+      const sb = b.display_serial != null ? Number(b.display_serial) : Number.MAX_SAFE_INTEGER;
+      return sa - sb;
+    });
   }, [vehicles, statusFilter, searchQuery]);
 
   const groupedVehicles = useMemo(() => {
@@ -379,6 +403,9 @@ const CustomerDashboard = ({ setAppVehicles }) => {
               {(() => {
                 const vType = getVehicleType(v);
                 const iconColor = isExpired ? '#DC2626' : (isSelected ? '#059669' : (v.is_online ? '#10B981' : '#64748B'));
+                if (vType === 'bull' || vType === 'borewell') {
+                  return <img src={`/${vType}.png`} alt={vType} style={{ width: '16px', height: '16px', objectFit: 'contain' }} />;
+                }
                 if (vType === 'bike') {
                   return (
                     <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke={iconColor} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -421,13 +448,82 @@ const CustomerDashboard = ({ setAppVehicles }) => {
             {/* Vehicle Plate & Optional Name */}
             <div style={{ flex: 1, minWidth: 0 }}>
               <div style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '4px',
                 fontSize: '11.5px',
                 fontWeight: 800,
                 color: isExpired ? '#B91C1C' : (isSelected ? '#065F46' : '#0F172A'),
                 whiteSpace: 'normal', overflowWrap: 'anywhere', minWidth: 0,
                 lineHeight: 1.15
               }}>
-                {v.name || v.plate}
+                <span>{v.name || v.plate}</span>
+                {editingSerialId === v.id ? (
+                  <span
+                    onClick={(e) => e.stopPropagation()}
+                    style={{ display: 'inline-flex', alignItems: 'center', gap: '2px', flexShrink: 0 }}
+                  >
+                    <input
+                      type="number"
+                      min="1"
+                      value={serialInput}
+                      onChange={(e) => setSerialInput(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') handleSaveSerial(e, v.id, false);
+                        if (e.key === 'Escape') setEditingSerialId(null);
+                      }}
+                      placeholder="#"
+                      autoFocus
+                      style={{
+                        width: '38px', height: '18px', fontSize: '10px', padding: '0 3px',
+                        border: '1px solid #059669', borderRadius: '4px', outline: 'none', background: '#fff', color: '#0F172A'
+                      }}
+                    />
+                    <button
+                      type="button"
+                      onClick={(e) => handleSaveSerial(e, v.id, false)}
+                      disabled={savingSerial}
+                      style={{ fontSize: '9px', fontWeight: 700, padding: '1px 4px', borderRadius: '4px', background: '#059669', color: '#fff', border: 'none', cursor: 'pointer' }}
+                    >
+                      OK
+                    </button>
+                    {v.display_serial != null && (
+                      <button
+                        type="button"
+                        onClick={(e) => handleSaveSerial(e, v.id, true)}
+                        disabled={savingSerial}
+                        title="Clear serial"
+                        style={{ fontSize: '9px', fontWeight: 700, padding: '1px 4px', borderRadius: '4px', background: '#E2E8F0', color: '#475569', border: 'none', cursor: 'pointer' }}
+                      >
+                        ×
+                      </button>
+                    )}
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    title={v.display_serial != null ? `Serial #${v.display_serial} (click to edit)` : 'Set display serial number'}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setEditingSerialId(v.id);
+                      setSerialInput(v.display_serial != null ? String(v.display_serial) : '');
+                    }}
+                    style={{
+                      fontSize: '9px',
+                      fontWeight: 700,
+                      padding: '0px 4px',
+                      borderRadius: '4px',
+                      border: v.display_serial != null ? '1px solid #A7F3D0' : '1px dashed #CBD5E1',
+                      background: v.display_serial != null ? '#ECFDF5' : '#F8FAFC',
+                      color: v.display_serial != null ? '#047857' : '#94A3B8',
+                      cursor: 'pointer',
+                      flexShrink: 0,
+                      lineHeight: '14px'
+                    }}
+                  >
+                    {v.display_serial != null ? `#${v.display_serial}` : '#'}
+                  </button>
+                )}
               </div>
             </div>
           </div>
@@ -565,7 +661,7 @@ const CustomerDashboard = ({ setAppVehicles }) => {
             whiteSpace: 'nowrap',
             maxWidth: '110px'
           }}>
-            {v.last_seen ? getRelativeTime(v.last_seen) : 'Never connected'}
+            {isExpired ? 'Licence Expired' : (v.last_seen ? getRelativeTime(v.last_seen) : 'Never connected')}
           </div>
         </div>
       </div>

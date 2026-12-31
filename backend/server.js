@@ -535,6 +535,17 @@ async function bootstrap() {
         updated_at  TIMESTAMP DEFAULT NOW()
       );
 
+      -- Per-user custom vehicle display serial ordering (synced between Web & Mobile)
+      CREATE TABLE IF NOT EXISTS user_vehicle_order (
+        user_id    UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        vehicle_id UUID NOT NULL REFERENCES vehicles(id) ON DELETE CASCADE,
+        serial_no  INTEGER NOT NULL CHECK (serial_no > 0),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        PRIMARY KEY (user_id, vehicle_id),
+        CONSTRAINT uq_user_vehicle_order_serial UNIQUE (user_id, serial_no) DEFERRABLE INITIALLY DEFERRED
+      );
+      CREATE INDEX IF NOT EXISTS idx_user_vehicle_order_user_serial ON user_vehicle_order(user_id, serial_no);
+
       -- Vehicle latest state immobilizer columns
       ALTER TABLE vehicle_latest_state ADD COLUMN IF NOT EXISTS is_immobilized BOOLEAN DEFAULT FALSE;
       ALTER TABLE vehicle_latest_state ADD COLUMN IF NOT EXISTS immobilizer_updated_at TIMESTAMP;

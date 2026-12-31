@@ -330,6 +330,12 @@ const VehicleModel = {
     const total = parseInt(countResult.rows[0].count);
 
     // Fetch vehicles with latest state
+    const hasUserOrder = Boolean(userId);
+    let userOrderParamIndex = null;
+    if (hasUserOrder) {
+      userOrderParamIndex = paramIndex++;
+      params.push(userId);
+    }
     params.push(limit, offset);
     const result = await db.query(
       `SELECT v.id, v.org_id, v.imei, v.name, v.plate, v.model,
@@ -337,6 +343,7 @@ const VehicleModel = {
               v.server_name, v.gps_sim_no, v.device_version, v.timezone,
               v.apn, v.licence_issued_date, v.licence_expire_date, v.metadata,
               v.category,
+              ${hasUserOrder ? 'uvo.serial_no as display_serial,' : 'NULL::integer as display_serial,'}
               o.name as org_name,
               d.licence_id as "licenceId",
               d.device_type as "deviceType",
@@ -383,16 +390,18 @@ const VehicleModel = {
        LEFT JOIN vehicle_groups vg ON v.id = vg.vehicle_id
        LEFT JOIN groups g ON vg.group_id = g.id
        LEFT JOIN devices d ON v.imei = d.device_id
+       ${hasUserOrder ? `LEFT JOIN user_vehicle_order uvo ON uvo.vehicle_id = v.id AND uvo.user_id = $${userOrderParamIndex}` : ''}
        ${whereClause}
        GROUP BY v.id, v.org_id, v.imei, v.name, v.plate, v.model,
                 v.driver_name, v.driver_phone, v.is_active, v.created_at,
                 v.server_name, v.gps_sim_no, v.device_version, v.timezone,
                 v.apn, v.licence_issued_date, v.licence_expire_date, v.metadata,
                 v.category,
+                ${hasUserOrder ? 'uvo.serial_no,' : ''}
                 o.name, d.licence_id, d.device_type, vls.lat, vls.lng, vls.speed, vls.fuel, vfs.current_fuel, vfc.tank_capacity,
                 vfs.total_fuel_consumed, vfs.current_mileage, vfc.initial_mileage, vfs.estimated_range_km, vfc.vehicle_id, vls.ignition,
                 vls.voltage, vls.battery, vls.is_immobilized, vls.immobilizer_updated_at, vls.last_seen, vls.direction, vls.odometer, vls.today_distance, vls.today_start_odometer, vls.today_distance_date, vls.rpm, vls.coolant_temp, vls.throttle, vls.obd_data
-       ORDER BY v.created_at DESC NULLS LAST, v.id DESC
+       ORDER BY ${hasUserOrder ? 'uvo.serial_no ASC NULLS LAST, ' : ''}v.created_at DESC NULLS LAST, v.id DESC
        LIMIT $${paramIndex++} OFFSET $${paramIndex}`,
       params
     );
