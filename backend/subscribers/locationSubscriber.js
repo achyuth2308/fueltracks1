@@ -21,6 +21,7 @@ const env = require('../config/env');
 const webhookService = require('../services/webhookService'); // Civil Supply webhook push
 const sclenPushService = require('../services/sclenPushService'); // SCLEN Push
 const minesPushService = require('../services/minesPushService'); // Mines Server Push
+const nhaiPushService = require('../services/nhaiPushService'); // NHAI ERS Push (Toll Vehicles)
 const FuelEventAggregator = require('../services/fuelEventAggregator');
 const theftHold = require('../services/theftHold');
 const manualFuelService = require('../modules/fuel/services/manualFuelService');
@@ -1883,6 +1884,16 @@ async function start(io, options = {}) {
             packetType: data.packetType, rawHex: data.rawHex,
             gsmSignal
           });
+          // NHAI ERS Push (Toll Vehicles group, skipped if license expired)
+          nhaiPushService.pushToNhai(vehicle, {
+            lat, lng, speed, voltage, battery,
+            odometer: displayedOdometer ?? finalOdometer,
+            ignition: finalIgnition,
+            powerCut: data.powerCut,
+            altitude: data.altitude,
+            deviceTime,
+            isLive
+          });
         }
       }
 
@@ -1900,6 +1911,7 @@ async function start(io, options = {}) {
     handler: handleMessage,
     name: options.name || 'location'
   });
+  nhaiPushService.start();
   if (!gpsRetryTimer) { gpsRetryTimer = setInterval(drainGpsRetry, 10000); if (gpsRetryTimer.unref) gpsRetryTimer.unref(); }
 }
 
@@ -1907,6 +1919,7 @@ async function start(io, options = {}) {
  * Stop subscriber — flush any pending batch before closing
  */
 async function stop() {
+  nhaiPushService.stop();
   if (stopIngest) { await stopIngest(); stopIngest = null; }
   if (subscriber) {
     await subscriber.quit();

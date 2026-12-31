@@ -177,6 +177,8 @@ async function publishLocation(parsed) {
     voltage,
     direction,
     odometer,
+    altitude: parsed.altitude !== undefined ? parsed.altitude : null,
+    powerCut: parsed.powerCut !== undefined ? parsed.powerCut : null,
     satellites,
     gsmSignal,
     battery,

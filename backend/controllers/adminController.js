@@ -1574,12 +1574,14 @@ const AdminController = {
         const isApCivil = groupsArr.some(g => /paddy|ap.*civil/i.test(g));
         const isMining = groupsArr.some(g => /^minestamilnadu$/i.test(String(g || '').replace(/\s+/g, '')));
         const isSathyadeva = (row.org_name && /sathyadeva/i.test(row.org_name)) || groupsArr.some(g => /sathyadeva/i.test(g));
+        const isNhaiToll = groupsArr.some(g => /^tollvehicles$/i.test(String(g || '').replace(/\s+/g, '')));
 
         const targets = [];
         if (isTgCivil) targets.push('TG Civil Supplies');
         if (isApCivil) targets.push('AP Civil Supplies');
         if (isMining) targets.push('TN Mining');
         if (isSathyadeva) targets.push('SCLEN (Coromandel)');
+        if (isNhaiToll) targets.push('NHAI ERS');
 
         const configuredTarget = targets.length > 0 ? targets.join(', ') : null;
 

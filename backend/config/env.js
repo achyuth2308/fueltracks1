@@ -85,6 +85,17 @@ const env = {
   SMS_COOLDOWN_SEC: parseInt(process.env.SMS_COOLDOWN_SEC, 10) || 600,
   SMS_DAILY_LIMIT: parseInt(process.env.SMS_DAILY_LIMIT, 10) || 50,
 
+  // NHAI ERS GPS Push Integration (Toll Vehicles group)
+  NHAI_PUSH_ENABLED: parseStrictBoolean(process.env.NHAI_PUSH_ENABLED),
+  NHAI_ENDPOINT: process.env.NHAI_ENDPOINT || 'https://api.nhaiers.com/api/GPS/SaveGpsData',
+  NHAI_USER: process.env.NHAI_USER || '',
+  NHAI_PASSWORD: process.env.NHAI_PASSWORD || '',
+  NHAI_GROUP_NAME: (process.env.NHAI_GROUP_NAME || 'tollvehicles').toLowerCase().replace(/\s+/g, ''),
+  NHAI_ORG_ID: process.env.NHAI_ORG_ID || '',
+  NHAI_THROTTLE_MS: parseInt(process.env.NHAI_THROTTLE_MS, 10) || 15000,
+  NHAI_OFF_VALUE: process.env.NHAI_OFF_VALUE || 'Of',
+  NHAI_SKIP_EXPIRED: process.env.NHAI_SKIP_EXPIRED === 'false' ? false : true,
+
   // CORS
   CORS_ORIGIN: process.env.CORS_ORIGIN || '*',
 
