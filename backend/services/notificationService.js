@@ -242,38 +242,6 @@ const NotificationService = {
   },
 
   /**
-   * Send Telegram Alert
-   */
-  async sendTelegram(chatId, messageText, orgSettings = {}) {
-    if (!chatId) {
-      console.warn('[NOTIFY-TELEGRAM] No recipient chatId specified.');
-      return false;
-    }
-
-    const botToken = orgSettings.telegram_bot_token || process.env.TELEGRAM_BOT_TOKEN;
-
-    try {
-      if (!botToken) {
-        console.log(`[MOCK-TELEGRAM] Sent Telegram alert to Chat ID ${chatId}: "${messageText}"`);
-        return true;
-      }
-
-      const url = `https://api.telegram.org/bot${botToken}/sendMessage`;
-      await axios.post(url, {
-        chat_id: chatId,
-        text: messageText,
-        parse_mode: 'HTML'
-      });
-
-      console.log(`[NOTIFY-TELEGRAM] Telegram notification sent to ${chatId}`);
-      return true;
-    } catch (err) {
-      console.error('[NOTIFY-TELEGRAM] Failed to send Telegram message:', err.message);
-      return false;
-    }
-  },
-
-  /**
    * Send WhatsApp Alert
    */
   async sendWhatsApp(toPhone, messageText) {
@@ -596,6 +564,42 @@ const NotificationService = {
   },
 
   /**
+   * Check whether a vehicle is on the Premium (or Enterprise) license tier.
+   * Matches frontend licenseUtils.getVehicleLicenseTier logic.
+   */
+  isPremiumTierVehicle(vehicleInfo) {
+    if (!vehicleInfo || typeof vehicleInfo !== 'object') return false;
+    const meta = vehicleInfo.metadata || {};
+    const rawExplicit = meta.licenceType || vehicleInfo.licenceType || vehicleInfo.licence_type || '';
+    const explicitType = String(rawExplicit).trim().toLowerCase();
+    if (explicitType === 'premium' || explicitType.includes('premium') || explicitType.includes('enterprise')) {
+      return true;
+    }
+    const licId = String(
+      vehicleInfo.licenceId || meta.licenceId || vehicleInfo.licence_no || meta.licenceNo || ''
+    ).trim().toUpperCase();
+    return licId.startsWith('EN') || licId.startsWith('PR');
+  },
+
+  /**
+   * Check whether a vehicle is on the Advanced license tier.
+   * Matches frontend licenseUtils.getVehicleLicenseTier logic.
+   */
+  isAdvancedTierVehicle(vehicleInfo) {
+    if (!vehicleInfo || typeof vehicleInfo !== 'object') return false;
+    const meta = vehicleInfo.metadata || {};
+    const rawExplicit = meta.licenceType || vehicleInfo.licenceType || vehicleInfo.licence_type || '';
+    const explicitType = String(rawExplicit).trim().toLowerCase();
+    if (explicitType === 'advanced' || explicitType.includes('advanced')) {
+      return true;
+    }
+    const licId = String(
+      vehicleInfo.licenceId || meta.licenceId || vehicleInfo.licence_no || meta.licenceNo || ''
+    ).trim().toUpperCase();
+    return licId.startsWith('AD');
+  },
+
+  /**
    * Dispatch Alert using Organization Alert Matrix and Settings
    */
   async dispatchAlertWithMatrix(org, alertType, alertText, vehicleInfo) {
@@ -604,15 +608,21 @@ const NotificationService = {
     const s = org.settings || {};
     const alertMatrix = s.alert_matrix || {};
 
-    const emailEnabled = this.isChannelEnabled(alertMatrix, alertType, 'email');
+    const isPremium = this.isPremiumTierVehicle(vehicleInfo);
+    const isAdvanced = this.isAdvancedTierVehicle(vehicleInfo);
+
+    const emailEnabled =
+      this.isChannelEnabled(alertMatrix, alertType, 'email') ||
+      isAdvanced ||
+      isPremium;
     const smsEnabled = this.isChannelEnabled(alertMatrix, alertType, 'sms');
-    const telegramEnabled = this.isChannelEnabled(alertMatrix, alertType, 'telegram');
-    const whatsappEnabled = this.isChannelEnabled(alertMatrix, alertType, 'whatsapp');
+    const whatsappEnabled =
+      this.isChannelEnabled(alertMatrix, alertType, 'whatsapp') ||
+      isPremium;
 
     const results = {
       email: false,
       sms: false,
-      telegram: false,
       whatsapp: false
     };
 
@@ -704,17 +714,23 @@ const NotificationService = {
       }
     }
 
-    // 3. Telegram Channel
-    const telegramChatId = s.telegram_chat_id || recipientPhone;
-    if (telegramEnabled && telegramChatId) {
-      const tgMsg = `🚨 <b>FuelTracks Alert: ${String(alertType).toUpperCase()}</b>\nVehicle: <b>${vehicleInfo.plate}</b> (${vehicleInfo.name})\nEvent: ${alertText}\nTime: ${new Date().toLocaleTimeString()}`;
-      results.telegram = await this.sendTelegram(telegramChatId, tgMsg, s);
-    }
-
-    // 4. WhatsApp Channel
-    if (whatsappEnabled && recipientPhone) {
-      const waMsg = `🚨 *FuelTracks Alert*: *${String(alertType).toUpperCase()}*\nVehicle: *${vehicleInfo.plate}* (${vehicleInfo.name})\nEvent: ${alertText}`;
-      results.whatsapp = await this.sendWhatsApp(recipientPhone, waMsg);
+    // 3. WhatsApp Channel (via approved template outbox for opted-in recipients)
+    if (whatsappEnabled) {
+      const alertObj = {
+        id: vehicleInfo.alertId || vehicleInfo.id || Date.now(),
+        alert_type: alertType,
+        device_time: vehicleInfo.deviceTime || new Date(),
+        lat: vehicleInfo.lat,
+        lng: vehicleInfo.lng
+      };
+      await this.enqueueWhatsAppAlert(
+        alertObj,
+        vehicleInfo,
+        org,
+        vehicleInfo.address,
+        vehicleInfo.payload || {}
+      );
+      results.whatsapp = true;
     }
 
     return results;

@@ -3,7 +3,7 @@ import { useParams, useNavigate } from 'react-router-dom';
 import {
   ArrowLeft, Save, Loader2, AlertTriangle, CheckCircle2,
   ChevronDown, ChevronRight, Search, Mail, MessageSquare,
-  Send, MessageCircle, Wind, Activity, Truck, Clock, Power,
+  MessageCircle, Wind, Activity, Truck, Clock, Power,
   Compass, Thermometer, MapPin, Disc, Gauge, Cpu, Shield,
   AlertOctagon, Fuel, Eye, Video, Check
 } from 'lucide-react';
@@ -144,7 +144,6 @@ const ALERT_DEFINITIONS = [
 const CHANNELS = [
   { key: 'email', label: 'Email', icon: Mail },
   { key: 'sms', label: 'SMS', icon: MessageSquare },
-  { key: 'telegram', label: 'Telegram', icon: Send },
   { key: 'whatsapp', label: 'WhatsApp', icon: MessageCircle }
 ];
 

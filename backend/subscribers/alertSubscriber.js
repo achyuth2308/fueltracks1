@@ -318,14 +318,19 @@ async function start(io) {
         if (org) {
           await NotificationService.dispatchAlertWithMatrix(org, finalAlertType, finalAlertText, {
             id: vehicle.id,
+            alertId: alert.id,
             name: vehicle.name,
             plate: vehicle.plate,
             imei: vehicle.imei,
+            lat,
+            lng,
             address,
-            deviceTime
+            deviceTime,
+            licenceType: vehicle.licence_type || vehicle.licenceType,
+            licenceId: vehicle.licence_id || vehicle.licenceId || vehicle.licence_no,
+            metadata: vehicle.metadata,
+            payload: data.alertPayload || {}
           });
-          // Enqueue WhatsApp alert to DB outbox
-          await NotificationService.enqueueWhatsAppAlert(alert, vehicle, org, address, data.alertPayload || {});
         }
       } catch (notifyErr) {
         console.error('[SUBSCRIBER] Error sending alert notifications:', notifyErr.message);
