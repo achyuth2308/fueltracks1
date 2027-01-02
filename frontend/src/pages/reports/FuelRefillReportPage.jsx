@@ -8,6 +8,7 @@ import {
 import axiosInstance from '../../api/axios';
 import * as vehicleApi from '../../api/vehicleApi';
 import TelematicsDatePicker from '../../components/ui/TelematicsDatePicker';
+import SearchableSelect from '../../components/ui/SearchableSelect';
 import AddressText from '../../components/ui/AddressText';
 import { exportToExcel, exportToCSV, exportToPDF } from '../../utils/exportUtils';
 import { getLocalDateString } from '../../utils/dateUtils';
@@ -436,18 +437,26 @@ const FuelRefillReportPage = () => {
           </div>
           <div>
             <label className="block text-xs font-bold text-black mb-1">Vehicle / Device</label>
-            <select
-              value={selectedVehicle}
-              onChange={(e) => setSelectedVehicle(e.target.value)}
-              className="w-full h-8 px-2.5 text-xs font-bold rounded-lg border border-slate-300 bg-white text-black focus:outline-none focus:ring-2 focus:ring-emerald-500"
-            >
-              <option value="ALL">All Fuel Vehicles</option>
-              {fuelVehicles.map((v) => (
-                <option key={v.id} value={v.id}>
-                  {v.plate || v.name || `Vehicle ${v.id}`}
-                </option>
-              ))}
-            </select>
+            <SearchableSelect
+              options={fuelVehicles.map((v) => ({
+                value: String(v.id),
+                label: v.plate || v.name || `Vehicle ${v.id}`,
+              }))}
+              value={selectedVehicle === 'ALL' ? '' : String(selectedVehicle)}
+              onChange={(val) => setSelectedVehicle(val || 'ALL')}
+              placeholder="All Fuel Vehicles"
+              searchPlaceholder="Search vehicle..."
+              emptyMessage="No matching vehicles"
+              triggerStyle={{
+                height: '32px',
+                padding: '0 10px',
+                fontSize: '12px',
+                fontWeight: 700,
+                color: '#000000',
+                borderColor: '#CBD5E1',
+                borderRadius: '8px',
+              }}
+            />
           </div>
           <div>
             <button
